@@ -1,0 +1,10 @@
+/bin/
+/dist/
+/runs/
+
+# 本地凭据
+.env
+*.pem
+*.key
+credentials.json
+*.local.json

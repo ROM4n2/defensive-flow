@@ -1,0 +1,6 @@
+#!/bin/sh
+# 通用检查：禁止提交冲突标记与行尾空白。
+if git diff --cached --check; then
+  exit 0
+fi
+exit 1
