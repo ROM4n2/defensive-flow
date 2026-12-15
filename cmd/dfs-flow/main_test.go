@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ROM4n2/dfs-flow/internal/workflow"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
 func TestDemoAndStatus(t *testing.T) {

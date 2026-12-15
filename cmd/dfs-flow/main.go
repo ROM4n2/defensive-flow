@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/ROM4n2/dfs-flow/internal/workflow"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
 func main() {
