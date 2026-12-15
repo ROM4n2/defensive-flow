@@ -1,0 +1,249 @@
+package trial
+
+import (
+	"context"
+	"fmt"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+type Workspace struct {
+	Source, Common, Branch, Root, Builder, Out, RunID string
+	Task                                              workflow.Task
+	parent                                            string
+	round                                             int
+}
+
+var sha = regexp.MustCompile("^[0-9a-f]{40}$")
+var identifier = regexp.MustCompile("^[a-zA-Z0-9_-]{1,64}$")
+
+func git(ctx context.Context, d string, args ...string) (string, error) {
+	c := exec.CommandContext(ctx, "git", append([]string{"--no-replace-objects", "--literal-pathspecs"}, args...)...)
+	c.Dir = d
+	data, err := c.Output()
+	if err != nil {
+		return "", fmt.Errorf("git %s: %w", args[0], err)
+	}
+	return strings.TrimSuffix(string(data), "\n"), nil
+}
+func expect(ctx context.Context, d, want string, args ...string) error {
+	v, e := git(ctx, d, args...)
+	if e != nil {
+		return e
+	}
+	if v != want {
+		return fmt.Errorf("unexpected git %s result", args[0])
+	}
+	return nil
+}
+func canonical(path string) (string, error) {
+	p, e := filepath.Abs(path)
+	if e != nil {
+		return "", e
+	}
+	return filepath.EvalSymlinks(p)
+}
+func overlap(a, b string) bool {
+	for _, pair := range [][2]string{{a, b}, {b, a}} {
+		rel, e := filepath.Rel(pair[0], pair[1])
+		if e == nil && filepath.IsLocal(rel) {
+			return true
+		}
+	}
+	return false
+}
+
+func Prepare(ctx context.Context, repo, out, id string, t workflow.Task) (*Workspace, error) {
+	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_SHALLOW_FILE"} {
+		if _, set := os.LookupEnv(k); set {
+			return nil, fmt.Errorf("unexpected %s", k)
+		}
+	}
+	if !identifier.MatchString(id) || !sha.MatchString(t.BaseSHA) || !fs.ValidPath(t.EditPath) || strings.ContainsAny(t.EditPath, "\\:\n\r\t") || !strings.HasSuffix(t.EditPath, ".go") || strings.HasSuffix(t.EditPath, "_test.go") {
+		return nil, fmt.Errorf("invalid trial input")
+	}
+	source, e := canonical(repo)
+	if e != nil {
+		return nil, e
+	}
+	parent, e := canonical(filepath.Dir(out))
+	if e != nil {
+		return nil, e
+	}
+	out = filepath.Join(parent, filepath.Base(out))
+	home, e := os.UserHomeDir()
+	if e != nil {
+		return nil, e
+	}
+	root := filepath.Join(home, ".codex", "worktrees", "trial-"+id)
+	if overlap(root, out) || overlap(source, out) || overlap(source, root) {
+		return nil, fmt.Errorf("overlapping paths")
+	}
+	info, e := git(ctx, source, "rev-parse", "--path-format=absolute", "--git-common-dir", "--symbolic-full-name", "HEAD")
+	if e != nil {
+		return nil, e
+	}
+	common, branch, ok := strings.Cut(info, "\n")
+	if !ok {
+		return nil, fmt.Errorf("missing repo identity")
+	}
+	w := &Workspace{Source: source, Common: common, Branch: branch, Root: root, Builder: filepath.Join(root, "builder"), Out: out, RunID: id, Task: t, parent: t.BaseSHA, round: 1}
+	if e = w.checkSource(ctx); e != nil {
+		return nil, e
+	}
+	tree, e := git(ctx, source, "ls-tree", t.BaseSHA, "--", t.EditPath, "go.mod")
+	if e != nil {
+		return nil, e
+	}
+	lines := strings.Split(tree, "\n")
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "100644 blob ") || !strings.HasPrefix(lines[1], "100644 blob ") {
+		return nil, fmt.Errorf("expected tracked regular Go file and go.mod")
+	}
+	if t.SeedSHA != "" {
+		if e = w.candidate(ctx, t.BaseSHA, t.SeedSHA); e != nil {
+			return nil, e
+		}
+		w.parent = t.SeedSHA
+	}
+	trees, e := git(ctx, source, "worktree", "list", "--porcelain", "-z")
+	if e != nil {
+		return nil, e
+	}
+	for _, line := range strings.Split(trees, "\x00") {
+		if path, ok := strings.CutPrefix(line, "worktree "); ok && (overlap(path, out) || overlap(path, root)) {
+			return nil, fmt.Errorf("worktree overlap")
+		}
+	}
+	if e = os.Mkdir(out, 0700); e != nil {
+		return nil, e
+	}
+	if e = os.MkdirAll(filepath.Dir(root), 0700); e != nil {
+		return nil, e
+	}
+	if e = os.Mkdir(root, 0700); e != nil {
+		return nil, e
+	}
+	if _, e = git(ctx, source, "worktree", "add", "-b", "codex/trial-"+id, w.Builder, w.parent); e != nil {
+		return nil, e
+	}
+	if e = w.check(ctx, w.Builder, w.parent, "refs/heads/codex/trial-"+id, true); e != nil {
+		return nil, e
+	}
+	return w, nil
+}
+
+func (w *Workspace) check(ctx context.Context, dir, head, branch string, clean bool) error {
+	want := strings.Join([]string{w.Common, filepath.ToSlash(dir), head, branch}, "\n")
+	if e := expect(ctx, dir, want, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel", "HEAD", "--symbolic-full-name", "HEAD"); e != nil {
+		return e
+	}
+	if !clean {
+		return nil
+	}
+	return expect(ctx, dir, "", "status", "--porcelain=v1", "-z", "--ignored", "--untracked-files=all", "--ignore-submodules=none")
+}
+func (w *Workspace) checkSource(ctx context.Context) error {
+	return w.check(ctx, w.Source, w.Task.BaseSHA, w.Branch, true)
+}
+func (w *Workspace) candidate(ctx context.Context, parent, child string) error {
+	if !sha.MatchString(child) || child == parent {
+		return fmt.Errorf("expected a new full SHA")
+	}
+	if e := expect(ctx, w.Source, child+" "+parent, "rev-list", "--parents", "-1", child); e != nil {
+		return e
+	}
+	for _, base := range []string{parent, w.Task.BaseSHA} {
+		if e := expect(ctx, w.Source, "M\x00"+w.Task.EditPath+"\x00", "diff", "--no-ext-diff", "--no-renames", "--name-status", "-z", base, child); e != nil {
+			return e
+		}
+		if e := expect(ctx, w.Source, "", "diff", "--summary", base, child); e != nil {
+			return e
+		}
+		if base == w.Task.BaseSHA {
+			break
+		}
+	}
+	return nil
+}
+func (w *Workspace) Commit(ctx context.Context, parent string) (string, error) {
+	if parent != w.parent {
+		return "", fmt.Errorf("wrong parent")
+	}
+	if e := w.checkSource(ctx); e != nil {
+		return "", e
+	}
+	d := w.Builder
+	branch := "refs/heads/codex/trial-" + w.RunID
+	if e := w.check(ctx, d, parent, branch, false); e != nil {
+		return "", e
+	}
+	if e := expect(ctx, d, " M "+w.Task.EditPath+"\x00", "status", "--porcelain=v1", "-z", "--ignored", "--untracked-files=all"); e != nil {
+		return "", e
+	}
+	info, e := os.Lstat(filepath.Join(d, w.Task.EditPath))
+	if e != nil || !info.Mode().IsRegular() {
+		return "", fmt.Errorf("not regular file")
+	}
+	if _, e = git(ctx, d, "add", "--", w.Task.EditPath); e != nil {
+		return "", e
+	}
+	if e = expect(ctx, d, "", "diff", "--cached", "--summary", parent); e != nil {
+		return "", e
+	}
+	tree, e := git(ctx, d, "write-tree")
+	if e != nil {
+		return "", e
+	}
+	if _, e = git(ctx, d, "commit", "-m", "fix: trial "+w.RunID); e != nil {
+		return "", e
+	}
+	child, e := git(ctx, d, "rev-parse", "HEAD")
+	if e != nil {
+		return "", e
+	}
+	if e = expect(ctx, d, tree, "rev-parse", child+"^{tree}"); e != nil {
+		return "", e
+	}
+	if e = w.candidate(ctx, parent, child); e != nil {
+		return "", e
+	}
+	if e = w.check(ctx, d, child, branch, true); e != nil {
+		return "", e
+	}
+	if e = w.checkSource(ctx); e != nil {
+		return "", e
+	}
+	w.parent = child
+	return child, nil
+}
+func (w *Workspace) Checkout(ctx context.Context, k workflow.Key) (string, error) {
+	if k.RunID != w.RunID || k.Candidate != w.parent || k.Candidate == w.Task.BaseSHA || k.Attempt != w.round || k.Attempt > 2 {
+		return "", fmt.Errorf("unexpected checkout key")
+	}
+	if e := w.checkSource(ctx); e != nil {
+		return "", e
+	}
+	dir := filepath.Join(w.Root, fmt.Sprintf("verify-%d", k.Attempt))
+	if _, e := os.Lstat(dir); !os.IsNotExist(e) {
+		return "", fmt.Errorf("occupied checkout")
+	}
+	if _, e := git(ctx, w.Source, "worktree", "add", "--detach", dir, k.Candidate); e != nil {
+		return "", e
+	}
+	if e := w.CheckClean(ctx, dir, k.Candidate); e != nil {
+		return "", e
+	}
+	w.round++
+	return dir, nil
+}
+func (w *Workspace) CheckClean(ctx context.Context, dir, head string) error {
+	if filepath.Dir(dir) != w.Root || !sha.MatchString(head) {
+		return fmt.Errorf("invalid checkout")
+	}
+	return w.check(ctx, dir, head, "HEAD", true)
+}
