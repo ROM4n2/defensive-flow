@@ -83,5 +83,6 @@ func (w *Workspace) Verify(ctx context.Context, k workflow.Key) (workflow.Report
 	if e = saveJSON(filepath.Join(dir, "result.json"), r); e != nil {
 		return zero, e
 	}
-	return ReadEvidence(w.Out, k)
+	report, _, e := readResult(w.Out, k, w.Task.Package, w.Task.Test)
+	return report, e
 }

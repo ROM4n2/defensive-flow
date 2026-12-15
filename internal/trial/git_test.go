@@ -154,3 +154,24 @@ func TestParentAndDrift(t *testing.T) {
 		t.Fatal("private commit")
 	}
 }
+
+func TestRedirectedGitConfig(t *testing.T) {
+	d, out, q := fixture(t)
+	for _, name := range []string{"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"} {
+		t.Run(name, func(t *testing.T) {
+			if name == "GIT_CONFIG_COUNT" {
+				t.Setenv(name, "1")
+				t.Setenv("GIT_CONFIG_KEY_0", "core.hooksPath")
+				t.Setenv("GIT_CONFIG_VALUE_0", filepath.Dir(out))
+			} else {
+				t.Setenv(name, filepath.Join(filepath.Dir(out), "other"))
+			}
+			if _, e := Prepare(t.Context(), d, out+name, "env"+name, q); e == nil || !strings.Contains(e.Error(), "GIT_CONFIG") {
+				t.Fatalf("not rejected before git: %v", e)
+			}
+			if _, e := os.Stat(out + name); !os.IsNotExist(e) {
+				t.Fatal("output created")
+			}
+		})
+	}
+}

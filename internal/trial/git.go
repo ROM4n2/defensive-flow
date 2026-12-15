@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -58,11 +59,34 @@ func overlap(a, b string) bool {
 	return false
 }
 
-func Prepare(ctx context.Context, repo, out, id string, t workflow.Task) (*Workspace, error) {
-	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_SHALLOW_FILE"} {
+// 保留宿主传入的网络凭据配置；拒绝命令级钩子、配置文件和仓库重定向。
+func checkGitEnv() error {
+	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_SHALLOW_FILE", "GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_PARAMETERS", "GIT_EXEC_PATH", "GIT_TEMPLATE_DIR", "GIT_GRAFT_FILE"} {
 		if _, set := os.LookupEnv(k); set {
-			return nil, fmt.Errorf("unexpected %s", k)
+			return fmt.Errorf("unexpected %s", k)
 		}
+	}
+	raw, set := os.LookupEnv("GIT_CONFIG_COUNT")
+	if !set {
+		return nil
+	}
+	n, e := strconv.Atoi(raw)
+	if e != nil || n < 0 || n > 256 {
+		return fmt.Errorf("invalid GIT_CONFIG_COUNT")
+	}
+	for i := 0; i < n; i++ {
+		name := "GIT_CONFIG_KEY_" + strconv.Itoa(i)
+		key := strings.ToLower(os.Getenv(name))
+		if !strings.HasPrefix(key, "credential.") && !strings.HasPrefix(key, "http.") {
+			return fmt.Errorf("unexpected %s", name)
+		}
+	}
+	return nil
+}
+
+func Prepare(ctx context.Context, repo, out, id string, t workflow.Task) (*Workspace, error) {
+	if err := checkGitEnv(); err != nil {
+		return nil, err
 	}
 	if !identifier.MatchString(id) || !sha.MatchString(t.BaseSHA) || !fs.ValidPath(t.EditPath) || strings.ContainsAny(t.EditPath, "\\:\n\r\t") || !strings.HasSuffix(t.EditPath, ".go") || strings.HasSuffix(t.EditPath, "_test.go") {
 		return nil, fmt.Errorf("invalid trial input")

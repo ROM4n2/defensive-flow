@@ -90,7 +90,15 @@ func (r result) assess(out []byte) assessment {
 	return classify(out, r.Package, r.Test, *r.Code)
 }
 func ReadEvidence(root string, k workflow.Key) (workflow.Report, error) {
-	p, _, e := readResult(root, k, "", "")
+	data, e := regular(root, "task.json")
+	if e != nil {
+		return workflow.Report{}, e
+	}
+	task, e := parseTask(data, k.SpecSHA256)
+	if e != nil {
+		return workflow.Report{}, e
+	}
+	p, _, e := readResult(root, k, task.Package, task.Test)
 	return p, e
 }
 func readResult(root string, k workflow.Key, pkg, test string) (workflow.Report, string, error) {

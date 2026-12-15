@@ -2,6 +2,7 @@ package trial
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,9 @@ import (
 
 func TestEvidence(t *testing.T) {
 	w := prepared(t)
+	task, e := json.Marshal(w.Task)
+	must(t, e)
+	put(t, w.Out, "task.json", string(task))
 	ctx := t.Context()
 	for n, want := range []string{"rejected", "accepted"} {
 		if n > 0 {
@@ -20,6 +24,7 @@ func TestEvidence(t *testing.T) {
 			must(t, e)
 		}
 		k := key(w, n+1)
+		k.SpecSHA256 = sum(task)
 		p, e := w.Verify(ctx, k)
 		must(t, e)
 		if p.Outcome != want {
@@ -30,6 +35,11 @@ func TestEvidence(t *testing.T) {
 		if got != p {
 			t.Fatal(got)
 		}
+		put(t, w.Out, "task.json", "{}")
+		if _, e = ReadEvidence(w.Out, k); e == nil {
+			t.Fatal("unbound task")
+		}
+		put(t, w.Out, "task.json", string(task))
 		put(t, filepath.Dir(filepath.Join(w.Out, p.Evidence)), "stdout.log", "tamper")
 		if _, e = ReadEvidence(w.Out, k); e == nil {
 			t.Fatal("tampered")
