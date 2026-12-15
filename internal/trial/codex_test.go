@@ -32,6 +32,10 @@ func TestMain(m *testing.M) {
 			os.Exit(3)
 		}
 		data, e := io.ReadAll(os.Stdin)
+		if mode == "unchanged" {
+			fmt.Println("no changes")
+			os.Exit(0)
+		}
 		if e != nil || !strings.Contains(string(data), "fix; echo not-shell") || !strings.Contains(string(data), "test_failed") {
 			os.Exit(4)
 		}
@@ -75,5 +79,21 @@ func TestCodexAdapter(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCodexNoEdit(t *testing.T) {
+	o, _ := options(t, true)
+	exe, e := os.Executable()
+	must(t, e)
+	t.Setenv("DFS_TRIAL_TEST_CHILD", "unchanged")
+	r, e := Run(t.Context(), o, &Codex{binary: exe})
+	if e == nil || r.StopReason != "executor" || !strings.Contains(e.Error(), "no edit") {
+		t.Fatalf("stop=%s err=%v", r.StopReason, e)
+	}
+	data, e := os.ReadFile(filepath.Join(o.Out, "codex-2.local.log"))
+	must(t, e)
+	if !strings.Contains(string(data), "no changes") {
+		t.Fatal("missing diagnostic")
 	}
 }

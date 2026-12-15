@@ -87,7 +87,21 @@ func Run(ctx context.Context, o Options, b Builder) (workflow.Run, error) {
 			if feedback != "" {
 				s.FeedbackAt = time.Now().UTC()
 			}
+			var log *os.File
+			if c, ok := b.(*Codex); ok {
+				log, e = create(filepath.Join(w.Out, fmt.Sprintf("codex-%d.local.log", len(s.Attempts)+1)))
+				if e != nil {
+					return finish("evidence", e)
+				}
+				c.diagnostic = log
+			}
 			e = b.Edit(ctx, w.Builder, q, feedback)
+			if log != nil {
+				b.(*Codex).diagnostic = nil
+				if err := errors.Join(log.Sync(), log.Close()); err != nil {
+					return finish("evidence", errors.Join(err, e))
+				}
+			}
 			if c, ok := b.(*Codex); ok && c.Version != "" {
 				if err := saveJSON(filepath.Join(w.Out, fmt.Sprintf("codex-%d.json", len(s.Attempts)+1)), c.Version); err != nil {
 					return finish("evidence", errors.Join(err, e))
@@ -95,6 +109,13 @@ func Run(ctx context.Context, o Options, b Builder) (workflow.Run, error) {
 			}
 			if e != nil {
 				return finish("executor", e)
+			}
+			status, err := git(ctx, w.Builder, "status", "--porcelain=v1", "-z", "--ignored", "--untracked-files=all")
+			if err != nil {
+				return finish("git", err)
+			}
+			if status == "" {
+				return finish("executor", fmt.Errorf("builder returned no edit"))
 			}
 			if _, e = w.Commit(ctx, w.parent); e != nil {
 				return finish("git", e)
