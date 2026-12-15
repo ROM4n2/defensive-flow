@@ -87,7 +87,13 @@ func Run(ctx context.Context, o Options, b Builder) (workflow.Run, error) {
 			if feedback != "" {
 				s.FeedbackAt = time.Now().UTC()
 			}
-			if e = b.Edit(ctx, w.Builder, q, feedback); e != nil {
+			e = b.Edit(ctx, w.Builder, q, feedback)
+			if c, ok := b.(*Codex); ok && c.Version != "" {
+				if err := saveJSON(filepath.Join(w.Out, fmt.Sprintf("codex-%d.json", len(s.Attempts)+1)), c.Version); err != nil {
+					return finish("evidence", errors.Join(err, e))
+				}
+			}
+			if e != nil {
 				return finish("executor", e)
 			}
 			if _, e = w.Commit(ctx, w.parent); e != nil {

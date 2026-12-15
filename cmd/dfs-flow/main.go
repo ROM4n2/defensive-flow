@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/ROM4n2/defensive-flow/internal/trial"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
@@ -20,12 +21,14 @@ func main() {
 }
 
 func execute(args []string, out io.Writer) error {
-	const usage = "usage: dfs-flow demo [--out NEW_DIR] | dfs-flow status [--json] RUN_JSON"
+	const usage = "usage: dfs-flow demo [--out NEW_DIR] | dfs-flow status [--json] RUN_JSON | dfs-flow trial --repo REPO --spec TASK --confirm SHA256 --out NEW_DIR"
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
 		_, err := fmt.Fprintln(out, usage)
 		return err
 	}
 	switch args[0] {
+	case "trial":
+		return runTrial(args[1:], out, &trial.Codex{})
 	case "demo":
 		fs := flag.NewFlagSet("demo", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
@@ -100,6 +103,17 @@ func status(path string, asJSON bool, out io.Writer) error {
 	}
 	var run workflow.Run
 	if err := json.Unmarshal(content, &run); err != nil {
+		return err
+	}
+	if run.SchemaVersion == 2 && run.Mode == "trial" {
+		run, err = trial.Load(path)
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			return json.NewEncoder(out).Encode(run)
+		}
+		_, err = fmt.Fprintf(out, "模式：试点 | 阶段：%s | 候选：%s | 轮次：%d | 停止原因：%s\n", run.Stage, run.Candidate, len(run.Attempts), run.StopReason)
 		return err
 	}
 	if run.SchemaVersion != 1 || run.Mode != "simulation" {
