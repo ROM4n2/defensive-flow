@@ -2,7 +2,7 @@
 
 ## 项目概况
 
-- 模块路径：`github.com/ROM4n2/dfs-flow`
+- 模块路径：`github.com/ROM4n2/defensive-flow`
 - 语言：Go 1.26，无第三方 Go 依赖
 - 定位：面向个人开发者的多 Agent 编码工作台，核心是流程状态、角色交接和验收证据；当前为立项与可运行模拟阶段，详见 `docs/project.md` 与 `docs/adr/`。
 
