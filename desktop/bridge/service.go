@@ -1,0 +1,407 @@
+package bridge
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ROM4n2/defensive-flow/internal/app"
+	"github.com/ROM4n2/defensive-flow/internal/trial"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
+)
+
+const (
+	eventWorkbenchProgress = "workbench:progress"
+	eventWorkbenchUpdated  = "workbench:updated"
+)
+
+// RunResponse 为桌面前端提供强类型运行视图与结构化错误，避免错误路径丢失最新快照。
+type RunResponse struct {
+	View  *app.RunView  `json:"view,omitempty"`
+	Error *app.AppError `json:"error,omitempty"`
+}
+
+// RepoResponse 封装本地 Git 仓库只读探测结果。
+type RepoResponse struct {
+	Repo  *app.RepoInfo `json:"repo,omitempty"`
+	Error *app.AppError `json:"error,omitempty"`
+}
+
+// SpecPreviewResponse 封装 task.json 预读结果与原始字节 SHA-256。
+type SpecPreviewResponse struct {
+	Task       *workflow.Task `json:"task,omitempty"`
+	SpecSHA256 string         `json:"spec_sha256,omitempty"`
+	Error      *app.AppError  `json:"error,omitempty"`
+}
+
+// DigestResponse 返回表单任务规范序列化后的 SHA-256 预览。
+type DigestResponse struct {
+	SpecSHA256 string        `json:"spec_sha256,omitempty"`
+	Error      *app.AppError `json:"error,omitempty"`
+}
+
+// LogResponse 封装分块证据日志读取结果。
+type LogResponse struct {
+	Chunk *app.LogChunk `json:"chunk,omitempty"`
+	Error *app.AppError `json:"error,omitempty"`
+}
+
+// PathResponse 封装原生文件/目录对话框选择结果。
+type PathResponse struct {
+	Path  string        `json:"path,omitempty"`
+	Error *app.AppError `json:"error,omitempty"`
+}
+
+// CancelResponse 返回中止当前运行目录步骤的结果。
+type CancelResponse struct {
+	Cancelled bool `json:"cancelled"`
+}
+
+type activeStep struct {
+	cancel context.CancelCauseFunc
+	done   chan struct{}
+}
+
+// WorkbenchService 是 Wails v3 桌面薄适配层，所有状态机与证据逻辑均委托给 internal/app.Service。
+type WorkbenchService struct {
+	svc      *app.Service
+	mu       sync.Mutex
+	active   map[string]*activeStep
+	emit     func(eventName string, data any)
+	pickDir  func(title string) (string, error)
+	pickFile func(title, filterName, filterPattern string) (string, error)
+}
+
+// NewWorkbenchService 创建面向 Wails 绑定与无头单测的桌面服务实例。
+func NewWorkbenchService(svc *app.Service) *WorkbenchService {
+	if svc == nil {
+		svc = app.NewService(nil)
+	}
+	return &WorkbenchService{
+		svc:    svc,
+		active: make(map[string]*activeStep),
+	}
+}
+
+// SetEmitter 绑定 Wails 事件总线或测试替身。
+func (s *WorkbenchService) SetEmitter(fn func(eventName string, data any)) {
+	s.mu.Lock()
+	s.emit = fn
+	s.mu.Unlock()
+}
+
+// SetPickers 绑定原生目录/文件选择器或测试替身。
+func (s *WorkbenchService) SetPickers(
+	dirFn func(title string) (string, error),
+	fileFn func(title, filterName, filterPattern string) (string, error),
+) {
+	s.mu.Lock()
+	s.pickDir = dirFn
+	s.pickFile = fileFn
+	s.mu.Unlock()
+}
+
+func (s *WorkbenchService) emitEvent(name string, payload any) {
+	s.mu.Lock()
+	fn := s.emit
+	s.mu.Unlock()
+	if fn != nil {
+		fn(name, payload)
+	}
+}
+
+// Inspect 只读加载并校验 v1/v2/v3 运行目录或 run.json。
+func (s *WorkbenchService) Inspect(runPath string) RunResponse {
+	view, err := s.svc.Inspect(runPath)
+	if err != nil {
+		return RunResponse{Error: toAppError("evidence", err)}
+	}
+	return RunResponse{View: &view}
+}
+
+// InspectRepo 只读探测本地 Git 仓库的 HEAD、洁净度与可编辑普通 Go 文件。
+func (s *WorkbenchService) InspectRepo(repo string) RepoResponse {
+	info, err := s.svc.InspectRepo(context.Background(), repo)
+	if err != nil {
+		return RepoResponse{Error: toAppError("git", err)}
+	}
+	return RepoResponse{Repo: &info}
+}
+
+// PreviewSpecFile 只读解析外部 task.json 并返回原始字节 SHA-256 摘要，方便人工核对。
+func (s *WorkbenchService) PreviewSpecFile(specPath string) SpecPreviewResponse {
+	if strings.TrimSpace(specPath) == "" {
+		return SpecPreviewResponse{Error: &app.AppError{Code: "input", Message: "请选择任务文件"}}
+	}
+	info, err := os.Lstat(specPath)
+	if err != nil || !info.Mode().IsRegular() {
+		return SpecPreviewResponse{Error: &app.AppError{Code: "input", Message: "任务文件不存在或不是普通文件", Detail: specPath}}
+	}
+	data, err := os.ReadFile(specPath)
+	if err != nil {
+		return SpecPreviewResponse{Error: &app.AppError{Code: "input", Message: "读取任务文件失败", Detail: err.Error()}}
+	}
+	digest := trial.TaskDigest(data)
+	task, err := trial.ParseTask(data, digest)
+	if err != nil {
+		return SpecPreviewResponse{Error: &app.AppError{Code: "input", Message: "任务文件校验失败", Detail: err.Error()}}
+	}
+	return SpecPreviewResponse{Task: &task, SpecSHA256: digest}
+}
+
+// ComputeTaskDigest 计算表单任务规范化 JSON 的 SHA-256 摘要供初始化前预览。
+func (s *WorkbenchService) ComputeTaskDigest(task workflow.Task) DigestResponse {
+	if task.SchemaVersion == 0 {
+		task.SchemaVersion = 1
+	}
+	if strings.TrimSpace(task.Revision) == "" {
+		task.Revision = "1"
+	}
+	data, err := json.MarshalIndent(task, "", "  ")
+	if err != nil {
+		return DigestResponse{Error: &app.AppError{Code: "input", Message: "任务序列化失败", Detail: err.Error()}}
+	}
+	digest := trial.TaskDigest(data)
+	if _, err := trial.ParseTask(data, digest); err != nil {
+		return DigestResponse{Error: &app.AppError{Code: "input", Message: "任务字段不完整或格式无效", Detail: err.Error()}}
+	}
+	return DigestResponse{SpecSHA256: digest}
+}
+
+// Init 初始化新的 v3 工作台运行目录。
+func (s *WorkbenchService) Init(req app.InitRequest) RunResponse {
+	req.Source = "desktop"
+	view, err := s.svc.Init(context.Background(), req)
+	if err != nil {
+		return RunResponse{Error: toAppError("input", err)}
+	}
+	s.emitEvent(eventWorkbenchUpdated, view)
+	return RunResponse{View: &view}
+}
+
+// ConfirmTask 核对 task.json SHA-256 后确认任务。
+func (s *WorkbenchService) ConfirmTask(runDir, confirmSHA string) RunResponse {
+	view, err := s.svc.ConfirmTask(context.Background(), runDir, confirmSHA)
+	if err != nil {
+		return RunResponse{Error: toAppError("stale_gate", err)}
+	}
+	s.emitEvent(eventWorkbenchUpdated, view)
+	return RunResponse{View: &view}
+}
+
+// ReturnTask 在任务确认闸门记录原因并停止。
+func (s *WorkbenchService) ReturnTask(runDir, reason string) RunResponse {
+	view, err := s.svc.ReturnTask(context.Background(), runDir, reason)
+	if err != nil {
+		return RunResponse{Error: toAppError("input", err)}
+	}
+	s.emitEvent(eventWorkbenchUpdated, view)
+	return RunResponse{View: &view}
+}
+
+// ExecuteStep 触发受控单轮执行，防同目录重入并实时推送进度事件。
+func (s *WorkbenchService) ExecuteStep(req app.StepRequest) RunResponse {
+	key, err := normalizeRunKey(req.RunDir)
+	if err != nil {
+		return RunResponse{Error: &app.AppError{Code: "input", Message: "运行目录路径无效", Detail: err.Error()}}
+	}
+	req.Source = "desktop"
+
+	ctx, cancel := context.WithCancelCause(context.Background())
+	entry := &activeStep{cancel: cancel, done: make(chan struct{})}
+
+	s.mu.Lock()
+	if _, busy := s.active[key]; busy {
+		s.mu.Unlock()
+		cancel(nil)
+		return RunResponse{
+			Error: &app.AppError{
+				Code:      "run_locked",
+				Message:   "当前桌面窗口已有运行中的步骤，请等待完成或先中止",
+				Detail:    key,
+				Retryable: true,
+			},
+		}
+	}
+	s.active[key] = entry
+	s.mu.Unlock()
+
+	defer func() {
+		cancel(nil)
+		s.mu.Lock()
+		delete(s.active, key)
+		s.mu.Unlock()
+		close(entry.done)
+	}()
+
+	view, stepErr := s.svc.ExecuteStep(ctx, req, func(ev app.ProgressEvent) {
+		s.emitEvent(eventWorkbenchProgress, ev)
+	})
+	if stepErr != nil {
+		if refreshed, rerr := s.svc.Inspect(req.RunDir); rerr == nil {
+			view = refreshed
+		}
+		var viewPtr *app.RunView
+		if view.RunDir != "" {
+			v := view
+			viewPtr = &v
+			s.emitEvent(eventWorkbenchUpdated, view)
+		}
+		return RunResponse{View: viewPtr, Error: toAppError("executor", stepErr)}
+	}
+	s.emitEvent(eventWorkbenchUpdated, view)
+	return RunResponse{View: &view}
+}
+
+// CancelStep 取消指定运行目录正在执行的受控步骤。
+func (s *WorkbenchService) CancelStep(runDir string) CancelResponse {
+	key, err := normalizeRunKey(runDir)
+	if err != nil {
+		return CancelResponse{Cancelled: false}
+	}
+	s.mu.Lock()
+	entry, ok := s.active[key]
+	s.mu.Unlock()
+	if !ok {
+		return CancelResponse{Cancelled: false}
+	}
+	entry.cancel(context.Canceled)
+	return CancelResponse{Cancelled: true}
+}
+
+// HasActiveSteps 返回当前桌面实例是否存在正在执行的步骤。
+func (s *WorkbenchService) HasActiveSteps() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.active) > 0
+}
+
+// CancelAllAndWait 取消所有活动步骤并在给定超时内等待收尾写盘与解锁完成。
+func (s *WorkbenchService) CancelAllAndWait(timeout time.Duration) bool {
+	s.mu.Lock()
+	entries := make([]*activeStep, 0, len(s.active))
+	for _, entry := range s.active {
+		entries = append(entries, entry)
+	}
+	s.mu.Unlock()
+
+	for _, entry := range entries {
+		entry.cancel(context.Canceled)
+	}
+	if len(entries) == 0 {
+		return true
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for _, entry := range entries {
+		select {
+		case <-entry.done:
+		case <-timer.C:
+			return false
+		}
+	}
+	return true
+}
+
+// ConfirmDelivery 绑定候选 SHA 确认交付（不自动合并）。
+func (s *WorkbenchService) ConfirmDelivery(runDir, candidateSHA string) RunResponse {
+	view, err := s.svc.ConfirmDelivery(context.Background(), runDir, candidateSHA)
+	if err != nil {
+		return RunResponse{Error: toAppError("stale_candidate", err)}
+	}
+	s.emitEvent(eventWorkbenchUpdated, view)
+	return RunResponse{View: &view}
+}
+
+// ReturnCandidate 在验收或失败复核闸门人工退回候选。
+func (s *WorkbenchService) ReturnCandidate(req app.ReturnRequest) RunResponse {
+	req.Source = "desktop"
+	view, err := s.svc.ReturnCandidate(context.Background(), req)
+	if err != nil {
+		return RunResponse{Error: toAppError("input", err)}
+	}
+	s.emitEvent(eventWorkbenchUpdated, view)
+	return RunResponse{View: &view}
+}
+
+// ReadEvidenceLog 分块读取指定轮次的 stdout 或 stderr 证据日志。
+func (s *WorkbenchService) ReadEvidenceLog(runDir string, attempt int, stream string, offset, limit int64) LogResponse {
+	chunk, err := s.svc.ReadEvidenceLog(runDir, attempt, stream, offset, limit)
+	if err != nil {
+		return LogResponse{Error: toAppError("evidence", err)}
+	}
+	return LogResponse{Chunk: &chunk}
+}
+
+// PickDirectory 调起原生目录选择对话框。
+func (s *WorkbenchService) PickDirectory(title string) PathResponse {
+	s.mu.Lock()
+	fn := s.pickDir
+	s.mu.Unlock()
+	if fn == nil {
+		return PathResponse{Error: &app.AppError{Code: "input", Message: "当前环境不支持原生目录选择器"}}
+	}
+	if strings.TrimSpace(title) == "" {
+		title = "选择目录"
+	}
+	path, err := fn(title)
+	if err != nil {
+		return PathResponse{Error: toAppError("input", err)}
+	}
+	return PathResponse{Path: path}
+}
+
+// PickSpecFile 调起原生 task.json 文件选择对话框。
+func (s *WorkbenchService) PickSpecFile(title string) PathResponse {
+	s.mu.Lock()
+	fn := s.pickFile
+	s.mu.Unlock()
+	if fn == nil {
+		return PathResponse{Error: &app.AppError{Code: "input", Message: "当前环境不支持原生文件选择器"}}
+	}
+	if strings.TrimSpace(title) == "" {
+		title = "选择任务文件（task.json）"
+	}
+	path, err := fn(title, "JSON 文件", "*.json")
+	if err != nil {
+		return PathResponse{Error: toAppError("input", err)}
+	}
+	return PathResponse{Path: path}
+}
+
+func normalizeRunKey(runPath string) (string, error) {
+	trimmed := strings.TrimSpace(runPath)
+	if trimmed == "" {
+		return "", errors.New("empty run path")
+	}
+	abs, err := filepath.Abs(trimmed)
+	if err != nil {
+		return "", err
+	}
+	if filepath.Base(abs) == "run.json" {
+		abs = filepath.Dir(abs)
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = real
+	}
+	return filepath.Clean(abs), nil
+}
+
+func toAppError(fallbackCode string, err error) *app.AppError {
+	if err == nil {
+		return nil
+	}
+	var ae *app.AppError
+	if errors.As(err, &ae) && ae != nil {
+		return ae
+	}
+	return &app.AppError{
+		Code:    fallbackCode,
+		Message: err.Error(),
+	}
+}

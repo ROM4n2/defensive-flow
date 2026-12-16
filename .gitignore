@@ -1,6 +1,10 @@
 /bin/
 /dist/
 /runs/
+desktop/frontend/node_modules/
+desktop/frontend/dist/
+desktop/build/bin/
+desktop/*.exe
 
 # 本地凭据
 .env
