@@ -2,7 +2,7 @@
 
 面向个人开发者的多 Agent 编码工作台。你只和龙头确认需求，流程把 ADR、计划、实现候选提交和独立验收串起来。最终形态是中文优先的独立桌面应用，并保留 CLI 给人和 Agent 操作。
 
-**当前状态：模拟与真实 Git 试点并存。** `demo` 不调用模型或读写现有仓库；`trial` 会创建工作树，可能调用真实 Codex 并在专属分支提交。真实试点进展见[阶段交付](docs/project.md#阶段交付)。
+**当前状态：模拟与真实 Git 试点并存。** `demo` 不调用模型或读写现有仓库；`trial` 会创建工作树，可能调用 Claude Code 或 Codex 并在专属分支提交。真实试点进展见[阶段交付](docs/project.md#阶段交付)。
 
 ## 快速开始
 
@@ -23,7 +23,9 @@ go run ./cmd/dfs-flow status --json "<上一步打印的 run.json 路径>"
 
 ## 真实试点
 
-仅对**本人授权、可信、无外部依赖的单模块 Go 练习仓库**运行。需要本机 Git、可提交的身份、已登录的原生 Codex CLI（Windows 为 `codex.exe`）。先确认代码、钩子、测试和模型可见内容；工作树隔离不是执行沙箱。不要用生产仓库或含敏感数据的任务。
+仅对**本人授权、可信、无外部依赖的单模块 Go 练习仓库**运行。需要本机 Git、可提交的身份和已登录的执行器。先确认代码、钩子、测试和模型可见内容；工作树隔离不是执行沙箱。不要用生产仓库或含敏感数据的任务。
+
+**默认执行器已改为 Claude Code。** 旧脚本若要维持原来的服务端，请明确传 `--builder codex`。一次运行只用一个执行器，不自动切换。Windows 直接启动原生程序，Claude Code 还会查找用户默认 npm 安装目录中的 `claude.exe`。详见 [ADR 0003](docs/adr/0003-builder-selection.md)。
 
 1. 在仓库外准备 UTF-8、无 BOM 的 `task.json`。基准为原仓库干净的 HEAD。可选的 `seed_sha` 必须是基准的单父直接后继；未提供则删除整个字段。替换示例里的占位值，两者均为 40 位小写 SHA-1。已有测试必须可运行；只允许改动一个已跟踪的普通非测试 Go 文件。
 2. 人工核对任务、提交和测试。在 PowerShell 中用 `(Get-FileHash .\task.json -Algorithm SHA256).Hash.ToLowerInvariant()` 查看摘要，明确确认后将该值填入命令。改动任务后必须重新确认。不要把即时计算的摘要直接管道传给执行命令。
@@ -46,16 +48,17 @@ go run ./cmd/dfs-flow status --json "<上一步打印的 run.json 路径>"
 ```
 
 ```sh
-go run ./cmd/dfs-flow trial --repo REPO --spec task.json --confirm CONFIRMED_SHA256 --out NEW_DIR
+go run ./cmd/dfs-flow trial --builder claude --repo REPO --spec task.json --confirm CONFIRMED_SHA256 --out NEW_DIR
 go run ./cmd/dfs-flow status --json NEW_DIR/run.json
 ```
 
 ### 验收和证据边界
 
-- 有预置 A 时先独立验 A；否则调用 Builder。执行器通过 stdin 获取任务和限长失败用例摘要，使用 `codex exec --ephemeral --sandbox workspace-write`，每次限 10 分钟。只由协调器在专属分支提交。每个候选使用新的 detached 工作树执行 `go test -count=1 -json ./...`，限 120 秒。指定包的目标用例必须实际通过，全套也必须通过。
+- 有预置 A 时先独立验 A；否则调用 Builder。执行器通过 stdin 获取任务和限长失败用例摘要，每次限 10 分钟。Claude Code 使用非交互模式，仅提供 Read 和 Edit，预授权读取实现与同名测试、编辑实现。路径各段须以英文字母、数字或下划线开头，其余字符还可用点和连字符。Codex 使用 `codex exec --ephemeral --sandbox workspace-write`。
+- 只由协调器在专属分支提交。每个候选使用新的 detached 工作树执行 `go test -count=1 -json ./...`，限 120 秒。指定包的目标用例必须实际通过，全套也必须通过。`attempts[].source` 标记预置或执行器来源（`seed`、`claude`、`codex`），不能用来判断底层模型。
 - 只有明确测试失败才允许一次修复。第二次拒绝留在 build，异常原地停止，不自动重试。trial 仅成功交付时退出 0；status 成功只代表记录可读且通过一致性检查，要另看 `stage` 和 `stop_reason`。不支持断点恢复。超时不保证所有子进程已退出，人工检查前不要复用目录。
 - 保留原始任务、每轮 `attempts/N/result.json`、stdout/stderr 日志、阶段快照和最终 `run.json`。status 按任务摘要、各轮键、报告和日志摘要只读回放，不调用 Git、测试或模型。缺失最终记录不算成功。摘要可检出不一致，不是对抗整套记录伪造的数字签名。
-- 输出仅供本地审计；`workspace.local.json` 包含宿主路径，`codex-N.local.log` 仅保留执行器标准输出，不作为验收依据，日志可能含敏感信息，勿直接分享。工作树留在用户目录下的 `.codex/worktrees/trial-<run_id>/`。不自动合并、推送或清理。
+- 输出仅供本地审计；`workspace.local.json` 包含宿主路径，`claude-N.local.log` 或 `codex-N.local.log` 记录执行器诊断，不作为验收依据，可能含敏感信息，勿直接分享。工作树留在用户目录下的 `.codex/worktrees/trial-<run_id>/`。不自动合并、推送或清理。
 
 ## 产品边界
 
