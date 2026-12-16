@@ -21,14 +21,14 @@ func main() {
 }
 
 func execute(args []string, out io.Writer) error {
-	const usage = "usage: dfs-flow demo [--out NEW_DIR] | dfs-flow status [--json] RUN_JSON | dfs-flow trial --repo REPO --spec TASK --confirm SHA256 --out NEW_DIR"
+	const usage = "usage: dfs-flow demo [--out NEW_DIR] | dfs-flow status [--json] RUN_JSON | dfs-flow " + trialUsage
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
 		_, err := fmt.Fprintln(out, usage)
 		return err
 	}
 	switch args[0] {
 	case "trial":
-		return runTrial(args[1:], out, &trial.Codex{})
+		return runTrial(args[1:], out, nil)
 	case "demo":
 		fs := flag.NewFlagSet("demo", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)

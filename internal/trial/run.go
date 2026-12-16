@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -13,7 +14,13 @@ import (
 
 type Options struct{ Repo, Spec, Confirm, Out string }
 type Builder interface {
+	Source() string
 	Edit(context.Context, string, workflow.Task, string) error
+}
+
+type diagnosticBuilder interface {
+	setDiagnostic(io.Writer)
+	version() string
 }
 
 func start(q workflow.Task, id, digest string) (workflow.Run, error) {
@@ -74,9 +81,12 @@ func Run(ctx context.Context, o Options, b Builder) (workflow.Run, error) {
 	for {
 		source := "seed"
 		if q.SeedSHA == "" || len(s.Attempts) > 0 {
-			source = "codex"
 			if b == nil {
 				return finish("executor", fmt.Errorf("missing builder"))
+			}
+			source = b.Source()
+			if source != "claude" && source != "codex" {
+				return finish("executor", fmt.Errorf("unknown builder"))
 			}
 			if e = w.checkSource(ctx); e != nil {
 				return finish("git", e)
@@ -88,22 +98,23 @@ func Run(ctx context.Context, o Options, b Builder) (workflow.Run, error) {
 				s.FeedbackAt = time.Now().UTC()
 			}
 			var log *os.File
-			if c, ok := b.(*Codex); ok {
-				log, e = create(filepath.Join(w.Out, fmt.Sprintf("codex-%d.local.log", len(s.Attempts)+1)))
+			c, logged := b.(diagnosticBuilder)
+			if logged {
+				log, e = create(filepath.Join(w.Out, fmt.Sprintf("%s-%d.local.log", source, len(s.Attempts)+1)))
 				if e != nil {
 					return finish("evidence", e)
 				}
-				c.diagnostic = log
+				c.setDiagnostic(log)
 			}
 			e = b.Edit(ctx, w.Builder, q, feedback)
 			if log != nil {
-				b.(*Codex).diagnostic = nil
+				c.setDiagnostic(nil)
 				if err := errors.Join(log.Sync(), log.Close()); err != nil {
 					return finish("evidence", errors.Join(err, e))
 				}
 			}
-			if c, ok := b.(*Codex); ok && c.Version != "" {
-				if err := saveJSON(filepath.Join(w.Out, fmt.Sprintf("codex-%d.json", len(s.Attempts)+1)), c.Version); err != nil {
+			if logged && c.version() != "" {
+				if err := saveJSON(filepath.Join(w.Out, fmt.Sprintf("%s-%d.json", source, len(s.Attempts)+1)), c.version()); err != nil {
 					return finish("evidence", errors.Join(err, e))
 				}
 			}

@@ -19,7 +19,12 @@ type Codex struct {
 	diagnostic io.Writer
 }
 
+func (*Codex) Source() string              { return "codex" }
+func (c *Codex) setDiagnostic(w io.Writer) { c.diagnostic = w }
+func (c *Codex) version() string           { return c.Version }
+
 func (c *Codex) Edit(ctx context.Context, dir string, q workflow.Task, feedback string) error {
+	c.Version = ""
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	bin := c.binary

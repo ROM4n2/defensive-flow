@@ -19,6 +19,9 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	}
 	args := os.Args[1:]
+	if strings.HasPrefix(mode, "claude-") {
+		os.Exit(claudeChild(mode, args))
+	}
 	switch {
 	case slices.Equal(args, []string{"--version"}):
 		fmt.Println("codex-cli 1.0.0")

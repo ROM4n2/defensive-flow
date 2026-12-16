@@ -132,3 +132,23 @@ func TestTrialSnapshotReadOnly(t *testing.T) {
 	requireOK(t, json.Unmarshal([]byte(snapshot(t, r)), &loaded))
 	unchanged(t, &loaded, loaded.Confirm)
 }
+
+func TestClaudeSource(t *testing.T) {
+	r := ready(t)
+	k, e := r.BeginAttempt(a, "seed")
+	requireOK(t, e)
+	requireOK(t, r.ApplyReport(Report{k, "rejected", "test_failed", "attempts/1/result.json"}))
+	unchanged(t, &r, func() error { _, e := r.BeginAttempt(b, "other"); return e })
+	_, e = r.BeginAttempt(b, "claude")
+	requireOK(t, e)
+	q := taskFixture()
+	q.SeedSHA = ""
+	r, e = NewTrial(q, "run", digest)
+	requireOK(t, e)
+	requireOK(t, r.Confirm())
+	requireOK(t, r.RecordPlan(q.ADR, q.Plan))
+	k, e = r.BeginAttempt(a, "claude")
+	requireOK(t, e)
+	requireOK(t, r.ApplyReport(Report{k, "rejected", "test_failed", "attempts/1/result.json"}))
+	unchanged(t, &r, func() error { _, e := r.BeginAttempt(b, "codex"); return e })
+}

@@ -83,8 +83,10 @@ func (r *Run) BeginAttempt(sha, source string) (Key, error) {
 		if source != "seed" || sha != r.task.SeedSHA {
 			return Key{}, fmt.Errorf("expected confirmed seed")
 		}
-	} else if source != "codex" {
-		return Key{}, fmt.Errorf("expected codex candidate")
+	} else if source != "codex" && source != "claude" {
+		return Key{}, fmt.Errorf("unknown builder source")
+	} else if n > 1 && r.Attempts[0].Source != "seed" && r.Attempts[0].Source != source {
+		return Key{}, fmt.Errorf("cannot switch builders during a trial")
 	}
 	if err := r.submit(sha); err != nil {
 		return Key{}, err

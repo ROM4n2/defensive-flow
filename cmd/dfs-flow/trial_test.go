@@ -75,3 +75,33 @@ func TestTrialCLI(t *testing.T) {
 		t.Fatal("tamper")
 	}
 }
+
+func TestBuilderSelection(t *testing.T) {
+	base := []string{"--repo", "repo", "--spec", "task", "--confirm", "digest", "--out", "out"}
+	for _, name := range []string{"", "claude", "codex", "unknown"} {
+		args := base
+		if name != "" {
+			args = append(args, "--builder", name)
+		}
+		_, b, e := parseTrial(args)
+		if name == "unknown" {
+			if e == nil {
+				t.Fatal("unknown builder")
+			}
+			continue
+		}
+		if e != nil {
+			t.Fatal(e)
+		}
+		if name == "" {
+			name = "claude"
+		}
+		if b.Source() != name {
+			t.Fatal(b.Source())
+		}
+	}
+	if _, _, e := parseTrial(append(base, "--builder", "claude", "--builder", "codex")); e == nil {
+		t.Fatal("duplicate builder")
+	}
+}
+func (fake) Source() string { return "claude" }

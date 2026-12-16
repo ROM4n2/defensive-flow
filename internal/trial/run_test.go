@@ -101,3 +101,5 @@ func TestTaskSyntax(t *testing.T) {
 		}
 	}
 }
+
+func (edit) Source() string { return "codex" }
