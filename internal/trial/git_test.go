@@ -17,7 +17,7 @@ func must(t *testing.T, e error) {
 }
 func put(t *testing.T, d, f, s string) {
 	t.Helper()
-	must(t, os.WriteFile(filepath.Join(d, f), []byte(s), 0700))
+	must(t, os.WriteFile(filepath.Join(d, f), []byte(s), 0o600))
 }
 func gitTest(t *testing.T, d string, args ...string) string {
 	t.Helper()
@@ -124,7 +124,8 @@ func TestUnsafeGit(t *testing.T) {
 		})
 	}
 	gitTest(t, d, "config", "core.hooksPath", filepath.Join(d, ".git", "hooks"))
-	put(t, filepath.Join(d, ".git", "hooks"), "pre-commit", "#!/bin/sh\nexit 1\n")
+	hook := filepath.Join(d, ".git", "hooks", "pre-commit")
+	must(t, os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o700))
 	if _, e = w.Commit(ctx, w.parent); e == nil || gitTest(t, w.Builder, "rev-parse", "HEAD") != task.SeedSHA {
 		t.Fatal("hook")
 	}
