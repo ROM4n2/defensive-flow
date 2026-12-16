@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/ROM4n2/defensive-flow/internal/trial"
+	"github.com/ROM4n2/defensive-flow/internal/app"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
@@ -21,14 +21,23 @@ func main() {
 }
 
 func execute(args []string, out io.Writer) error {
-	const usage = "usage: dfs-flow demo [--out NEW_DIR] | dfs-flow status [--json] RUN_JSON | dfs-flow " + trialUsage
+	return executeWithService(args, out, app.NewService(nil))
+}
+
+func executeWithService(args []string, out io.Writer, svc *app.Service) error {
+	const usage = "usage: dfs-flow demo [--out NEW_DIR] | dfs-flow status [--json] RUN_PATH | dfs-flow " + trialUsage + " | dfs-flow " + wbUsage
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
 		_, err := fmt.Fprintln(out, usage)
 		return err
 	}
+	if svc == nil {
+		svc = app.NewService(nil)
+	}
 	switch args[0] {
 	case "trial":
 		return runTrial(args[1:], out, nil)
+	case "wb":
+		return runWorkbenchCLI(args[1:], out, svc)
 	case "demo":
 		fs := flag.NewFlagSet("demo", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
@@ -50,7 +59,7 @@ func execute(args []string, out io.Writer) error {
 		if fs.NArg() != 1 {
 			return errors.New(usage)
 		}
-		return status(fs.Arg(0), *asJSON, out)
+		return status(fs.Arg(0), *asJSON, out, svc)
 	default:
 		return errors.New(usage)
 	}
@@ -96,32 +105,32 @@ func demo(dir string, out io.Writer) error {
 	return err
 }
 
-func status(path string, asJSON bool, out io.Writer) error {
-	content, err := os.ReadFile(path)
+func status(path string, asJSON bool, out io.Writer, svc *app.Service) error {
+	view, err := svc.Inspect(path)
 	if err != nil {
 		return err
 	}
-	var run workflow.Run
-	if err := json.Unmarshal(content, &run); err != nil {
-		return err
-	}
-	if run.SchemaVersion == 2 && run.Mode == "trial" {
-		run, err = trial.Load(path)
-		if err != nil {
-			return err
-		}
+	switch {
+	case view.SchemaVersion == 3 && view.Mode == "workbench":
 		if asJSON {
-			return json.NewEncoder(out).Encode(run)
+			return json.NewEncoder(out).Encode(view)
 		}
-		_, err = fmt.Fprintf(out, "模式：试点 | 阶段：%s | 候选：%s | 轮次：%d | 停止原因：%s\n", run.Stage, run.Candidate, len(run.Attempts), run.StopReason)
+		_, err = fmt.Fprintf(out, "模式：工作台 | 阶段：%s | 闸门：%s | 候选：%s | 轮次：%d/%d | 锁：%v | 停止原因：%s\n",
+			view.Stage, view.Gate, view.Candidate, view.Progress.AttemptCount, view.Progress.AttemptLimit, view.Lock.Held, view.StopReason)
 		return err
-	}
-	if run.SchemaVersion != 1 || run.Mode != "simulation" {
+	case view.SchemaVersion == 2 && view.Mode == "trial":
+		if asJSON {
+			return json.NewEncoder(out).Encode(view.Run)
+		}
+		_, err = fmt.Fprintf(out, "模式：试点 | 阶段：%s | 候选：%s | 轮次：%d | 停止原因：%s\n", view.Stage, view.Candidate, len(view.Attempts), view.StopReason)
+		return err
+	case view.SchemaVersion == 1 && view.Mode == "simulation":
+		if asJSON {
+			return json.NewEncoder(out).Encode(view.Run)
+		}
+		_, err = fmt.Fprintf(out, "模式：模拟 | 阶段：%s | 候选：%s | 事件：%d\n", view.Stage, view.Candidate, len(view.Events))
+		return err
+	default:
 		return errors.New("unsupported run record")
 	}
-	if asJSON {
-		return json.NewEncoder(out).Encode(run)
-	}
-	_, err = fmt.Fprintf(out, "模式：模拟 | 阶段：%s | 候选：%s | 事件：%d\n", run.Stage, run.Candidate, len(run.Events))
-	return err
 }

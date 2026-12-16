@@ -30,6 +30,8 @@ type Run struct {
 	RunID         string    `json:"run_id,omitempty"`
 	SpecSHA256    string    `json:"spec_sha256,omitempty"`
 	BaseSHA       string    `json:"base_sha,omitempty"`
+	Gate          Gate      `json:"gate,omitempty"`
+	Builder       string    `json:"builder,omitempty"`
 	Attempts      []Attempt `json:"attempts,omitempty"`
 	StopReason    string    `json:"stop_reason,omitempty"`
 	task          Task
@@ -51,6 +53,10 @@ func (r *Run) advance(expected, next Stage, event Event) error {
 		if err := r.activeTrial(); err != nil {
 			return err
 		}
+	} else if r.Mode == "workbench" {
+		if err := r.activeWorkbench(); err != nil {
+			return err
+		}
 	}
 	if r.StopReason != "" {
 		return fmt.Errorf("run stopped: %s", r.StopReason)
@@ -64,6 +70,9 @@ func (r *Run) advance(expected, next Stage, event Event) error {
 }
 
 func (r *Run) Confirm() error {
+	if r.Mode == "workbench" {
+		return fmt.Errorf("workbench requires ConfirmTask")
+	}
 	if strings.TrimSpace(r.Brief) == "" || strings.TrimSpace(r.Acceptance) == "" {
 		return fmt.Errorf("brief and acceptance criteria are required")
 	}
@@ -71,6 +80,9 @@ func (r *Run) Confirm() error {
 }
 
 func (r *Run) RecordPlan(adr, plan string) error {
+	if r.Mode == "workbench" {
+		return fmt.Errorf("workbench requires ConfirmTask")
+	}
 	if r.Mode == "trial" && (adr != r.task.ADR || plan != r.task.Plan) {
 		return fmt.Errorf("plan differs from confirmed task")
 	}

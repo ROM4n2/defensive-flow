@@ -15,6 +15,10 @@ type snapshot struct {
 	FeedbackAt time.Time `json:"feedback_at,omitzero"`
 }
 
+func FailureSummary(root string, p workflow.Report) (string, error) {
+	return failureSummary(root, p)
+}
+
 func failureSummary(root string, p workflow.Report) (string, error) {
 	data, e := regular(root, p.Evidence)
 	if e != nil {

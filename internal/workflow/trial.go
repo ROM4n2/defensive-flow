@@ -44,18 +44,25 @@ func validHex(s string, n int) bool {
 	return len(s) == n && strings.Trim(s, "0123456789abcdef") == ""
 }
 
-// NewTrial 接收入口已核对原始字节摘要的任务；仓库内容由协调器检查。
-func NewTrial(task Task, runID, digest string) (Run, error) {
+func validateTask(task Task, runID, digest string) error {
 	if task.SchemaVersion != 1 || !validHex(digest, 64) || !validHex(task.BaseSHA, 40) {
-		return Run{}, fmt.Errorf("invalid task version, digest or base SHA")
+		return fmt.Errorf("invalid task version, digest or base SHA")
 	}
 	if task.SeedSHA != "" && (!validHex(task.SeedSHA, 40) || task.SeedSHA == task.BaseSHA) {
-		return Run{}, fmt.Errorf("invalid seed SHA")
+		return fmt.Errorf("invalid seed SHA")
 	}
 	for _, field := range []string{runID, task.Revision, task.Brief, task.Acceptance, task.ADR, task.Plan, task.EditPath, task.Package, task.Test} {
 		if strings.TrimSpace(field) == "" {
-			return Run{}, fmt.Errorf("run ID and task fields must be nonempty")
+			return fmt.Errorf("run ID and task fields must be nonempty")
 		}
+	}
+	return nil
+}
+
+// NewTrial 接收入口已核对原始字节摘要的任务；仓库内容由协调器检查。
+func NewTrial(task Task, runID, digest string) (Run, error) {
+	if err := validateTask(task, runID, digest); err != nil {
+		return Run{}, err
 	}
 	return Run{SchemaVersion: 2, Mode: "trial", Stage: Intake, Brief: task.Brief, Acceptance: task.Acceptance,
 		RunID: runID, SpecSHA256: digest, BaseSHA: task.BaseSHA, task: task}, nil
@@ -136,15 +143,22 @@ func (r *Run) ApplyReport(report Report) error {
 	return nil
 }
 
+func isFailureStopReason(reason string) bool {
+	switch reason {
+	case "timeout", "process", "build_error", "incomplete", "evidence", "drift", "input", "git", "executor":
+		return true
+	default:
+		return false
+	}
+}
+
 func (r *Run) Stop(reason string) error {
 	if err := r.activeTrial(); err != nil {
 		return err
 	}
-	switch reason {
-	case "timeout", "process", "build_error", "incomplete", "evidence", "drift", "input", "git", "executor":
-		r.StopReason = reason
-		return nil
-	default:
+	if !isFailureStopReason(reason) {
 		return fmt.Errorf("invalid stop reason")
 	}
+	r.StopReason = reason
+	return nil
 }

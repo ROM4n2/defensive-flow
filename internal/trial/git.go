@@ -85,6 +85,15 @@ func checkGitEnv() error {
 }
 
 func Prepare(ctx context.Context, repo, out, id string, t workflow.Task) (*Workspace, error) {
+	return prepareWorkspace(ctx, repo, out, id, t, false)
+}
+
+// PrepareExistingOut 在已包含 task.json 的运行目录上初始化独立工作树并落盘 workspace.local.json。
+func PrepareExistingOut(ctx context.Context, repo, out, id string, t workflow.Task) (*Workspace, error) {
+	return prepareWorkspace(ctx, repo, out, id, t, true)
+}
+
+func prepareWorkspace(ctx context.Context, repo, out, id string, t workflow.Task, existingOut bool) (*Workspace, error) {
 	if err := checkGitEnv(); err != nil {
 		return nil, err
 	}
@@ -95,11 +104,28 @@ func Prepare(ctx context.Context, repo, out, id string, t workflow.Task) (*Works
 	if e != nil {
 		return nil, e
 	}
-	parent, e := canonical(filepath.Dir(out))
-	if e != nil {
-		return nil, e
+	if existingOut {
+		info, lerr := os.Lstat(out)
+		if lerr != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("expected regular existing output directory")
+		}
+		out, e = canonical(out)
+		if e != nil {
+			return nil, e
+		}
+		if _, err := regular(out, "task.json"); err != nil {
+			return nil, fmt.Errorf("existing output directory missing valid task.json: %w", err)
+		}
+		if _, err := os.Lstat(filepath.Join(out, "workspace.local.json")); !os.IsNotExist(err) {
+			return nil, fmt.Errorf("workspace.local.json already exists")
+		}
+	} else {
+		parent, e := canonical(filepath.Dir(out))
+		if e != nil {
+			return nil, e
+		}
+		out = filepath.Join(parent, filepath.Base(out))
 	}
-	out = filepath.Join(parent, filepath.Base(out))
 	home, e := os.UserHomeDir()
 	if e != nil {
 		return nil, e
@@ -143,8 +169,10 @@ func Prepare(ctx context.Context, repo, out, id string, t workflow.Task) (*Works
 			return nil, fmt.Errorf("worktree overlap")
 		}
 	}
-	if e = os.Mkdir(out, 0700); e != nil {
-		return nil, e
+	if !existingOut {
+		if e = os.Mkdir(out, 0700); e != nil {
+			return nil, e
+		}
 	}
 	if e = os.MkdirAll(filepath.Dir(root), 0700); e != nil {
 		return nil, e
@@ -158,7 +186,17 @@ func Prepare(ctx context.Context, repo, out, id string, t workflow.Task) (*Works
 	if e = w.check(ctx, w.Builder, w.parent, "refs/heads/codex/trial-"+id, true); e != nil {
 		return nil, e
 	}
+	if existingOut {
+		if e = saveJSON(filepath.Join(out, "workspace.local.json"), w); e != nil {
+			return nil, e
+		}
+	}
 	return w, nil
+}
+
+// Parent 返回当前工作树预期父提交 SHA。
+func (w *Workspace) Parent() string {
+	return w.parent
 }
 
 func (w *Workspace) check(ctx context.Context, dir, head, branch string, clean bool) error {

@@ -1,0 +1,186 @@
+// Package app 提供 CLI 与桌面端共享的工作台应用服务、文件锁、原子持久化与视图模型。
+package app
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/ROM4n2/defensive-flow/internal/trial"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
+)
+
+const (
+	// MaxFeedbackBytes 限制传给 Builder 的人工退回原因长度，避免超长或噪声注入。
+	MaxFeedbackBytes = 800
+	// MaxLogChunkBytes 限制单次读取证据日志的最大字节数（64 KiB）。
+	MaxLogChunkBytes = 64 * 1024
+	// AttemptLimit 与 workflow.Run 的最大轮次上限保持一致。
+	AttemptLimit = 2
+)
+
+// AppError 表示面向 CLI 与桌面端的统一结构化错误。
+type AppError struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	Detail    string `json:"detail,omitempty"`
+	LogPath   string `json:"log_path,omitempty"`
+	Retryable bool   `json:"retryable"`
+}
+
+func (e *AppError) Error() string {
+	if e == nil {
+		return ""
+	}
+	if e.Detail != "" {
+		return fmt.Sprintf("[%s] %s: %s", e.Code, e.Message, e.Detail)
+	}
+	return fmt.Sprintf("[%s] %s", e.Code, e.Message)
+}
+
+// LockInfo 描述当前运行目录单写锁（run.lock）的占用情况。
+type LockInfo struct {
+	Held      bool      `json:"held"`
+	PID       int       `json:"pid,omitempty"`
+	Source    string    `json:"source,omitempty"`
+	Operation string    `json:"operation,omitempty"`
+	StartedAt time.Time `json:"started_at,omitzero"`
+}
+
+// ActionState 由服务端唯一计算，前端与 CLI 只读消费，严禁客户端自行推导状态机规则。
+type ActionState struct {
+	CanConfirmTask     bool `json:"can_confirm_task"`
+	CanReturnTask      bool `json:"can_return_task"`
+	CanExecuteStep     bool `json:"can_execute_step"`
+	CanConfirmDelivery bool `json:"can_confirm_delivery"`
+	CanReturnCandidate bool `json:"can_return_candidate"`
+}
+
+// ProgressState 表达从磁盘权威快照直接派生的绝对进度。
+type ProgressState struct {
+	StageIndex   int `json:"stage_index"`
+	StageTotal   int `json:"stage_total"`
+	AttemptCount int `json:"attempt_count"`
+	AttemptLimit int `json:"attempt_limit"`
+}
+
+// AttemptView 聚合单轮尝试的候选、验收结论、证据明细与诊断日志路径。
+type AttemptView struct {
+	Attempt       int                   `json:"attempt"`
+	Source        string                `json:"source"`
+	Candidate     string                `json:"candidate"`
+	Key           workflow.Key          `json:"key"`
+	Report        *workflow.Report      `json:"report,omitempty"`
+	Detail        *trial.EvidenceDetail `json:"detail,omitempty"`
+	DiagnosticLog string                `json:"diagnostic_log,omitempty"`
+	FailureReason string                `json:"failure_reason,omitempty"`
+}
+
+// RunView 是面向 CLI status 与桌面端工作台视图的统一只读快照模型。
+type RunView struct {
+	RunDir        string           `json:"run_dir"`
+	RunFile       string           `json:"run_file"`
+	Repo          string           `json:"repo,omitempty"`
+	ReadOnly      bool             `json:"read_only"`
+	SchemaVersion int              `json:"schema_version"`
+	Mode          string           `json:"mode"`
+	Stage         workflow.Stage   `json:"stage"`
+	Gate          workflow.Gate    `json:"gate,omitempty"`
+	Builder       string           `json:"builder,omitempty"`
+	RunID         string           `json:"run_id,omitempty"`
+	SpecSHA256    string           `json:"spec_sha256,omitempty"`
+	BaseSHA       string           `json:"base_sha,omitempty"`
+	Candidate     string           `json:"candidate,omitempty"`
+	StopReason    string           `json:"stop_reason,omitempty"`
+	Task          *workflow.Task   `json:"task,omitempty"`
+	Run           workflow.Run     `json:"run"`
+	Attempts      []AttemptView    `json:"attempts,omitempty"`
+	Events        []workflow.Event `json:"events,omitempty"`
+	ResultSHA256  []string         `json:"result_sha256,omitempty"`
+	LastError     *AppError        `json:"last_error,omitempty"`
+	HumanFeedback string           `json:"human_feedback,omitempty"`
+	UpdatedAt     time.Time        `json:"updated_at,omitzero"`
+	Lock          LockInfo         `json:"lock"`
+	Actions       ActionState      `json:"actions"`
+	Progress      ProgressState    `json:"progress"`
+}
+
+// RepoInfo 表示本地 Git 仓库的只读探测结果。
+type RepoInfo = trial.RepoHead
+
+// InitRequest 定义初始化 schema_version=3 工作台运行目录的输入参数。
+type InitRequest struct {
+	Repo     string         `json:"repo"`
+	OutDir   string         `json:"out_dir"`
+	Builder  string         `json:"builder"`
+	Source   string         `json:"source,omitempty"`
+	Task     *workflow.Task `json:"task,omitempty"`
+	SpecPath string         `json:"spec_path,omitempty"`
+}
+
+// StepRequest 定义在 build 阶段执行单轮受控 Builder + Verifier 的输入参数。
+type StepRequest struct {
+	RunDir  string `json:"run_dir"`
+	Builder string `json:"builder,omitempty"`
+	Source  string `json:"source,omitempty"`
+}
+
+// ReturnRequest 定义在验收通过或失败复核闸门人工退回候选的输入参数。
+type ReturnRequest struct {
+	RunDir    string `json:"run_dir"`
+	Candidate string `json:"candidate,omitempty"`
+	Reason    string `json:"reason"`
+	StopAfter bool   `json:"stop_after"`
+	Source    string `json:"source,omitempty"`
+}
+
+// LogChunk 表示按字节偏移分块读取的证据日志片段。
+type LogChunk struct {
+	Path    string `json:"path"`
+	Offset  int64  `json:"offset"`
+	Next    int64  `json:"next"`
+	Total   int64  `json:"total"`
+	EOF     bool   `json:"eof"`
+	Content string `json:"content"`
+}
+
+// ProgressEvent 表示受控执行过程中的实时进度通知。
+type ProgressEvent struct {
+	RunDir    string         `json:"run_dir"`
+	Kind      string         `json:"kind"`
+	Message   string         `json:"message"`
+	Stage     workflow.Stage `json:"stage,omitempty"`
+	Gate      workflow.Gate  `json:"gate,omitempty"`
+	Attempt   int            `json:"attempt,omitempty"`
+	Timestamp time.Time      `json:"timestamp"`
+}
+
+// EventSink 接收执行过程中的状态通知，可为 nil。
+type EventSink func(ProgressEvent)
+
+// BuilderFactory 根据执行器名称构造对应的受控 Builder 实例。
+type BuilderFactory func(source string) (trial.Builder, error)
+
+type workbenchSnapshot struct {
+	workflow.Run
+	Repo          string    `json:"repo"`
+	Hashes        []string  `json:"result_sha256,omitempty"`
+	LastError     *AppError `json:"last_error,omitempty"`
+	HumanFeedback string    `json:"human_feedback,omitempty"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+type lockRecord struct {
+	PID       int       `json:"pid"`
+	Source    string    `json:"source"`
+	Operation string    `json:"operation"`
+	StartedAt time.Time `json:"started_at"`
+}
+
+type loadedWorkbench struct {
+	runDir string
+	snap   workbenchSnapshot
+	task   workflow.Task
+}
+
+var _ context.Context = context.Background()

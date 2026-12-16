@@ -13,6 +13,14 @@ import (
 var pkgPattern = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$`)
 var testPattern = regexp.MustCompile(`^Test($|[A-Z0-9_][A-Za-z0-9_]*)$`)
 
+func TaskDigest(data []byte) string {
+	return sum(data)
+}
+
+func ParseTask(data []byte, digest string) (workflow.Task, error) {
+	return parseTask(data, digest)
+}
+
 func parseTask(data []byte, digest string) (workflow.Task, error) {
 	var q workflow.Task
 	if sum(data) != digest || !utf8.Valid(data) {

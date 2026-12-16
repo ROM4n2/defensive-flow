@@ -14,6 +14,25 @@ import (
 	"time"
 )
 
+type EvidenceDetail struct {
+	Key          workflow.Key    `json:"key"`
+	Report       workflow.Report `json:"report"`
+	Package      string          `json:"package"`
+	Test         string          `json:"test"`
+	TargetStatus string          `json:"target_status,omitempty"`
+	Failures     []string        `json:"failures,omitempty"`
+	ExitCode     *int            `json:"exit_code"`
+	Fault        string          `json:"fault,omitempty"`
+	StartedAt    time.Time       `json:"started_at"`
+	EndedAt      time.Time       `json:"ended_at"`
+	StdoutPath   string          `json:"stdout_path"`
+	StderrPath   string          `json:"stderr_path"`
+	StdoutSHA256 string          `json:"stdout_sha256"`
+	StderrSHA256 string          `json:"stderr_sha256"`
+	StdoutBytes  int64           `json:"stdout_bytes"`
+	StderrBytes  int64           `json:"stderr_bytes"`
+}
+
 type result struct {
 	Key         workflow.Key `json:"key"`
 	Package     string       `json:"package"`
@@ -90,20 +109,32 @@ func (r result) assess(out []byte) assessment {
 	return classify(out, r.Package, r.Test, *r.Code)
 }
 func ReadEvidence(root string, k workflow.Key) (workflow.Report, error) {
+	detail, _, e := ReadEvidenceDetail(root, k)
+	return detail.Report, e
+}
+
+// ReadEvidenceDetail 校验任务与尝试目录完整性，并返回完整证据明细及 result.json 摘要。
+func ReadEvidenceDetail(root string, k workflow.Key) (EvidenceDetail, string, error) {
 	data, e := regular(root, "task.json")
 	if e != nil {
-		return workflow.Report{}, e
+		return EvidenceDetail{}, "", e
 	}
 	task, e := parseTask(data, k.SpecSHA256)
 	if e != nil {
-		return workflow.Report{}, e
+		return EvidenceDetail{}, "", e
 	}
-	p, _, e := readResult(root, k, task.Package, task.Test)
-	return p, e
+	return readResultDetail(root, k, task.Package, task.Test)
 }
+
 func readResult(root string, k workflow.Key, pkg, test string) (workflow.Report, string, error) {
-	var zero workflow.Report
-	path := fmt.Sprintf("attempts/%d/result.json", k.Attempt)
+	detail, hash, e := readResultDetail(root, k, pkg, test)
+	return detail.Report, hash, e
+}
+
+func readResultDetail(root string, k workflow.Key, pkg, test string) (EvidenceDetail, string, error) {
+	var zero EvidenceDetail
+	relDir := fmt.Sprintf("attempts/%d", k.Attempt)
+	path := relDir + "/result.json"
 	dir := filepath.Dir(filepath.Join(root, path))
 	real, e := canonical(dir)
 	if e != nil {
@@ -135,5 +166,24 @@ func readResult(root string, k workflow.Key, pkg, test string) (workflow.Report,
 	if r.OutHash != sum(out) || r.ErrHash != sum(stderr) || !reflect.DeepEqual(r.Assessment, r.assess(out)) {
 		return zero, "", fmt.Errorf("evidence integrity failure")
 	}
-	return workflow.Report{Key: k, Outcome: r.Assessment.Outcome, Reason: r.Assessment.Reason, Evidence: path}, sum(data), nil
+	report := workflow.Report{Key: k, Outcome: r.Assessment.Outcome, Reason: r.Assessment.Reason, Evidence: path}
+	detail := EvidenceDetail{
+		Key:          k,
+		Report:       report,
+		Package:      r.Package,
+		Test:         r.Test,
+		TargetStatus: r.Assessment.Target,
+		Failures:     slices.Clone(r.Assessment.Failures),
+		ExitCode:     r.Code,
+		Fault:        r.Fault,
+		StartedAt:    r.Start,
+		EndedAt:      r.End,
+		StdoutPath:   relDir + "/" + r.Stdout,
+		StderrPath:   relDir + "/" + r.Stderr,
+		StdoutSHA256: r.OutHash,
+		StderrSHA256: r.ErrHash,
+		StdoutBytes:  int64(len(out)),
+		StderrBytes:  int64(len(stderr)),
+	}
+	return detail, sum(data), nil
 }
