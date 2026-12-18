@@ -414,6 +414,72 @@ func TestAppEvidenceTamperAndReadEvidenceLogBounds(t *testing.T) {
 	}
 }
 
+// TestAppStepFailureCarriesWorkbenchSnapshot 覆盖失败快照兜底下沉到 app 层：
+// ExecuteStep 前置校验失败时返回最新工作台视图，非工作台记录与不可读目录保持零值，
+// 使 CLI 与桌面桥接共享同一策略而不是各自补 Inspect。
+func TestAppStepFailureCarriesWorkbenchSnapshot(t *testing.T) {
+	repo, out, task := makeRepoFixture(t, false)
+	svc := NewService(nil)
+
+	if _, err := svc.Init(t.Context(), InitRequest{Repo: repo, OutDir: out, Builder: "claude", Task: &task}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 锁冲突：失败返回仍带回锁状态的最新视图，调用方据此提示刷新。
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lockBody, err := json.Marshal(map[string]any{
+		"pid":        os.Getpid(),
+		"host":       host,
+		"lock_id":    "app-failure-view-lock",
+		"source":     "cli",
+		"operation":  "step",
+		"started_at": time.Date(2026, 12, 16, 15, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "run.lock"), lockBody, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lockedView, err := svc.ExecuteStep(t.Context(), StepRequest{RunDir: out}, nil)
+	var appErr *AppError
+	if !errors.As(err, &appErr) || appErr.Code != "run_locked" {
+		t.Fatalf("expected run_locked, got %+v (%v)", appErr, err)
+	}
+	if lockedView.RunDir != out || lockedView.Lock.Status != LockActive || lockedView.Stage != workflow.Intake {
+		t.Fatalf("expected failure view carrying active lock, got %+v", lockedView)
+	}
+	if err := os.Remove(filepath.Join(out, "run.lock")); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. 闸门不符：视图在解锁后补拍，锁状态与磁盘一致。
+	gateView, err := svc.ExecuteStep(t.Context(), StepRequest{RunDir: out}, nil)
+	if !errors.As(err, &appErr) || appErr.Code != "stale_gate" {
+		t.Fatalf("expected stale_gate, got %+v (%v)", appErr, err)
+	}
+	if gateView.RunDir != out || gateView.Stage != workflow.Intake || gateView.Lock.Status != LockUnlocked {
+		t.Fatalf("expected unlocked failure view at intake, got %+v", gateView)
+	}
+
+	// 3. 非工作台记录（v1 模拟）不得冒充失败快照。
+	legacy := t.TempDir()
+	legacyRun := []byte(`{"schema_version":1,"mode":"simulation","stage":"build","brief":"legacy","acceptance":"legacy","events":[]}`)
+	if err := os.WriteFile(filepath.Join(legacy, "run.json"), legacyRun, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	legacyView, err := svc.ExecuteStep(t.Context(), StepRequest{RunDir: legacy}, nil)
+	if err == nil {
+		t.Fatal("expected step failure on legacy v1 run dir")
+	}
+	if legacyView.RunDir != "" {
+		t.Fatalf("legacy v1 run must not be attached as failure view, got %+v", legacyView)
+	}
+}
+
 func TestRootGoModZeroThirdPartyDependencies(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
 	if err != nil {

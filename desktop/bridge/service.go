@@ -250,9 +250,6 @@ func (s *WorkbenchService) ExecuteStep(req app.StepRequest) RunResponse {
 		s.emitEvent(eventWorkbenchProgress, ev)
 	})
 	if stepErr != nil {
-		if refreshed, rerr := s.svc.Inspect(req.RunDir); rerr == nil {
-			view = refreshed
-		}
 		var viewPtr *app.RunView
 		if view.RunDir != "" {
 			v := view

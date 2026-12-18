@@ -261,7 +261,8 @@ func (s *Service) ReturnTask(_ context.Context, runDir, reason string) (RunView,
 }
 
 // ExecuteStep 在 build 阶段执行受控单轮 Builder + Verifier，并在取消时使用独立收尾上下文原子落盘与解锁。
-func (s *Service) ExecuteStep(ctx context.Context, req StepRequest, sink EventSink) (RunView, error) {
+// 失败返回前在解锁后补一次只读 Inspect，让 CLI 与桌面桥接共享同一失败视图策略。
+func (s *Service) ExecuteStep(ctx context.Context, req StepRequest, sink EventSink) (view RunView, err error) {
 	resolvedDir, _, err := resolveRunPaths(req.RunDir)
 	if err != nil {
 		return RunView{}, err
@@ -272,9 +273,14 @@ func (s *Service) ExecuteStep(ctx context.Context, req StepRequest, sink EventSi
 	}
 	unlock, err := s.acquireRunLock(resolvedDir, sourceTag, "step")
 	if err != nil {
-		return RunView{}, err
+		return s.stepFailureView(resolvedDir, RunView{}, err)
 	}
-	defer unlock()
+	defer func() {
+		unlock()
+		if err != nil {
+			view, err = s.stepFailureView(resolvedDir, view, err)
+		}
+	}()
 
 	loaded, err := loadWorkbench(resolvedDir)
 	if err != nil {
@@ -429,6 +435,16 @@ func (s *Service) ExecuteStep(ctx context.Context, req StepRequest, sink EventSi
 	}
 	emit("attempt_finished", fmt.Sprintf("第 %d 轮完成：%s", attemptNum, execRes.Report.Outcome), snap.Stage, snap.Gate)
 	return s.inspectUnlocked(loadedWithSnap(resolvedDir, snap, task))
+}
+
+// stepFailureView 在失败返回前补一次只读 Inspect，让失败封套携带解锁后的最新运行状态，
+// 使 CLI 与桌面桥接共享同一策略；只接受工作台记录，不可读或 v1/v2 记录时保留原视图，避免跨版本泄漏。
+func (s *Service) stepFailureView(runDir string, view RunView, err error) (RunView, error) {
+	snap, inspectErr := s.Inspect(runDir)
+	if inspectErr != nil || snap.SchemaVersion != 3 || snap.Mode != "workbench" {
+		return view, err
+	}
+	return snap, err
 }
 
 // ConfirmDelivery 绑定当前候选 SHA，在核对证据后确认交付（不自动合并）。
