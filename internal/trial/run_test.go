@@ -17,6 +17,10 @@ func (f edit) Edit(c context.Context, d string, q workflow.Task, s string) error
 }
 func options(t *testing.T, seed bool) (Options, workflow.Task) {
 	d, out, q := fixture(t)
+	return optionsForRepo(t, d, out, q, seed)
+}
+func optionsForRepo(t *testing.T, d, out string, q workflow.Task, seed bool) (Options, workflow.Task) {
+	t.Helper()
 	if !seed {
 		q.SeedSHA = ""
 	}
@@ -27,34 +31,50 @@ func options(t *testing.T, seed bool) (Options, workflow.Task) {
 	return Options{Repo: d, Spec: path, Confirm: sum(b), Out: out}, q
 }
 func TestLoop(t *testing.T) {
-	for _, seed := range []bool{true, false} {
-		o, q := options(t, seed)
-		calls := 0
-		r, e := Run(t.Context(), o, edit(func(_ context.Context, dir string, task workflow.Task, msg string) error {
-			calls++
-			if q != task || seed != strings.Contains(msg, "TestF") || strings.Contains(msg, o.Repo) {
-				t.Fatal(task, msg)
+	// Share only the immutable fixture template. Each scenario gets its own
+	// repository (including object files), profile, task and run directory.
+	template, _, task := fixture(t)
+	for _, tc := range []struct {
+		name string
+		seed bool
+	}{
+		{name: "with-seed", seed: true},
+		{name: "without-seed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Setenv("USERPROFILE", root)
+			t.Setenv("HOME", root)
+			d := filepath.Join(root, "repo")
+			must(t, os.CopyFS(d, os.DirFS(template)))
+			o, q := optionsForRepo(t, d, filepath.Join(root, "out"), task, tc.seed)
+			calls := 0
+			r, e := Run(t.Context(), o, edit(func(_ context.Context, dir string, task workflow.Task, msg string) error {
+				calls++
+				if q != task || tc.seed != strings.Contains(msg, "TestF") || strings.Contains(msg, o.Repo) {
+					t.Fatal(task, msg)
+				}
+				put(t, dir, "p.go", fixed)
+				return nil
+			}))
+			must(t, e)
+			if r.Stage != workflow.Complete || calls != 1 {
+				t.Fatal(r)
 			}
-			put(t, dir, "p.go", fixed)
-			return nil
-		}))
-		must(t, e)
-		if r.Stage != workflow.Complete || calls != 1 {
-			t.Fatal(r)
-		}
-		file := filepath.Join(o.Out, "run.json")
-		loaded, e := Load(file)
-		must(t, e)
-		if loaded.Candidate != r.Candidate {
-			t.Fatal(loaded)
-		}
-		if _, e = Run(t.Context(), o, nil); e == nil {
-			t.Fatal("reuse")
-		}
-		put(t, o.Out, "attempts/1/result.json", "{}")
-		if _, e = Load(file); e == nil {
-			t.Fatal("history")
-		}
+			file := filepath.Join(o.Out, "run.json")
+			loaded, e := Load(file)
+			must(t, e)
+			if loaded.Candidate != r.Candidate {
+				t.Fatal(loaded)
+			}
+			if _, e = Run(t.Context(), o, nil); e == nil {
+				t.Fatal("reuse")
+			}
+			put(t, o.Out, "attempts/1/result.json", "{}")
+			if _, e = Load(file); e == nil {
+				t.Fatal("history")
+			}
+		})
 	}
 }
 func TestTwoFailures(t *testing.T) {
