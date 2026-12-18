@@ -170,10 +170,23 @@ func wbConfirm(ctx context.Context, args []string, out io.Writer, svc *app.Servi
 	if *runNow {
 		stepCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		view, err = svc.ExecuteStep(stepCtx, app.StepRequest{RunDir: *dir, Source: "cli"}, nil)
-		return emitWorkbenchResult(out, "wb confirm", *asJSON, view, view.RunDir != "", err, writeWorkbenchViewText)
+		stepView, stepErr := svc.ExecuteStep(stepCtx, app.StepRequest{RunDir: *dir, Source: "cli"}, nil)
+		stepView, hasData := stepFailureView(svc, *dir, stepView)
+		return emitWorkbenchResult(out, "wb confirm", *asJSON, stepView, hasData, stepErr, writeWorkbenchViewText)
 	}
 	return emitWorkbenchResult(out, "wb confirm", *asJSON, view, false, nil, writeWorkbenchViewText)
+}
+
+// stepFailureView 在 step 失败且未带回快照时尽力补一次只读 Inspect，让失败封套仍能定位运行状态；
+// 运行目录本身不可读时保持无 data。
+func stepFailureView(svc *app.Service, dir string, view app.RunView) (app.RunView, bool) {
+	if view.RunDir != "" {
+		return view, true
+	}
+	if snap, err := svc.Inspect(dir); err == nil && snap.RunDir != "" {
+		return snap, true
+	}
+	return view, false
 }
 
 func wbStep(ctx context.Context, args []string, out io.Writer, svc *app.Service) error {
@@ -191,7 +204,8 @@ func wbStep(ctx context.Context, args []string, out io.Writer, svc *app.Service)
 	stepCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	view, err := svc.ExecuteStep(stepCtx, app.StepRequest{RunDir: *dir, Builder: *builder, Source: "cli"}, nil)
-	return emitWorkbenchResult(out, "wb step", *asJSON, view, view.RunDir != "", err, writeWorkbenchViewText)
+	view, hasData := stepFailureView(svc, *dir, view)
+	return emitWorkbenchResult(out, "wb step", *asJSON, view, hasData, err, writeWorkbenchViewText)
 }
 
 func wbDiff(ctx context.Context, args []string, out io.Writer, svc *app.Service) error {
@@ -286,6 +300,10 @@ func wbReturn(ctx context.Context, args []string, out io.Writer, svc *app.Servic
 	}
 	var view app.RunView
 	if current.Stage == workflow.Intake && current.Gate == workflow.GateConfirmTask {
+		// 任务确认闸门退回的是任务本身（无候选可比），显式拒绝 --candidate 而不是静默忽略。
+		if *candidate != "" {
+			return emitWorkbenchInputError(out, "wb return", *asJSON, errors.New("任务确认闸门只退回任务，不接受 --candidate；确认任务后请用 wb return --candidate 退回候选"))
+		}
 		view, err = svc.ReturnTask(ctx, *dir, *reason)
 	} else {
 		view, err = svc.ReturnCandidate(ctx, app.ReturnRequest{
@@ -343,18 +361,10 @@ func toAppError(err error) *app.AppError {
 		return nil
 	}
 	var ae *app.AppError
-	if errors.As(err, &ae) {
-		copied := *ae
-		if copied.SuggestedAction == "" {
-			copied.SuggestedAction = app.DefaultSuggestedAction(copied.Code)
-		}
-		return &copied
+	if errors.As(err, &ae) && ae != nil {
+		return app.NormalizeAppError(ae)
 	}
-	return &app.AppError{
-		Code:            "input",
-		Message:         err.Error(),
-		SuggestedAction: app.ActionFixInput,
-	}
+	return app.NormalizeAppError(&app.AppError{Code: "input", Message: err.Error()})
 }
 
 func emitWorkbenchInputError(out io.Writer, command string, asJSON bool, err error) error {

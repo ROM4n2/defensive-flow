@@ -470,6 +470,10 @@ func TestWorkbenchCLIStepFailureCancelAndUnlock(t *testing.T) {
 	if stepFailEnv.OK || stepFailEnv.Data == nil || stepFailEnv.Data.StopReason != "executor" || stepFailEnv.Error == nil || stepFailEnv.Error.Code != "executor" || stepFailEnv.Error.SuggestedAction != app.ActionInspectLogs {
 		t.Fatalf("expected wb step failure envelope with RunView and AppError, got: %+v", stepFailEnv)
 	}
+	// fake 执行器不实现诊断日志接口，故 error.log_path 由 internal/trial 层用例覆盖，这里只断言 stage 完整。
+	if stepFailEnv.Data.Stage == "" {
+		t.Fatalf("expected failure envelope to carry stage, got: %+v", stepFailEnv)
+	}
 
 	// 测试 3：wb step --json 上下文取消传递与安全收尾落盘。
 	runCancel := filepath.Join(root, "wb-step-cancel")
@@ -578,6 +582,122 @@ func TestWorkbenchCLIStepFailureCancelAndUnlock(t *testing.T) {
 	staleUnlockEnv := decodeSingleEnvelope[app.UnlockResult](t, out.Bytes())
 	if !staleUnlockEnv.OK || !staleUnlockEnv.Data.Unlocked || staleUnlockEnv.Data.Forced || staleUnlockEnv.Data.Previous.Status != app.LockStale {
 		t.Fatalf("unexpected stale unlock envelope: %+v", staleUnlockEnv)
+	}
+}
+
+// TestWorkbenchCLIFailureViewsAndGates 覆盖失败封套的只读快照兜底、confirm --run 的嵌套失败语义，
+// 以及 return 在任务确认闸门对无效 flag 的显式拒绝。
+func TestWorkbenchCLIFailureViewsAndGates(t *testing.T) {
+	repo, specPath, digest := initCLITestRepo(t)
+	root := filepath.Dir(specPath)
+	svc := app.NewService(func(string) (trial.Builder, error) { return wbFake{}, nil })
+	var out bytes.Buffer
+
+	runDir := filepath.Join(root, "wb-failure-view")
+	if err := executeWithService([]string{"wb", "init", "--repo", repo, "--spec", specPath, "--out", runDir, "--builder", "claude"}, &out, svc); err != nil {
+		t.Fatal(err)
+	}
+	if err := executeWithService([]string{"wb", "confirm", "--dir", runDir, "--confirm", digest}, &out, svc); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. step 遇 active 锁失败时仍带回只读快照，调用方可据此定位锁状态。
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]any{
+		"pid":        os.Getpid(),
+		"host":       host,
+		"lock_id":    "active-view-lock",
+		"source":     "cli",
+		"operation":  "step",
+		"started_at": time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runDir, "run.lock"), payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := executeWithService([]string{"wb", "step", "--dir", runDir, "--json"}, &out, svc); err == nil {
+		t.Fatal("expected run_locked failure")
+	}
+	lockedEnv := decodeSingleEnvelope[app.RunView](t, out.Bytes())
+	if lockedEnv.OK || lockedEnv.Error == nil || lockedEnv.Error.Code != "run_locked" {
+		t.Fatalf("expected run_locked envelope, got: %+v", lockedEnv)
+	}
+	if lockedEnv.Data == nil || lockedEnv.Data.RunDir == "" || lockedEnv.Data.Lock.Status != app.LockActive {
+		t.Fatalf("expected failure envelope to carry latest RunView with active lock, got: %+v", lockedEnv)
+	}
+	if err := os.Remove(filepath.Join(runDir, "run.lock")); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. 运行目录不存在时无快照可用，封套只带 error。
+	missingDir := filepath.Join(root, "wb-missing-run")
+	out.Reset()
+	if err := executeWithService([]string{"wb", "step", "--dir", missingDir, "--json"}, &out, svc); err == nil {
+		t.Fatal("expected step failure on missing run dir")
+	}
+	missingEnv := decodeSingleEnvelope[app.RunView](t, out.Bytes())
+	if missingEnv.OK || missingEnv.Data != nil || missingEnv.Error == nil || missingEnv.Error.Code == "" {
+		t.Fatalf("expected error-only envelope for unreadable run dir, got: %+v", missingEnv)
+	}
+
+	// 3. inspect / return 的 Service 报错同样输出合法封套。
+	for _, args := range [][]string{
+		{"wb", "inspect", "--dir", missingDir, "--json"},
+		{"wb", "return", "--dir", missingDir, "--reason", "路径不存在", "--json"},
+	} {
+		out.Reset()
+		if err := executeWithService(args, &out, svc); err == nil {
+			t.Fatalf("%v: expected service error", args)
+		}
+		env := decodeSingleEnvelope[app.RunView](t, out.Bytes())
+		if env.OK || env.Command != "wb "+args[1] || env.Error == nil || env.Error.Code == "" || env.Error.SuggestedAction == "" {
+			t.Fatalf("%v: unexpected service error envelope: %+v", args, env)
+		}
+	}
+
+	// 4. return 在任务确认闸门只退回任务，传 --candidate 必须显式拒绝而不是静默忽略。
+	initDir := filepath.Join(root, "wb-return-task-gate")
+	if err := executeWithService([]string{"wb", "init", "--repo", repo, "--spec", specPath, "--out", initDir, "--builder", "claude"}, &out, svc); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := executeWithService([]string{"wb", "return", "--dir", initDir, "--reason", "需求不清", "--candidate", strings.Repeat("a", 40), "--json"}, &out, svc); err == nil {
+		t.Fatal("expected input error for --candidate at confirm_task gate")
+	}
+	gateEnv := decodeSingleEnvelope[app.RunView](t, out.Bytes())
+	if gateEnv.OK || gateEnv.Error == nil || gateEnv.Error.Code != "input" || gateEnv.Error.SuggestedAction != app.ActionFixInput {
+		t.Fatalf("expected input envelope for --candidate at confirm_task gate, got: %+v", gateEnv)
+	}
+
+	// 5. confirm --run 的 step 阶段失败仍回显 command=wb confirm，data 为 step 视图。
+	failSvc := app.NewService(func(string) (trial.Builder, error) {
+		return wbScriptedBuilder{
+			source: "claude",
+			edit: func(_ context.Context, _ string, _ workflow.Task, _ string) error {
+				return errors.New("builder boom")
+			},
+		}, nil
+	})
+	runNowDir := filepath.Join(root, "wb-confirm-run-fail")
+	if err := executeWithService([]string{"wb", "init", "--repo", repo, "--spec", specPath, "--out", runNowDir, "--builder", "claude"}, &out, failSvc); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := executeWithService([]string{"wb", "confirm", "--dir", runNowDir, "--confirm", digest, "--run", "--json"}, &out, failSvc); err == nil {
+		t.Fatal("expected confirm --run step failure")
+	}
+	runNowEnv := decodeSingleEnvelope[app.RunView](t, out.Bytes())
+	if runNowEnv.OK || runNowEnv.Command != "wb confirm" || runNowEnv.Error == nil || runNowEnv.Error.Code != "executor" || runNowEnv.Error.SuggestedAction != app.ActionInspectLogs {
+		t.Fatalf("unexpected confirm --run failure envelope: %+v", runNowEnv)
+	}
+	if runNowEnv.Data == nil || runNowEnv.Data.StopReason != "executor" || runNowEnv.Data.Stage == "" {
+		t.Fatalf("expected confirm --run failure envelope to carry step RunView, got: %+v", runNowEnv)
 	}
 }
 
