@@ -699,6 +699,26 @@ func TestWorkbenchCLIFailureViewsAndGates(t *testing.T) {
 	if runNowEnv.Data == nil || runNowEnv.Data.StopReason != "executor" || runNowEnv.Data.Stage == "" {
 		t.Fatalf("expected confirm --run failure envelope to carry step RunView, got: %+v", runNowEnv)
 	}
+	// 6. 非工作台记录（v1 模拟）可被 Inspect 读取，但不得冒充 step 的失败快照。
+	legacyDir := filepath.Join(root, "wb-legacy-sim")
+	if err := os.MkdirAll(legacyDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	legacyRun := []byte(`{"schema_version":1,"mode":"simulation","stage":"build","brief":"legacy","acceptance":"legacy","events":[]}`)
+	if err := os.WriteFile(filepath.Join(legacyDir, "run.json"), legacyRun, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Inspect(legacyDir); err != nil {
+		t.Fatalf("legacy v1 fixture must stay inspectable: %v", err)
+	}
+	out.Reset()
+	if err := executeWithService([]string{"wb", "step", "--dir", legacyDir, "--json"}, &out, svc); err == nil {
+		t.Fatal("expected step failure on legacy v1 run dir")
+	}
+	legacyEnv := decodeSingleEnvelope[app.RunView](t, out.Bytes())
+	if legacyEnv.OK || legacyEnv.Error == nil || legacyEnv.Data != nil {
+		t.Fatalf("expected error-only envelope for non-workbench run dir, got: %+v", legacyEnv)
+	}
 }
 
 func inspectCLI2(t *testing.T, out *bytes.Buffer, dir string, svc *app.Service) app.RunView {

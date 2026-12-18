@@ -178,12 +178,12 @@ func wbConfirm(ctx context.Context, args []string, out io.Writer, svc *app.Servi
 }
 
 // stepFailureView 在 step 失败且未带回快照时尽力补一次只读 Inspect，让失败封套仍能定位运行状态；
-// 运行目录本身不可读时保持无 data。
+// 只接受工作台记录，运行目录不可读或为 v1/v2 记录时保持无 data。
 func stepFailureView(svc *app.Service, dir string, view app.RunView) (app.RunView, bool) {
 	if view.RunDir != "" {
 		return view, true
 	}
-	if snap, err := svc.Inspect(dir); err == nil && snap.RunDir != "" {
+	if snap, err := svc.Inspect(dir); err == nil && snap.RunDir != "" && snap.SchemaVersion == 3 && snap.Mode == "workbench" {
 		return snap, true
 	}
 	return view, false
