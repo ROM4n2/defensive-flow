@@ -99,8 +99,19 @@ func TestWorkbenchServiceReadLogDiffAndUnlockContract(t *testing.T) {
 	if logRes.Error != nil || logRes.Chunk == nil {
 		t.Fatalf("ReadLog diagnostic/tail failed: %+v", logRes)
 	}
-	if logRes.Chunk.Path != diagPath || logRes.Chunk.Content != "TAIL-END" ||
-		logRes.Chunk.Total != int64(len(diagPayload)) || logRes.Chunk.Offset != int64(len(diagPayload)-8) || !logRes.Chunk.EOF {
+	wantLog, err := os.Stat(diagPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotLog, err := os.Stat(logRes.Chunk.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(wantLog, gotLog) {
+		t.Fatalf("ReadLog diagnostic path %q does not identify fixture %q", logRes.Chunk.Path, diagPath)
+	}
+	if logRes.Chunk.Content != "TAIL-END" || logRes.Chunk.Total != int64(len(diagPayload)) ||
+		logRes.Chunk.Offset != int64(len(diagPayload)-8) || logRes.Chunk.Next != int64(len(diagPayload)) || !logRes.Chunk.EOF {
 		t.Fatalf("unexpected diagnostic tail chunk: %+v", logRes.Chunk)
 	}
 	stdoutRes := wb.ReadLog(app.LogRequest{RunDir: outDir, Attempt: 1, Stream: "stdout"})
