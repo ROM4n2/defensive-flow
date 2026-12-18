@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ROM4n2/defensive-flow/internal/trial"
+	"github.com/ROM4n2/defensive-flow/internal/evidence"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
@@ -167,7 +167,7 @@ func loadWorkbench(runDir string) (loadedWorkbench, error) {
 	if err != nil {
 		return zero, appErr("evidence", "无法读取 task.json", err.Error(), filepath.Join(runDir, "task.json"), false)
 	}
-	task, err := trial.ParseTask(taskBytes, s.SpecSHA256)
+	task, err := evidence.ParseTask(taskBytes, s.SpecSHA256)
 	if err != nil {
 		return zero, appErr("evidence", "task.json 摘要或字段校验失败", err.Error(), filepath.Join(runDir, "task.json"), false)
 	}
@@ -224,7 +224,7 @@ func replayWorkbench(runDir string, s workbenchSnapshot, task workflow.Task) (wo
 			}
 			continue
 		}
-		detail, hash, err := trial.ReadEvidenceDetail(runDir, k)
+		detail, hash, err := evidence.ReadDetail(runDir, k)
 		if err != nil {
 			return workflow.Run{}, err
 		}
@@ -304,14 +304,14 @@ func buildAttemptViews(runDir string, run workflow.Run) []AttemptView {
 			Key:       a.Key,
 			Report:    a.Report,
 		}
-		if a.Source == "claude" || a.Source == "codex" {
+		if a.Source != "" && a.Source != "seed" {
 			diag := filepath.Join(runDir, fmt.Sprintf("%s-%d.local.log", a.Source, a.Key.Attempt))
 			if info, err := os.Lstat(diag); err == nil && info.Mode().IsRegular() {
 				av.DiagnosticLog = diag
 			}
 		}
 		if a.Report != nil {
-			if detail, _, err := trial.ReadEvidenceDetail(runDir, a.Key); err == nil {
+			if detail, _, err := evidence.ReadDetail(runDir, a.Key); err == nil {
 				av.Detail = &detail
 				switch {
 				case len(detail.Failures) > 0:

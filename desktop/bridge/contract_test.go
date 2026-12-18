@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/ROM4n2/defensive-flow/internal/app"
-	"github.com/ROM4n2/defensive-flow/internal/trial"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
@@ -27,7 +26,7 @@ func newContractService(t *testing.T) (*WorkbenchService, *[]bridgeEvent, *sync.
 		mu     sync.Mutex
 		events []bridgeEvent
 	)
-	svc := app.NewService(func(source string) (trial.Builder, error) {
+	svc := app.NewService(func(source string) (app.Builder, error) {
 		return &desktopStubBuilder{
 			source: source,
 			fn: func(_ context.Context, dir string, _ workflow.Task, _ string) error {

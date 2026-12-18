@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ROM4n2/defensive-flow/internal/trial"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
@@ -16,7 +15,7 @@ func newLogTestRun(t *testing.T) (*Service, string) {
 	t.Helper()
 	repo, out, task := makeRepoFixture(t, true)
 	ctx := context.Background()
-	svc := NewService(func(source string) (trial.Builder, error) {
+	svc := NewService(func(source string) (Builder, error) {
 		return &stubBuilder{
 			source: source,
 			fn: func(_ context.Context, dir string, q workflow.Task, _ string) error {

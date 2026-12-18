@@ -6,6 +6,29 @@ import (
 	"testing"
 )
 
+var base, a, b, digest = strings.Repeat("1", 40), strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("d", 64)
+
+func requireOK(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func snapshot(t *testing.T, r Run) string {
+	data, err := json.Marshal(r)
+	requireOK(t, err)
+	return string(data)
+}
+
+func unchanged(t *testing.T, r *Run, f func() error) {
+	t.Helper()
+	before := snapshot(t, *r)
+	if f() == nil || snapshot(t, *r) != before {
+		t.Fatalf("未拒绝或状态被修改: %+v", r)
+	}
+}
+
 func workbenchTaskFixture() Task {
 	return Task{
 		SchemaVersion: 1,
@@ -31,13 +54,20 @@ func confirmedWorkbench(t *testing.T, builder string) Run {
 
 func TestWorkbenchInitAndBuilderValidation(t *testing.T) {
 	task := workbenchTaskFixture()
-	for _, badBuilder := range []string{"", "seed", "other", "CLAUDE"} {
+	for _, badBuilder := range []string{"", "seed", "CLAUDE", "bad name", "../x"} {
 		if _, err := NewWorkbench(task, "wb-1", digest, badBuilder); err == nil {
 			t.Fatalf("expected invalid builder %q to fail", badBuilder)
 		}
 	}
 	if _, err := NewWorkbench(task, "wb-1", digest[:63], "codex"); err == nil {
 		t.Fatal("expected short digest to fail")
+	}
+
+	// 允许规范自定义执行器标识（合法集合由上层 Registry 校验）。
+	custom, err := NewWorkbench(task, "wb-custom", digest, "acp-agent_1")
+	requireOK(t, err)
+	if custom.Builder != "acp-agent_1" {
+		t.Fatalf("unexpected custom builder: %+v", custom)
 	}
 
 	r, err := NewWorkbench(task, "wb-1", digest, "claude")
@@ -56,9 +86,6 @@ func TestWorkbenchConfirmAndReturnTask(t *testing.T) {
 	r, err := NewWorkbench(workbenchTaskFixture(), "wb-1", digest, "codex")
 	requireOK(t, err)
 
-	// 不能绕过 ConfirmTask 直接调用 v1/v2 的 Confirm / RecordPlan。
-	unchanged(t, &r, r.Confirm)
-	unchanged(t, &r, func() error { return r.RecordPlan("adr", "plan") })
 	unchanged(t, &r, func() error { _, err := r.BeginWorkbenchAttempt(a, "codex"); return err })
 
 	// ReturnTask 空原因报错且不修改状态。
@@ -204,17 +231,19 @@ func TestWorkbenchRejectedBlockedAndCancelled(t *testing.T) {
 	unchanged(t, &r, func() error { _, err := r.BeginWorkbenchAttempt(strings.Repeat("c", 40), "codex"); return err })
 
 	// blocked 与 StopWorkbench("cancelled") 原地停机并拒绝后续推进。
-	rBlocked := confirmedWorkbench(t, "codex")
-	kb, err := rBlocked.BeginWorkbenchAttempt(a, "codex")
-	requireOK(t, err)
-	unchanged(t, &rBlocked, func() error {
-		return rBlocked.ApplyWorkbenchReport(Report{Key: kb, Outcome: "blocked", Reason: "cancelled", Evidence: "attempts/1/result.json"})
-	})
-	requireOK(t, rBlocked.ApplyWorkbenchReport(Report{Key: kb, Outcome: "blocked", Reason: "timeout", Evidence: "attempts/1/result.json"}))
-	if rBlocked.Stage != Verify || rBlocked.Gate != GateNone || rBlocked.StopReason != "timeout" {
-		t.Fatalf("unexpected blocked state: %+v", rBlocked)
+	for _, reason := range []string{"timeout", "idle_timeout", "ceiling_timeout"} {
+		rBlocked := confirmedWorkbench(t, "codex")
+		kb, err := rBlocked.BeginWorkbenchAttempt(a, "codex")
+		requireOK(t, err)
+		unchanged(t, &rBlocked, func() error {
+			return rBlocked.ApplyWorkbenchReport(Report{Key: kb, Outcome: "blocked", Reason: "cancelled", Evidence: "attempts/1/result.json"})
+		})
+		requireOK(t, rBlocked.ApplyWorkbenchReport(Report{Key: kb, Outcome: "blocked", Reason: reason, Evidence: "attempts/1/result.json"}))
+		if rBlocked.Stage != Verify || rBlocked.Gate != GateNone || rBlocked.StopReason != reason {
+			t.Fatalf("unexpected blocked state for %s: %+v", reason, rBlocked)
+		}
+		unchanged(t, &rBlocked, func() error { return rBlocked.ConfirmDelivery(a) })
 	}
-	unchanged(t, &rBlocked, func() error { return rBlocked.ConfirmDelivery(a) })
 
 	rCancel := confirmedWorkbench(t, "claude")
 	requireOK(t, rCancel.StopWorkbench("cancelled"))
@@ -223,23 +252,6 @@ func TestWorkbenchRejectedBlockedAndCancelled(t *testing.T) {
 	}
 	unchanged(t, &rCancel, func() error { return rCancel.StopWorkbench("git") })
 	unchanged(t, &rCancel, func() error { _, err := rCancel.BeginWorkbenchAttempt(a, "claude"); return err })
-}
-
-func TestWorkbenchDoesNotPolluteV1V2JSON(t *testing.T) {
-	// v1 simulation 不应出现 gate 或 builder 字段。
-	demo := NewDemo("brief", "acc")
-	requireOK(t, demo.Confirm())
-	rawDemo := snapshot(t, demo)
-	if strings.Contains(rawDemo, `"gate"`) || strings.Contains(rawDemo, `"builder"`) {
-		t.Fatalf("v1 JSON unexpectedly contains v3 fields: %s", rawDemo)
-	}
-
-	// v2 trial 不应出现 gate 或 builder 字段。
-	tr := ready(t)
-	rawTrial := snapshot(t, tr)
-	if strings.Contains(rawTrial, `"gate"`) || strings.Contains(rawTrial, `"builder"`) {
-		t.Fatalf("v2 JSON unexpectedly contains v3 fields: %s", rawTrial)
-	}
 }
 
 func TestWorkbenchSeedSHAFirstRound(t *testing.T) {

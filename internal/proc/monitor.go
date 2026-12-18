@@ -1,0 +1,140 @@
+// 裁剪移植自 github.com/gastownhall/gascity/internal/execgrace/execgrace.go
+// 上游许可：MIT License (Copyright (c) 2026 Gas City Contributors)
+// 上游提交：a73abd94c5c9d4eb216453fd69f4f2484d45903e
+// 完整许可证全文见本目录 NOTICE。
+
+package proc
+
+import (
+	"context"
+	"errors"
+	"io"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// ErrIdle 表示命令在空闲超时窗口内未产生任何输出。可通过 context.Cause 获取。
+var ErrIdle = errors.New("command produced no output within the idle timeout")
+
+// ErrCeiling 表示命令超出绝对运行时上限。可通过 context.Cause 获取。
+var ErrCeiling = errors.New("command exceeded the maximum runtime ceiling")
+
+// Clock 是 Monitor 读取时间的时钟接口；nil 默认使用真实时钟。
+type Clock interface {
+	Now() time.Time
+	AfterFunc(d time.Duration, f func()) Timer
+}
+
+// Timer 抽象 time.Timer 的最小接口。
+type Timer interface {
+	Stop() bool
+	Reset(d time.Duration) bool
+}
+
+type realClock struct{}
+
+func (realClock) Now() time.Time                         { return time.Now() }
+func (realClock) AfterFunc(d time.Duration, f func()) Timer { return time.AfterFunc(d, f) }
+
+// Monitor 基于输出活跃度与绝对上限派生受监控的上下文。
+type Monitor struct {
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+
+	clock Clock
+	idle  time.Duration
+	last  atomic.Int64 // 最近一次输出（或启动）的 UnixNano
+
+	mu        sync.Mutex
+	idleTimer Timer
+	ceilTimer Timer
+	stopped   bool
+}
+
+// NewMonitor 基于 parent 创建 Monitor。
+// idle > 0 启用无输出空闲取消（ErrIdle）；ceiling > 0 启用绝对上限取消（ErrCeiling）。
+func NewMonitor(parent context.Context, idle, ceiling time.Duration) *Monitor {
+	return NewMonitorWithClock(parent, idle, ceiling, nil)
+}
+
+// NewMonitorWithClock 创建使用自定义时钟的 Monitor（clk == nil 使用真实时钟）。
+func NewMonitorWithClock(parent context.Context, idle, ceiling time.Duration, clk Clock) *Monitor {
+	if clk == nil {
+		clk = realClock{}
+	}
+	m := &Monitor{clock: clk, idle: idle}
+	if idle <= 0 && ceiling <= 0 {
+		m.ctx = parent
+		return m
+	}
+	m.ctx, m.cancel = context.WithCancelCause(parent)
+	m.last.Store(clk.Now().UnixNano())
+	m.mu.Lock()
+	if idle > 0 {
+		m.idleTimer = clk.AfterFunc(idle, m.checkIdle)
+	}
+	if ceiling > 0 {
+		m.ceilTimer = clk.AfterFunc(ceiling, func() { m.cancel(ErrCeiling) })
+	}
+	m.mu.Unlock()
+	return m
+}
+
+// Context 返回受监控上下文；未启用任何维度时原样返回 parent。
+func (m *Monitor) Context() context.Context { return m.ctx }
+
+// Enabled 报告 Monitor 是否至少启用了一个超时维度。
+func (m *Monitor) Enabled() bool { return m.cancel != nil }
+
+// Writer 包装 inner，每次写入都会刷新空闲计时器。
+func (m *Monitor) Writer(inner io.Writer) io.Writer {
+	if m.cancel == nil || m.idle <= 0 {
+		return inner
+	}
+	return &activityWriter{m: m, inner: inner}
+}
+
+// Stop 释放 Monitor 持有的计时器；多次调用安全。
+func (m *Monitor) Stop() {
+	if m.cancel == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stopped {
+		return
+	}
+	m.stopped = true
+	if m.idleTimer != nil {
+		m.idleTimer.Stop()
+	}
+	if m.ceilTimer != nil {
+		m.ceilTimer.Stop()
+	}
+	m.cancel(context.Canceled)
+}
+
+func (m *Monitor) checkIdle() {
+	since := m.clock.Now().Sub(time.Unix(0, m.last.Load()))
+	if since >= m.idle {
+		m.cancel(ErrIdle)
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stopped || m.idleTimer == nil {
+		return
+	}
+	m.idleTimer.Reset(m.idle - since)
+}
+
+type activityWriter struct {
+	m     *Monitor
+	inner io.Writer
+}
+
+func (w *activityWriter) Write(p []byte) (int, error) {
+	w.m.last.Store(w.m.clock.Now().UnixNano())
+	return w.inner.Write(p)
+}

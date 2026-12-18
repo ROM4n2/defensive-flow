@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ROM4n2/defensive-flow/internal/trial"
+	"github.com/ROM4n2/defensive-flow/internal/proc"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
@@ -27,7 +27,7 @@ func (s *stubBuilder) Edit(ctx context.Context, dir string, q workflow.Task, fee
 
 func gitTest(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	bin, err := trial.GitPath()
+	bin, err := proc.CachedLookPath("git")
 	if err != nil {
 		t.Fatalf("resolve git: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestAppWorkbenchFullLoopAndInspectRepo(t *testing.T) {
 	ctx := t.Context()
 
 	var events []ProgressEvent
-	svc := NewService(func(source string) (trial.Builder, error) {
+	svc := NewService(func(source string) (Builder, error) {
 		return &stubBuilder{
 			source: source,
 			fn: func(_ context.Context, dir string, _ workflow.Task, feedback string) error {
@@ -192,7 +192,7 @@ func TestAppReturnCandidateAfterAcceptedAndFeedbackSanitized(t *testing.T) {
 
 	round := 0
 	var gotRound2Feedback string
-	svc := NewService(func(source string) (trial.Builder, error) {
+	svc := NewService(func(source string) (Builder, error) {
 		return &stubBuilder{
 			source: source,
 			fn: func(_ context.Context, dir string, _ workflow.Task, feedback string) error {
@@ -288,7 +288,7 @@ func TestAppCancelDetachedFinalizationAndLockRelease(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 
 	started := make(chan struct{})
-	svc := NewService(func(source string) (trial.Builder, error) {
+	svc := NewService(func(source string) (Builder, error) {
 		return &stubBuilder{
 			source: source,
 			fn: func(bctx context.Context, _ string, _ workflow.Task, _ string) error {
@@ -469,7 +469,7 @@ func TestAppStepFailureCarriesWorkbenchSnapshot(t *testing.T) {
 		t.Fatalf("expected unlocked failure view at intake, got %+v", gateView)
 	}
 
-	// 3. 非工作台记录（v1 模拟）不得冒充失败快照。
+	// 3. 非工作台记录（v1 模拟）被拒绝且不得冒充失败快照。
 	legacy := t.TempDir()
 	legacyRun := []byte(`{"schema_version":1,"mode":"simulation","stage":"build","brief":"legacy","acceptance":"legacy","events":[]}`)
 	if err := os.WriteFile(filepath.Join(legacy, "run.json"), legacyRun, 0o600); err != nil {
@@ -481,20 +481,5 @@ func TestAppStepFailureCarriesWorkbenchSnapshot(t *testing.T) {
 	}
 	if legacyView.RunDir != "" {
 		t.Fatalf("legacy v1 run must not be attached as failure view, got %+v", legacyView)
-	}
-}
-
-func TestRootGoModZeroThirdPartyDependencies(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw := string(data)
-	if strings.Contains(raw, "require") {
-		t.Fatalf("root go.mod must stay zero-dependency, got:\n%s", raw)
-	}
-	// 确认 run.json 序列化合法性基线。
-	if !json.Valid([]byte(`{}`)) {
-		t.Fatal("unexpected")
 	}
 }

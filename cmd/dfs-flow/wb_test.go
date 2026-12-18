@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/ROM4n2/defensive-flow/internal/app"
-	"github.com/ROM4n2/defensive-flow/internal/trial"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
@@ -65,7 +64,7 @@ func initCLITestRepo(t *testing.T) (repo string, specPath string, digest string)
 
 	repo = filepath.Join(root, "repo")
 	git := func(args ...string) string {
-		bin, err := trial.GitPath()
+		bin, err := exec.LookPath("git")
 		if err != nil {
 			t.Fatalf("resolve git: %v", err)
 		}
@@ -115,7 +114,11 @@ func initCLITestRepo(t *testing.T) (repo string, specPath string, digest string)
 	if err := os.WriteFile(specPath, taskBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return repo, specPath, trial.TaskDigest(taskBytes)
+	digest, err = app.NewService(nil).ComputeTaskDigest(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return repo, specPath, digest
 }
 
 func decodeSingleEnvelope[T any](t *testing.T, raw []byte) app.Envelope[T] {
@@ -154,7 +157,7 @@ func TestWorkbenchCLIFlowAndStatusParity(t *testing.T) {
 	repo, specPath, digest := initCLITestRepo(t)
 	root := filepath.Dir(specPath)
 	outDir := filepath.Join(root, "wb-run")
-	svc := app.NewService(func(string) (trial.Builder, error) { return wbFake{}, nil })
+	svc := app.NewService(func(string) (app.Builder, error) { return wbFake{}, nil })
 
 	var out bytes.Buffer
 	if err := executeWithService([]string{"wb", "init", "--repo", repo, "--spec", specPath, "--out", outDir, "--builder", "claude"}, &out, svc); err != nil {
@@ -163,14 +166,14 @@ func TestWorkbenchCLIFlowAndStatusParity(t *testing.T) {
 
 	inspectCLI := func() app.RunView {
 		out.Reset()
-		if err := executeWithService([]string{"status", "--json", outDir}, &out, svc); err != nil {
+		if err := executeWithService([]string{"wb", "inspect", "--dir", outDir, "--json"}, &out, svc); err != nil {
 			t.Fatal(err)
 		}
-		var v app.RunView
-		if err := json.Unmarshal(out.Bytes(), &v); err != nil {
-			t.Fatal(err, out.String())
+		env := decodeSingleEnvelope[app.RunView](t, out.Bytes())
+		if !env.OK || env.Data == nil {
+			t.Fatalf("unexpected inspect envelope: %+v", env)
 		}
-		return v
+		return *env.Data
 	}
 
 	v := inspectCLI()
@@ -225,7 +228,7 @@ func TestWorkbenchEnvelopeV1AllSubcommands(t *testing.T) {
 	repo, specPath, digest := initCLITestRepo(t)
 	root := filepath.Dir(specPath)
 
-	svc := app.NewService(func(string) (trial.Builder, error) {
+	svc := app.NewService(func(string) (app.Builder, error) {
 		return wbScriptedBuilder{
 			source: "claude",
 			edit: func(_ context.Context, dir string, _ workflow.Task, feedback string) error {
@@ -407,7 +410,7 @@ func TestWorkbenchEnvelopeV1AllSubcommands(t *testing.T) {
 // TestWorkbenchJSONFlagAfterPositionalEmitsEnvelope 覆盖 --json 写在游离位置参数之后（flag 解析已停止）时，
 // 十个子命令的用法错误分支仍须输出单条合法 Envelope，而不是回落到 stderr 纯文本。
 func TestWorkbenchJSONFlagAfterPositionalEmitsEnvelope(t *testing.T) {
-	svc := app.NewService(func(string) (trial.Builder, error) { return wbFake{}, nil })
+	svc := app.NewService(func(string) (app.Builder, error) { return wbFake{}, nil })
 	for _, cmd := range []string{"repo", "init", "inspect", "confirm", "step", "diff", "logs", "deliver", "return", "unlock"} {
 		var out bytes.Buffer
 		args := []string{"wb", cmd, "stray-positional", "--json"}
@@ -424,7 +427,7 @@ func TestWorkbenchJSONFlagAfterPositionalEmitsEnvelope(t *testing.T) {
 // TestWorkbenchJSONFlagOnlyWhenParsed 覆盖 --json 只作为解析期真 flag 才算 JSON 意图：
 // 被 --builder 当作值的 --json、以及写在 -- 之后的 --json 都必须走纯文本错误路径。
 func TestWorkbenchJSONFlagOnlyWhenParsed(t *testing.T) {
-	svc := app.NewService(func(string) (trial.Builder, error) { return wbFake{}, nil })
+	svc := app.NewService(func(string) (app.Builder, error) { return wbFake{}, nil })
 	for _, args := range [][]string{
 		{"wb", "step", "--builder", "--json"},
 		{"wb", "inspect", "--dir", t.TempDir(), "--", "--json"},
@@ -449,7 +452,7 @@ func TestWorkbenchCLIStepFailureCancelAndUnlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	subInitDir := filepath.Join(root, "wb-sub-step")
-	subSvc := app.NewService(func(string) (trial.Builder, error) { return wbFake{}, nil })
+	subSvc := app.NewService(func(string) (app.Builder, error) { return wbFake{}, nil })
 	var prepOut bytes.Buffer
 	if err := executeWithService([]string{"wb", "init", "--repo", repo, "--spec", specPath, "--out", subInitDir, "--builder", "claude"}, &prepOut, subSvc); err != nil {
 		t.Fatal(err)
@@ -492,7 +495,7 @@ func TestWorkbenchCLIStepFailureCancelAndUnlock(t *testing.T) {
 
 	// 测试 2：wb step --json 执行失败返回 RunView + AppError（含 log_path）。
 	runFail := filepath.Join(root, "wb-step-fail")
-	failSvc := app.NewService(func(string) (trial.Builder, error) {
+	failSvc := app.NewService(func(string) (app.Builder, error) {
 		return wbScriptedBuilder{
 			source: "claude",
 			edit: func(_ context.Context, _ string, _ workflow.Task, _ string) error {
@@ -515,7 +518,7 @@ func TestWorkbenchCLIStepFailureCancelAndUnlock(t *testing.T) {
 	if stepFailEnv.OK || stepFailEnv.Data == nil || stepFailEnv.Data.StopReason != "executor" || stepFailEnv.Error == nil || stepFailEnv.Error.Code != "executor" || stepFailEnv.Error.SuggestedAction != app.ActionInspectLogs {
 		t.Fatalf("expected wb step failure envelope with RunView and AppError, got: %+v", stepFailEnv)
 	}
-	// fake 执行器不实现诊断日志接口，故 error.log_path 由 internal/trial 层用例覆盖，这里只断言 stage 完整。
+	// fake 执行器不写诊断日志，故 error.log_path 由 internal/app 层用例覆盖，这里只断言 stage 完整。
 	if stepFailEnv.Data.Stage == "" {
 		t.Fatalf("expected failure envelope to carry stage, got: %+v", stepFailEnv)
 	}
@@ -524,7 +527,7 @@ func TestWorkbenchCLIStepFailureCancelAndUnlock(t *testing.T) {
 	runCancel := filepath.Join(root, "wb-step-cancel")
 	cancelCtx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	cancelSvc := app.NewService(func(string) (trial.Builder, error) {
+	cancelSvc := app.NewService(func(string) (app.Builder, error) {
 		return wbScriptedBuilder{
 			source: "claude",
 			edit: func(ctx context.Context, _ string, _ workflow.Task, _ string) error {
@@ -613,7 +616,7 @@ func TestWorkbenchCLIStepFailureCancelAndUnlock(t *testing.T) {
 func TestWorkbenchCLIFailureViewsAndGates(t *testing.T) {
 	repo, specPath, digest := initCLITestRepo(t)
 	root := filepath.Dir(specPath)
-	svc := app.NewService(func(string) (trial.Builder, error) { return wbFake{}, nil })
+	svc := app.NewService(func(string) (app.Builder, error) { return wbFake{}, nil })
 	var out bytes.Buffer
 
 	runDir := filepath.Join(root, "wb-failure-view")
@@ -682,7 +685,7 @@ func TestWorkbenchCLIFailureViewsAndGates(t *testing.T) {
 	}
 
 	// 5. confirm --run 的 step 阶段失败仍回显 command=wb confirm，data 为 step 视图。
-	failSvc := app.NewService(func(string) (trial.Builder, error) {
+	failSvc := app.NewService(func(string) (app.Builder, error) {
 		return wbScriptedBuilder{
 			source: "claude",
 			edit: func(_ context.Context, _ string, _ workflow.Task, _ string) error {
@@ -705,7 +708,7 @@ func TestWorkbenchCLIFailureViewsAndGates(t *testing.T) {
 	if runNowEnv.Data == nil || runNowEnv.Data.StopReason != "executor" || runNowEnv.Data.Stage == "" {
 		t.Fatalf("expected confirm --run failure envelope to carry step RunView, got: %+v", runNowEnv)
 	}
-	// 6. 非工作台记录（v1 模拟）可被 Inspect 读取，但不得冒充 step 的失败快照。
+	// 6. 非工作台记录（v1 模拟）不可被 Inspect 接受，且不得冒充 step 的失败快照。
 	legacyDir := filepath.Join(root, "wb-legacy-sim")
 	if err := os.MkdirAll(legacyDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -714,8 +717,8 @@ func TestWorkbenchCLIFailureViewsAndGates(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(legacyDir, "run.json"), legacyRun, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Inspect(legacyDir); err != nil {
-		t.Fatalf("legacy v1 fixture must stay inspectable: %v", err)
+	if _, err := svc.Inspect(legacyDir); err == nil {
+		t.Fatal("legacy v1 fixture must be rejected by Inspect")
 	}
 	out.Reset()
 	if err := executeWithService([]string{"wb", "step", "--dir", legacyDir, "--json"}, &out, svc); err == nil {
@@ -730,12 +733,12 @@ func TestWorkbenchCLIFailureViewsAndGates(t *testing.T) {
 func inspectCLI2(t *testing.T, out *bytes.Buffer, dir string, svc *app.Service) app.RunView {
 	t.Helper()
 	out.Reset()
-	if err := executeWithService([]string{"status", "--json", filepath.Join(dir, "run.json")}, out, svc); err != nil {
+	if err := executeWithService([]string{"wb", "inspect", "--dir", dir, "--json"}, out, svc); err != nil {
 		t.Fatal(err)
 	}
-	var v app.RunView
-	if err := json.Unmarshal(out.Bytes(), &v); err != nil {
-		t.Fatal(err)
+	env := decodeSingleEnvelope[app.RunView](t, out.Bytes())
+	if !env.OK || env.Data == nil {
+		t.Fatalf("unexpected inspect envelope: %+v", env)
 	}
-	return v
+	return *env.Data
 }

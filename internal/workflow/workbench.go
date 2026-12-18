@@ -18,11 +18,11 @@ const (
 
 // NewWorkbench 创建 schema_version=3 的工作台运行，初始停在 intake/confirm_task 闸门。
 func NewWorkbench(task Task, runID, digest, builder string) (Run, error) {
-	if err := validateTask(task, runID, digest); err != nil {
+	if err := ValidateTask(task, runID, digest); err != nil {
 		return Run{}, err
 	}
-	if builder != "claude" && builder != "codex" {
-		return Run{}, fmt.Errorf("unknown builder: %q", builder)
+	if !validBuilderID(builder) || builder == "seed" {
+		return Run{}, fmt.Errorf("invalid builder: %q", builder)
 	}
 	return Run{
 		SchemaVersion: 3,
@@ -108,7 +108,7 @@ func (r *Run) BeginWorkbenchAttempt(sha, source string) (Key, error) {
 		if source != "seed" || sha != r.task.SeedSHA {
 			return Key{}, fmt.Errorf("expected confirmed seed")
 		}
-	} else if source != r.Builder || (source != "codex" && source != "claude") {
+	} else if source != r.Builder {
 		return Key{}, fmt.Errorf("builder source %q does not match configured builder %q", source, r.Builder)
 	} else if n > 1 && r.Attempts[0].Source != "seed" && r.Attempts[0].Source != source {
 		return Key{}, fmt.Errorf("cannot switch builders during a workbench run")
@@ -239,7 +239,7 @@ func (r *Run) ReturnCandidate(candidate, reason string, stopAfter bool) error {
 		if candidate != "" && candidate != r.Candidate {
 			return fmt.Errorf("return candidate %q does not match current candidate %q", candidate, r.Candidate)
 		}
-		if candidate == "" || candidate != r.Candidate {
+		if candidate == "" {
 			candidate = r.Candidate
 		}
 		r.Gate = GateNone
