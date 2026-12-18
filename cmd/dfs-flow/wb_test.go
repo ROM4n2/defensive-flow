@@ -65,7 +65,11 @@ func initCLITestRepo(t *testing.T) (repo string, specPath string, digest string)
 
 	repo = filepath.Join(root, "repo")
 	git := func(args ...string) string {
-		c := exec.Command("git", args...)
+		bin, err := trial.GitPath()
+		if err != nil {
+			t.Fatalf("resolve git: %v", err)
+		}
+		c := exec.Command(bin, args...)
 		c.Dir = repo
 		out, err := c.CombinedOutput()
 		if err != nil {

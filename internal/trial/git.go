@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 type Workspace struct {
@@ -23,8 +24,55 @@ type Workspace struct {
 var sha = regexp.MustCompile("^[0-9a-f]{40}$")
 var identifier = regexp.MustCompile("^[a-zA-Z0-9_-]{1,64}$")
 
+type lookupEntry struct {
+	pathEnv    string
+	pathextEnv string
+	resolved   string
+}
+
+var (
+	lookupMu     sync.Mutex
+	lookupCache  = map[string]lookupEntry{}
+	lookPathFunc = exec.LookPath
+)
+
+// lookupCached 按当前 PATH/PATHEXT 缓存成功解析的绝对路径，避免 Windows 下重复扫描 PATH 污染 go test 的 testlog。
+func lookupCached(name string) (string, error) {
+	pathEnv := os.Getenv("PATH")
+	pathextEnv := os.Getenv("PATHEXT")
+	lookupMu.Lock()
+	if entry, ok := lookupCache[name]; ok && entry.pathEnv == pathEnv && entry.pathextEnv == pathextEnv {
+		lookupMu.Unlock()
+		return entry.resolved, nil
+	}
+	fn := lookPathFunc
+	lookupMu.Unlock()
+
+	resolved, err := fn(name)
+	if err != nil || !filepath.IsAbs(resolved) {
+		return resolved, err
+	}
+	lookupMu.Lock()
+	lookupCache[name] = lookupEntry{
+		pathEnv:    pathEnv,
+		pathextEnv: pathextEnv,
+		resolved:   resolved,
+	}
+	lookupMu.Unlock()
+	return resolved, nil
+}
+
+// GitPath 返回缓存解析后的 git 可执行文件路径。
+func GitPath() (string, error) {
+	return lookupCached("git")
+}
+
 func gitBytes(ctx context.Context, d string, args ...string) ([]byte, error) {
-	c := exec.CommandContext(ctx, "git", append([]string{"--no-replace-objects", "--literal-pathspecs"}, args...)...)
+	bin, err := GitPath()
+	if err != nil {
+		return nil, fmt.Errorf("git %s: %w", args[0], err)
+	}
+	c := exec.CommandContext(ctx, bin, append([]string{"--no-replace-objects", "--literal-pathspecs"}, args...)...)
 	c.Dir = d
 	data, err := c.Output()
 	if err != nil {
