@@ -23,12 +23,19 @@ type Workspace struct {
 var sha = regexp.MustCompile("^[0-9a-f]{40}$")
 var identifier = regexp.MustCompile("^[a-zA-Z0-9_-]{1,64}$")
 
-func git(ctx context.Context, d string, args ...string) (string, error) {
+func gitBytes(ctx context.Context, d string, args ...string) ([]byte, error) {
 	c := exec.CommandContext(ctx, "git", append([]string{"--no-replace-objects", "--literal-pathspecs"}, args...)...)
 	c.Dir = d
 	data, err := c.Output()
 	if err != nil {
-		return "", fmt.Errorf("git %s: %w", args[0], err)
+		return nil, fmt.Errorf("git %s: %w", args[0], err)
+	}
+	return data, nil
+}
+func git(ctx context.Context, d string, args ...string) (string, error) {
+	data, err := gitBytes(ctx, d, args...)
+	if err != nil {
+		return "", err
 	}
 	return strings.TrimSuffix(string(data), "\n"), nil
 }
