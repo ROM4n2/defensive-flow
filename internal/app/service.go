@@ -27,6 +27,7 @@ type Service struct {
 	diffTimeout time.Duration
 	// beforeLockRemove 仅用于测试注入解锁删除前的竞态窗口，生产路径为 nil。
 	beforeLockRemove func()
+	beforeLockUnlink func()
 }
 
 // NewService 创建共享应用服务；factory 为 nil 时默认使用真实 Claude/Codex 执行器。

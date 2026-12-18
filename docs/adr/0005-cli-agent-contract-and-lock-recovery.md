@@ -59,10 +59,11 @@ M2（见 [ADR 0004](0004-desktop-workbench-and-shared-app.md)）已交付共享�
 - **方案 1（采用）：`run.lock` 扩展 `host` 与随机 `lock_id` + 纯标准库 OS 级 PID 存活探测 + 仅默认解锁 `stale` 锁 + 本地 `lock-audit.local.log` 审计**
   - `LockInfo` 返回确定性四态 `Status`（`unlocked` / `active` / `stale` / `unknown`）。
   - 本机同主机名下使用 Go 标准库系统调用探测进程存活：Windows 使用 `syscall.OpenProcess`（`PROCESS_QUERY_LIMITED_INFORMATION = 0x1000`）+ `syscall.GetExitCodeProcess`（`STILL_ACTIVE = 259`），遇权限拒绝（`ERROR_ACCESS_DENIED`）保守判 `active`；Unix 使用 `syscall.Kill(pid, 0)`，遇 `EPERM` 保守判 `active`、仅 `ESRCH` 判 `stale`。跨主机或缺少 `host`/`lock_id` 的旧锁保守判 `unknown`。
-  - `wb unlock` 默认仅清理 `stale` 锁，并在删除前复核 `lock_id` 防止 TOCTOU 误删新锁；清理 `active`/`unknown` 锁必须显式传 `--force --reason "<原因>"`。
+  - 写入持有 OS 文件锁直至写入和释放结束；恢复先取得同一个锁后才检查和删除。固定使用 run.lock.guard，关闭或进程退出即释放 OS 所有权，不删除占位文件。只在本地文件系统使用，不混用未使用此互斥的旧客户端。
+  - 默认只清理 stale；已知活锁不能强制删除，核实后的 unknown 才可使用 --force --reason。run.lock 格式和 run.json 重放不变。
   - 解锁审计记录追加到本机文件 `lock-audit.local.log`（JSON Lines），绝不修改可移植证据 `run.json`。
   - **优点**：零第三方依赖；精准区分崩溃残留与活动长任务；避免误抢活锁；保持 `schema_version = 3` 证据重放 100% 兼容。
-  - **缺点**：存在极低概率的本机同 PID 复用（旧进程退出后恰好被另一存活进程复用同一 PID），此时会被保守判为 `active` 并要求人工 `--force --reason` 介入，而非静默误删。
+  - **缺点**：存在极低概率的本机同 PID 复用（旧进程退出后恰好被另一存活进程复用同一 PID），此时会被保守判为 `active` 并拒绝删除；不要为清理残留锁而终止无关进程。
 - **方案 2（否决）：仅按固定超时时间判定死锁，并将解锁事件写入 `run.json`**
   - **优点**：无需编写按 OS 分文件的存活探测代码。
   - **缺点**：崩溃后在超时窗口内无法自动识别为 `stale`，而长耗时合法构建超过阈值又会被误判为死锁；写入 `run.json` 会将本机运行时状态混入可移植证据链并破坏现有重放。

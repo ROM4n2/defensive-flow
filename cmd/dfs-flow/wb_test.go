@@ -554,7 +554,7 @@ func TestWorkbenchCLIStepFailureCancelAndUnlock(t *testing.T) {
 	}
 
 	// 测试 4：wb unlock --json 覆盖 stale 解锁、active 拒绝与 --force --reason 强解。
-	// 4a. active 锁：step 触发 run_locked(refresh)，默认 unlock 拒绝返回 lock_active，--force --reason 强解成功。
+	// 4a. active 锁禁止强制解除；后面用 stale 锁验证默认恢复。
 	writeRunLock(t, runCancel, os.Getpid(), "active-lock-1")
 	out.Reset()
 	if err := executeWithService([]string{"wb", "confirm", "--dir", runCancel, "--confirm", digest, "--json"}, &out, cancelSvc); err == nil {
@@ -575,11 +575,11 @@ func TestWorkbenchCLIStepFailureCancelAndUnlock(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := executeWithService([]string{"wb", "unlock", "--dir", runCancel, "--force", "--reason", "verified idle operator", "--json"}, &out, cancelSvc); err != nil {
-		t.Fatal(err)
+	if err := executeWithService([]string{"wb", "unlock", "--dir", runCancel, "--force", "--reason", "verified idle operator", "--json"}, &out, cancelSvc); err == nil {
+		t.Fatal("active lock must not be forcibly removed")
 	}
 	forceUnlockEnv := decodeSingleEnvelope[app.UnlockResult](t, out.Bytes())
-	if !forceUnlockEnv.OK || !forceUnlockEnv.Data.Unlocked || !forceUnlockEnv.Data.Forced || forceUnlockEnv.Data.Previous.Status != app.LockActive {
+	if forceUnlockEnv.OK || forceUnlockEnv.Error == nil || forceUnlockEnv.Error.Code != "lock_active" {
 		t.Fatalf("unexpected force unlock envelope: %+v", forceUnlockEnv)
 	}
 

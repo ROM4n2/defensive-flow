@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -121,6 +122,16 @@ func (s *Service) acquireRunLock(runDir, source, operation string) (func(), erro
 		source = "app"
 	}
 	lockPath := filepath.Join(runDir, "run.lock")
+	guard, err := guardRunDir(runDir)
+	if err != nil {
+		return nil, runGuardError(runDir, err)
+	}
+	owned := false
+	defer func() {
+		if !owned {
+			_ = guard.Close()
+		}
+	}()
 	lockID, err := newLockID()
 	if err != nil {
 		return nil, appErr("input", "生成运行锁标识失败", err.Error(), lockPath, false)
@@ -163,19 +174,21 @@ func (s *Service) acquireRunLock(runDir, source, operation string) (func(), erro
 		_ = os.Remove(lockPath)
 		return nil, appErr("input", "刷盘运行锁失败", err.Error(), lockPath, false)
 	}
+	owned = true
+	var releaseOnce sync.Once
 	return func() {
-		// 仅释放自己持有的锁；若期间被强制解锁并重新加锁，绝不再误删新锁。
-		data, err := readRegularFile(lockPath)
-		if err != nil {
-			return
-		}
-		var current lockRecord
-		if json.Unmarshal(data, &current) != nil {
-			return
-		}
-		if current.LockID == lockID && current.PID == rec.PID {
-			_ = os.Remove(lockPath)
-		}
+		releaseOnce.Do(func() {
+			// 先移除本次写入的记录，再开放下一位写入者。
+			defer guard.Close()
+			data, err := readRegularFile(lockPath)
+			if err != nil {
+				return
+			}
+			var current lockRecord
+			if json.Unmarshal(data, &current) == nil && current.LockID == lockID && current.PID == rec.PID {
+				_ = os.Remove(lockPath)
+			}
+		})
 	}, nil
 }
 
@@ -185,7 +198,7 @@ func (s *Service) lockActiveError(runDir string, info LockInfo) *AppError {
 	if info.PID > 0 {
 		detail = fmt.Sprintf("status=%s pid=%d host=%s source=%s operation=%s", info.Status, info.PID, info.Host, info.Source, info.Operation)
 	}
-	return appErr("lock_active", "当前运行锁仍处于活动或未知状态，拒绝自动清理，请核实后使用强制解锁", detail, lockPath, false)
+	return appErr("lock_active", "当前运行锁仍活动或状态未知；活锁须先停止持有进程，仅已核实的未知锁可强制清理", detail, lockPath, false)
 }
 
 func appendLockAudit(runDir string, entry lockAuditEntry) (string, error) {
@@ -215,8 +228,8 @@ func appendLockAudit(runDir string, entry lockAuditEntry) (string, error) {
 	return auditPath, nil
 }
 
-// Unlock 安全清理运行目录的残留锁：默认仅允许清理已失活（stale）锁，
-// active/unknown 锁必须显式传 Force 与非空 Reason，并在删除前复核锁文件未发生变化。
+// Unlock 在与写入相同的 OS 锁下恢复残留记录；已知活锁不可强制删除。
+// 未知锁须人工核实并提供原因。
 func (s *Service) Unlock(_ context.Context, req UnlockRequest) (UnlockResult, error) {
 	resolvedDir, _, err := resolveRunPaths(req.RunDir)
 	if err != nil {
@@ -228,6 +241,12 @@ func (s *Service) Unlock(_ context.Context, req UnlockRequest) (UnlockResult, er
 	}
 	reason := strings.TrimSpace(req.Reason)
 	lockPath := filepath.Join(resolvedDir, "run.lock")
+
+	guard, err := guardRunDir(resolvedDir)
+	if err != nil {
+		return UnlockResult{}, runGuardError(resolvedDir, err)
+	}
+	defer guard.Close()
 
 	snap := s.readLockSnapshot(resolvedDir)
 	if !snap.exists {
@@ -242,12 +261,15 @@ func (s *Service) Unlock(_ context.Context, req UnlockRequest) (UnlockResult, er
 			CurrentView: view,
 		}, nil
 	}
+	if snap.info.Status == LockActive {
+		return UnlockResult{}, s.lockActiveError(resolvedDir, snap.info)
+	}
 	if snap.info.Status != LockStale {
 		if !req.Force {
 			return UnlockResult{}, s.lockActiveError(resolvedDir, snap.info)
 		}
 		if reason == "" {
-			return UnlockResult{}, appErr("input", "强制解锁必须填写非空原因", "active/unknown 锁需明确填写 --reason", lockPath, false)
+			return UnlockResult{}, appErr("input", "强制解锁必须填写非空原因", "未知锁需明确填写 --reason", lockPath, false)
 		}
 	}
 
@@ -257,6 +279,9 @@ func (s *Service) Unlock(_ context.Context, req UnlockRequest) (UnlockResult, er
 	current := s.readLockSnapshot(resolvedDir)
 	if !current.exists || !bytes.Equal(current.raw, snap.raw) || current.info.LockID != snap.info.LockID {
 		return UnlockResult{}, appErr("run_locked", "运行锁在解锁前已发生变化，可能已被其他进程重新占用，请刷新后重试", lockPath, lockPath, true)
+	}
+	if s.beforeLockUnlink != nil {
+		s.beforeLockUnlink()
 	}
 	if err := os.Remove(lockPath); err != nil {
 		if os.IsNotExist(err) {
