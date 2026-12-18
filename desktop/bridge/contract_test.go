@@ -99,8 +99,19 @@ func TestWorkbenchServiceReadLogDiffAndUnlockContract(t *testing.T) {
 	if logRes.Error != nil || logRes.Chunk == nil {
 		t.Fatalf("ReadLog diagnostic/tail failed: %+v", logRes)
 	}
-	if logRes.Chunk.Path != diagPath || logRes.Chunk.Content != "TAIL-END" ||
-		logRes.Chunk.Total != int64(len(diagPayload)) || logRes.Chunk.Offset != int64(len(diagPayload)-8) || !logRes.Chunk.EOF {
+	wantLog, err := os.Stat(diagPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotLog, err := os.Stat(logRes.Chunk.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(wantLog, gotLog) {
+		t.Fatalf("ReadLog diagnostic path %q does not identify fixture %q", logRes.Chunk.Path, diagPath)
+	}
+	if logRes.Chunk.Content != "TAIL-END" || logRes.Chunk.Total != int64(len(diagPayload)) ||
+		logRes.Chunk.Offset != int64(len(diagPayload)-8) || logRes.Chunk.Next != int64(len(diagPayload)) || !logRes.Chunk.EOF {
 		t.Fatalf("unexpected diagnostic tail chunk: %+v", logRes.Chunk)
 	}
 	stdoutRes := wb.ReadLog(app.LogRequest{RunDir: outDir, Attempt: 1, Stream: "stdout"})
@@ -191,8 +202,8 @@ func TestWorkbenchServiceReadLogDiffAndUnlockContract(t *testing.T) {
 		t.Fatalf("unexpected unlock event name: %q", unlockEvent.name)
 	}
 	updatedView, ok := unlockEvent.payload.(app.RunView)
-	if !ok || updatedView.RunDir != outDir || updatedView.Lock.Held || updatedView.Lock.Status != app.LockUnlocked {
-		t.Fatalf("unexpected unlock event payload: %#v", unlockEvent.payload)
+	if !ok || updatedView.RunDir != initRes.View.RunDir || updatedView.Lock.Held || updatedView.Lock.Status != app.LockUnlocked {
+		t.Fatalf("unexpected unlock event payload: %#v (expected canonical RunDir %q)", unlockEvent.payload, initRes.View.RunDir)
 	}
 
 	// 审计日志由 bridge 以 desktop 来源记录，且不修改 run.json 重放。
@@ -219,7 +230,7 @@ func TestWorkbenchServiceReadLogDiffAndUnlockContract(t *testing.T) {
 	}
 }
 
-func TestWorkbenchServiceUnlockActiveRefusalAndForce(t *testing.T) {
+func TestWorkbenchServiceUnlockOnlyForcesUnknown(t *testing.T) {
 	repo, outDir, task := makeDesktopFixture(t)
 	wb, events, eventsMu := newContractService(t)
 
@@ -254,13 +265,18 @@ func TestWorkbenchServiceUnlockActiveRefusalAndForce(t *testing.T) {
 		t.Fatalf("refused unlock must not emit update event: %d -> %d", before, afterRefusal)
 	}
 
-	forced := wb.Unlock(app.UnlockRequest{RunDir: outDir, Force: true, Reason: "已核实持有进程退出"})
-	if forced.Error != nil || forced.Unlock == nil {
-		t.Fatalf("force unlock through bridge failed: %+v", forced)
+	forcedActive := wb.Unlock(app.UnlockRequest{RunDir: outDir, Force: true, Reason: "人工核实"})
+	if forcedActive.Error == nil || forcedActive.Unlock != nil || forcedActive.Error.Code != "lock_active" {
+		t.Fatalf("active lock must not be forcibly removed: %+v", forcedActive)
 	}
-	if !forced.Unlock.Unlocked || !forced.Unlock.Forced || forced.Unlock.Previous.Status != app.LockActive ||
-		forced.Unlock.Previous.PID != os.Getpid() || forced.Unlock.Previous.LockID != "active-bridge-lock" {
-		t.Fatalf("unexpected forced unlock result: %+v", forced.Unlock)
+	if _, err := os.Lstat(filepath.Join(outDir, "run.lock")); err != nil {
+		t.Fatalf("active lock must remain even with force: %v", err)
+	}
+	writeBridgeLock(t, outDir, os.Getpid(), "other-"+host, "unknown-bridge-lock")
+	forced := wb.Unlock(app.UnlockRequest{RunDir: outDir, Force: true, Reason: "已核实未知锁无持有进程"})
+	if forced.Error != nil || forced.Unlock == nil || !forced.Unlock.Unlocked || !forced.Unlock.Forced ||
+		forced.Unlock.Previous.Status != app.LockUnknown || forced.Unlock.Previous.LockID != "unknown-bridge-lock" {
+		t.Fatalf("unexpected unknown lock recovery: %+v", forced)
 	}
 	if _, err := os.Lstat(filepath.Join(outDir, "run.lock")); !os.IsNotExist(err) {
 		t.Fatalf("forced unlock must remove lock, stat err=%v", err)

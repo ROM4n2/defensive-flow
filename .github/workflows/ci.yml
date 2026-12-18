@@ -34,3 +34,24 @@ jobs:
 
       - name: Progressive gate (ci)
         run: dfs-cli check --mode ci
+
+  lock-recovery:
+    name: Lock recovery (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Regression for competing recovery and crashed writers
+        run: go test -race -count=5 ./internal/app -run '^TestRunLock(RecoveryDoesNotDeleteReplacement|ProcessExitReleasesGuard)$'
+
+      - name: Verify desktop bridge uses the same recovery rules
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        run: go test -count=1 ./bridge

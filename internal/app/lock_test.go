@@ -322,7 +322,7 @@ func TestUnlockStaleWritesAuditAndKeepsReplayValid(t *testing.T) {
 	}
 }
 
-func TestUnlockRefusesActiveAndUnknownWithoutForceAndAllowsForced(t *testing.T) {
+func TestUnlockRefusesActiveAndOnlyForcesUnknownWithReason(t *testing.T) {
 	svc, out, _ := newLockTestRun(t)
 	svc.hostname = func() (string, error) { return "host-a", nil }
 	svc.processAlive = func(pid int) (bool, bool) { return true, true }
@@ -356,16 +356,10 @@ func TestUnlockRefusesActiveAndUnknownWithoutForceAndAllowsForced(t *testing.T) 
 		t.Fatalf("refused unlock must not create audit log, stat err=%v", statErr)
 	}
 
-	forced, err := svc.Unlock(context.Background(), UnlockRequest{RunDir: out, Force: true, Reason: "已确认持有进程退出", Source: "cli"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !forced.Unlocked || !forced.Forced || forced.Previous.Status != LockActive || forced.Previous.PID != 6001 {
-		t.Fatalf("unexpected forced unlock result: %+v", forced)
-	}
-	records := readAuditRecords(t, out)
-	if len(records) != 1 || !records[0].Forced || records[0].Reason != "已确认持有进程退出" || records[0].Source != "cli" || records[0].PreviousLock.Status != LockActive {
-		t.Fatalf("unexpected forced audit record: %+v", records)
+	_, err = svc.Unlock(context.Background(), UnlockRequest{RunDir: out, Force: true, Reason: "人工核实", Source: "cli"})
+	appErrObj = nil
+	if !errors.As(err, &appErrObj) || appErrObj.Code != "lock_active" {
+		t.Fatalf("known live lock must refuse with force, got %v", err)
 	}
 
 	// 旧格式（unknown）锁默认必须拒绝，带 Force+Reason 才允许清理。
@@ -378,6 +372,9 @@ func TestUnlockRefusesActiveAndUnknownWithoutForceAndAllowsForced(t *testing.T) 
 	if !errors.As(err, &appErrObj) || appErrObj.Code != "lock_active" {
 		t.Fatalf("unknown lock must refuse with lock_active, got %+v (%v)", appErrObj, err)
 	}
+	if _, err := svc.Unlock(context.Background(), UnlockRequest{RunDir: out, Force: true}); err == nil {
+		t.Fatal("unknown lock must not be cleared without a reason")
+	}
 	forcedLegacy, err := svc.Unlock(context.Background(), UnlockRequest{RunDir: out, Force: true, Reason: "人工核实旧锁", Source: "cli"})
 	if err != nil {
 		t.Fatal(err)
@@ -385,8 +382,8 @@ func TestUnlockRefusesActiveAndUnknownWithoutForceAndAllowsForced(t *testing.T) 
 	if !forcedLegacy.Unlocked || !forcedLegacy.Forced || forcedLegacy.Previous.Status != LockUnknown || forcedLegacy.Previous.PID != 6002 {
 		t.Fatalf("unexpected forced legacy unlock result: %+v", forcedLegacy)
 	}
-	records = readAuditRecords(t, out)
-	if len(records) != 2 || records[1].PreviousLock.Status != LockUnknown || records[1].Reason != "人工核实旧锁" {
+	records := readAuditRecords(t, out)
+	if len(records) != 1 || !records[0].Forced || records[0].PreviousLock.Status != LockUnknown || records[0].Reason != "人工核实旧锁" {
 		t.Fatalf("unexpected audit records after legacy unlock: %+v", records)
 	}
 	if inspected, err := svc.Inspect(out); err != nil || inspected.Lock.Held {

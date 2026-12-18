@@ -125,7 +125,7 @@ go run ./cmd/dfs-flow wb return --dir NEW_DIR --candidate CANDIDATE_SHA --reason
 - **`wb repo --repo REPO [--json]`**：只读探测本地 Git 仓库（`head_sha`、`clean` 与可编辑文件），带超时保护。
 - **`wb diff --dir DIR [--attempt N | --candidate SHA] [--against base|prev] [--path P] [--stat-only] [--max-bytes N] [--json]`**：只读比较 `run.json` 已登记候选提交，默认 `base_sha..最新候选`；`--attempt` 与 `--candidate` 互斥，`--against prev` 对比上一轮增量（首轮自动退化为 `base`）；补丁默认截断 64 KiB、上限 256 KiB，返回 `truncated` 与完整 `total_bytes`；不读取工作区未提交文件，源仓库被移动或删除时返回 `git` 错误且不影响 `inspect` / `logs`。
 - **`wb logs --dir DIR [--attempt N] --stream stdout|stderr|diagnostic [--offset B | --tail B] [--limit B] [--json]`**：分块或尾部读取证据日志与执行器诊断日志（`<source>-<attempt>.local.log`）；`--attempt 0` 或省略取最新轮，`--offset` 与 `--tail` 互斥，单次读取上限 64 KiB，拒绝越界路径与符号链接。
-- **`wb unlock --dir DIR [--force --reason "原因"] [--json]`**：`run.lock` 记录 `pid`、`host` 与随机 `lock_id`，`inspect` 实时输出 `lock.status` 四态（`unlocked` / `active` / `stale` / `unknown`）与 `actions.can_unlock_stale`。默认仅清理 `stale` 失活锁并在删除前复核 `lock_id` 防竞态；`active` 活锁或 `unknown` 跨主机/旧版锁必须显式 `--force --reason`。解锁不修改 `run.json`，实际移除锁时向本机 `lock-audit.local.log` 追加一行 JSON 审计。
+- **wb unlock**：默认仅清理 stale 锁；active 锁须先停止持有进程，unknown 锁仅可在人工核实后用 --force --reason 清理。写入、释放与恢复共用 OS 互斥；无须手动删除 run.lock.guard。恢复追加本地审计，不修改 run.json。
 
 ### 独立桌面子模块（Windows 实验壳）
 

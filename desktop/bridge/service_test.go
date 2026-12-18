@@ -170,7 +170,14 @@ func TestWorkbenchServiceDoubleStartGuardAndCancelAll(t *testing.T) {
 		done <- wb.ExecuteStep(app.StepRequest{RunDir: outDir})
 	}()
 
-	<-started
+	defer wb.CancelAllAndWait(5 * time.Second)
+	select {
+	case <-started:
+	case res := <-done:
+		t.Fatalf("step exited before the builder started: %+v", res)
+	case <-time.After(10 * time.Second):
+		t.Fatal("step did not start the builder within 10s")
+	}
 	if !wb.HasActiveSteps() {
 		t.Fatal("expected active step while builder is running")
 	}
@@ -183,7 +190,12 @@ func TestWorkbenchServiceDoubleStartGuardAndCancelAll(t *testing.T) {
 	if !wb.CancelAllAndWait(5 * time.Second) {
 		t.Fatal("expected CancelAllAndWait to finish within timeout")
 	}
-	res := <-done
+	var res RunResponse
+	select {
+	case res = <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancelled step did not return its result")
+	}
 	if res.Error == nil || res.Error.Code != "cancelled" {
 		t.Fatalf("expected cancelled error, got %+v", res)
 	}

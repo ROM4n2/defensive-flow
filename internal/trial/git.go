@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -97,6 +98,31 @@ func expect(ctx context.Context, d, want string, args ...string) error {
 	}
 	return nil
 }
+
+// revParseLines parses only the line-oriented rev-parse identity query.
+// Do not normalize byte-oriented Git responses such as porcelain -z.
+func revParseLines(output string) []string {
+	if runtime.GOOS == "windows" {
+		output = strings.ReplaceAll(output, "\r\n", "\n")
+		output = strings.TrimSuffix(output, "\r")
+	}
+	return strings.Split(output, "\n")
+}
+
+// sameDirectory compares filesystem identity rather than presentation. Git
+// for Windows may return a long name, a different case, or slash spelling.
+func sameDirectory(want, got string) bool {
+	if !filepath.IsAbs(want) || !filepath.IsAbs(got) {
+		return false
+	}
+	a, err := os.Stat(want)
+	if err != nil || !a.IsDir() {
+		return false
+	}
+	b, err := os.Stat(got)
+	return err == nil && b.IsDir() && os.SameFile(a, b)
+}
+
 func canonical(path string) (string, error) {
 	p, e := filepath.Abs(path)
 	if e != nil {
@@ -193,10 +219,11 @@ func prepareWorkspace(ctx context.Context, repo, out, id string, t workflow.Task
 	if e != nil {
 		return nil, e
 	}
-	common, branch, ok := strings.Cut(info, "\n")
-	if !ok {
+	fields := revParseLines(info)
+	if len(fields) != 2 || fields[1] == "" || !filepath.IsAbs(fields[0]) {
 		return nil, fmt.Errorf("missing repo identity")
 	}
+	common, branch := fields[0], fields[1]
 	w := &Workspace{Source: source, Common: common, Branch: branch, Root: root, Builder: filepath.Join(root, "builder"), Out: out, RunID: id, Task: t, parent: t.BaseSHA, round: 1}
 	if e = w.checkSource(ctx); e != nil {
 		return nil, e
@@ -255,9 +282,23 @@ func (w *Workspace) Parent() string {
 }
 
 func (w *Workspace) check(ctx context.Context, dir, head, branch string, clean bool) error {
-	want := strings.Join([]string{w.Common, filepath.ToSlash(dir), head, branch}, "\n")
-	if e := expect(ctx, dir, want, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel", "HEAD", "--symbolic-full-name", "HEAD"); e != nil {
-		return e
+	info, err := git(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel", "HEAD", "--symbolic-full-name", "HEAD")
+	if err != nil {
+		return err
+	}
+	fields := revParseLines(info)
+	if len(fields) != 4 {
+		return fmt.Errorf("unexpected git rev-parse identity: expected four fields")
+	}
+	switch {
+	case !sameDirectory(w.Common, fields[0]):
+		return fmt.Errorf("unexpected git common directory")
+	case !sameDirectory(dir, fields[1]):
+		return fmt.Errorf("unexpected git worktree root")
+	case fields[2] != head:
+		return fmt.Errorf("unexpected git HEAD commit")
+	case fields[3] != branch:
+		return fmt.Errorf("unexpected git symbolic HEAD")
 	}
 	if !clean {
 		return nil

@@ -306,7 +306,7 @@ func wbReturn(ctx context.Context, args []string, out io.Writer, svc *app.Servic
 func wbUnlock(ctx context.Context, args []string, out io.Writer, svc *app.Service) error {
 	fs := flag.NewFlagSet("wb unlock", flag.ContinueOnError)
 	dir := fs.String("dir", "", "run directory")
-	force := fs.Bool("force", false, "force unlock active or unknown lock")
+	force := fs.Bool("force", false, "unlock an unknown lock after verifying its owner has stopped")
 	reason := fs.String("reason", "", "reason for force unlock")
 	asJSON := fs.Bool("json", false, "emit JSON")
 	wantJSON, err := parseWorkbenchFlags(fs, args)
