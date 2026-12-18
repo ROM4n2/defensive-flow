@@ -219,7 +219,7 @@ func TestWorkbenchServiceReadLogDiffAndUnlockContract(t *testing.T) {
 	}
 }
 
-func TestWorkbenchServiceUnlockActiveRefusalAndForce(t *testing.T) {
+func TestWorkbenchServiceUnlockOnlyForcesUnknown(t *testing.T) {
 	repo, outDir, task := makeDesktopFixture(t)
 	wb, events, eventsMu := newContractService(t)
 
@@ -254,13 +254,18 @@ func TestWorkbenchServiceUnlockActiveRefusalAndForce(t *testing.T) {
 		t.Fatalf("refused unlock must not emit update event: %d -> %d", before, afterRefusal)
 	}
 
-	forced := wb.Unlock(app.UnlockRequest{RunDir: outDir, Force: true, Reason: "已核实持有进程退出"})
-	if forced.Error != nil || forced.Unlock == nil {
-		t.Fatalf("force unlock through bridge failed: %+v", forced)
+	forcedActive := wb.Unlock(app.UnlockRequest{RunDir: outDir, Force: true, Reason: "人工核实"})
+	if forcedActive.Error == nil || forcedActive.Unlock != nil || forcedActive.Error.Code != "lock_active" {
+		t.Fatalf("active lock must not be forcibly removed: %+v", forcedActive)
 	}
-	if !forced.Unlock.Unlocked || !forced.Unlock.Forced || forced.Unlock.Previous.Status != app.LockActive ||
-		forced.Unlock.Previous.PID != os.Getpid() || forced.Unlock.Previous.LockID != "active-bridge-lock" {
-		t.Fatalf("unexpected forced unlock result: %+v", forced.Unlock)
+	if _, err := os.Lstat(filepath.Join(outDir, "run.lock")); err != nil {
+		t.Fatalf("active lock must remain even with force: %v", err)
+	}
+	writeBridgeLock(t, outDir, os.Getpid(), "other-"+host, "unknown-bridge-lock")
+	forced := wb.Unlock(app.UnlockRequest{RunDir: outDir, Force: true, Reason: "已核实未知锁无持有进程"})
+	if forced.Error != nil || forced.Unlock == nil || !forced.Unlock.Unlocked || !forced.Unlock.Forced ||
+		forced.Unlock.Previous.Status != app.LockUnknown || forced.Unlock.Previous.LockID != "unknown-bridge-lock" {
+		t.Fatalf("unexpected unknown lock recovery: %+v", forced)
 	}
 	if _, err := os.Lstat(filepath.Join(outDir, "run.lock")); !os.IsNotExist(err) {
 		t.Fatalf("forced unlock must remove lock, stat err=%v", err)

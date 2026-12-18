@@ -96,7 +96,7 @@ M2（见 [ADR 0004](0004-desktop-workbench-and-shared-app.md)）已交付共享�
 - **合规护栏（Compliance Guardrails）**：
   1. **根模块零依赖护栏**：根 `go.mod` 不含任何 `require` 第三方模块，根 `go test ./...` 与 `dfs-cli run` 保持全绿。
   2. **协议契约护栏**：`cmd/dfs-flow/wb_test.go` 断言全部 `wb` 子命令在成功、参数错误、`run_locked`、`stale_candidate`、`step` 失败/取消路径下 `--json` 均输出合法 `protocol_version: 1` 封套且失败退出码非 0；同时回归验证 `status --json` 对 v1/v2/v3 记录向后兼容。
-  3. **锁安全护栏**：`internal/app` 单测通过注入进程探针覆盖 `stale` 自动解锁、`active`/`unknown` 拒绝无 `--force` 解锁、`--force --reason` 强解、以及 `lock_id` 变化时拒绝误删新锁，并验证 `lock-audit.local.log` 落盘且 `run.json` 重放校验不受影响。
+  3. **锁安全护栏**：`internal/app` 单测通过注入进程探针覆盖 `stale` 自动解锁、active 始终拒绝解锁、unknown 仅在核实后允许强制清理、以及 `lock_id` 变化时拒绝误删新锁，并验证 `lock-audit.local.log` 落盘且 `run.json` 重放校验不受影响。
   4. **桌面桥接不腐烂护栏**：`desktop/bridge` 保持可编译且 `cd desktop && go test -count=1 ./...` 通过。
 
 ## 6. 参考

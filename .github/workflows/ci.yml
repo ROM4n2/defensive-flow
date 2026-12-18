@@ -50,3 +50,8 @@ jobs:
           cache: false
       - name: Regression for competing recovery and crashed writers
         run: go test -race -count=5 ./internal/app -run '^TestRunLock(RecoveryDoesNotDeleteReplacement|ProcessExitReleasesGuard)$'
+
+      - name: Verify desktop bridge uses the same recovery rules
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        run: go test -count=1 ./bridge
