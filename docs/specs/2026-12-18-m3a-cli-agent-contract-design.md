@@ -262,3 +262,12 @@ type UnlockResult struct {
 - [x] 四类已知缺陷（错误分类宽度、取消上下文收尾、绝对进度语义、单规则单实现）均已给出具体约束与测试目标
 - [x] 已为 M3b（断点恢复）、M3c（多文件/通用验收/并行运行）与未来桌面 UX 重构预留非破坏性协议与架构边界
 - [x] 外部技术声明（Go 1.27.4 Windows `syscall.OpenProcess` / `syscall.GetExitCodeProcess`）已通过本地 `go doc` 实测核验（Tier A，2026-12-18）
+
+## 实施修正（2026-12-18）
+
+本小节按 ADR amendment 纪律只追加实现阶段的偏差事实，不改写上文章节原文。
+
+- **§2.1 第 3 步 / §3.3 `wb return`**：`--candidate` 只在验收通过（`verify / review_delivery`）与失败复核（`build / review_rejection`）闸门可用；任务确认闸门（`intake / confirm_task`）只退回任务，显式传 `--candidate` 返回 `input` 错误而非静默忽略。
+- **§3.3 `wb return`**：失败复核闸门退回候选必须带 `--stop`（工作流不接受无条件回退），验收通过闸门仍为可选。
+- **§2.2 执行故障封套**：`data` 为解锁后重新只读 `Inspect` 的工作台 `RunView`；该兜底策略下沉在 `internal/app.Service.ExecuteStep`，CLI 与 `desktop/bridge` 不再各自补拍。非工作台记录（v1/v2）或不可读目录保持 `data` 缺省，避免跨版本泄漏。
+- **`--json` 识别**：仅当 token 位于 flag 解析真正读取的位置才计为 JSON 意图；被 `--builder` 等需要取值的 flag 消费、或写在 `--` 终止符之后的 `--json` 按位置参数处理，错误输出保持纯文本。

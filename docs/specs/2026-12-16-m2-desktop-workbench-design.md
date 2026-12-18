@@ -132,3 +132,10 @@ func (s *Service) ReadEvidenceLog(runDir string, attempt int, stream string, off
 - [x] 已按 Ladder of Reuse 校核（根核心零新增第三方依赖；仅桌面壳独立引入 Wails v3.0.0 与前端 React/Vite）
 - [x] 四类已知缺陷（错误分类宽度、取消上下文收尾、绝对进度语义、单规则单实现）均已给出具体约束与测试目标
 - [x] 全部外部技术声明附带 Tier A 来源与日期锚点（Wails v3.0.0，`https://wails.io/status/`，2026-12-16）
+
+## 实施修正（2026-12-18）
+
+本小节按 ADR amendment 纪律只追加实现阶段的偏差事实，不改写上文章节原文。
+
+- **主路径 `wb return`**：`--candidate` 只在验收通过（`verify / review_delivery`）与失败复核（`build / review_rejection`）闸门可用；确认任务闸门只退回任务，传 `--candidate` 返回 `input` 错误。失败复核闸门退回候选必须带 `--stop`。
+- **失败视图一致性**：`wb step` / `wb confirm --run` 失败时携带的 `RunView` 由 `internal/app.Service.ExecuteStep` 在解锁后统一补拍，`desktop/bridge` 不再单独重查，避免 CLI 与桌面端行为分叉。
