@@ -2,42 +2,97 @@ name: CI
 
 on:
   push:
-  pull_request:
     branches: [main]
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  gate:
+  changes:
+    name: Classify changes
     runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      go: ${{ steps.paths.outputs.go }}
+      lock: ${{ steps.paths.outputs.lock }}
+      desktop: ${{ steps.paths.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+      - id: paths
+        name: Select test lanes
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          go=false
+          lock=false
+          desktop=false
+          case "$EVENT" in
+            workflow_dispatch) go=true; lock=true; desktop=true ;;
+            push) ;; # Only the main branch smoke runs after merge.
+            pull_request)
+              test "$(git rev-parse HEAD^1)" = "$PR_BASE"
+              git diff --name-only --no-renames -z "$PR_BASE" HEAD > "$RUNNER_TEMP/flow-paths"
+              while IFS= read -r -d '' path; do
+                case "$path" in
+                  .github/workflows/*|go.mod|go.sum|go.work|go.work.sum)
+                    go=true; lock=true; desktop=true ;;
+                  *.md|LICENSE|.gitignore) ;;
+                  desktop/*) desktop=true ;;
+                  internal/*) go=true; lock=true; desktop=true ;;
+                  cmd/*) go=true; lock=true ;;
+                  *) go=true ;;
+                esac
+              done < "$RUNNER_TEMP/flow-paths"
+              ;;
+          esac
+          printf 'go=%s\nlock=%s\ndesktop=%s\n' "$go" "$lock" "$desktop" >> "$GITHUB_OUTPUT"
+
+  gate:
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Set up Go
+        if: needs.changes.outputs.go == 'true' || github.event_name == 'push'
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: true
-
+          cache: false
       - name: Go test
+        if: needs.changes.outputs.go == 'true'
         run: go test ./...
-
+      - name: Main branch smoke
+        if: github.event_name == 'push'
+        run: go test ./internal/workflow
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-
       - name: Install gate CLI
         run: pip install 'git+https://github.com/ROM4n2/defensive-cli.git@v4.2.1'
-
       - name: Progressive gate (ci)
         run: dfs-cli check --mode ci
 
   lock-recovery:
     name: Lock recovery (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.lock == 'true'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
     strategy:
       fail-fast: false
       matrix:
@@ -51,7 +106,18 @@ jobs:
       - name: Regression for competing recovery and crashed writers
         run: go test -race -count=5 ./internal/app -run '^TestRunLock(RecoveryDoesNotDeleteReplacement|ProcessExitReleasesGuard)$'
 
-      - name: Verify desktop bridge uses the same recovery rules
-        if: runner.os == 'Windows'
+  desktop-bridge:
+    name: Desktop bridge (windows-latest)
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - name: Verify desktop bridge
         working-directory: desktop
-        run: go test -count=1 ./bridge
+        run: go test -v -count=1 -timeout=2m ./bridge
