@@ -36,6 +36,9 @@ func (s *Service) ReadCandidateDiff(ctx context.Context, req DiffRequest) (DiffV
 	if req.Attempt > 0 && req.Candidate != "" {
 		return DiffView{}, appErr("input", "attempt 与 candidate 不能同时指定", fmt.Sprintf("attempt=%d candidate=%s", req.Attempt, req.Candidate), "", false)
 	}
+	if req.Candidate != "" && !isFullCommitSHA(req.Candidate) {
+		return DiffView{}, appErr("input", "candidate 必须是 40 位小写十六进制提交 SHA", req.Candidate, "", false)
+	}
 	against := req.Against
 	if against == "" {
 		against = "base"
@@ -144,6 +147,19 @@ func previousCandidate(run workflow.Run, attempt int) (string, bool) {
 		}
 	}
 	return prevSHA, prevAttempt >= 0
+}
+
+func isFullCommitSHA(s string) bool {
+	if len(s) != 40 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // validateDiffPath 在应用层前置校验路径过滤参数，使非法输入归类为 input；
