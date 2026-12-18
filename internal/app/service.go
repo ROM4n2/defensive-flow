@@ -13,12 +13,20 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/ROM4n2/defensive-flow/internal/trial"
+	"github.com/ROM4n2/defensive-flow/internal/evidence"
+	"github.com/ROM4n2/defensive-flow/internal/executor"
+	"github.com/ROM4n2/defensive-flow/internal/proc"
+	"github.com/ROM4n2/defensive-flow/internal/verifier"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
+	"github.com/ROM4n2/defensive-flow/internal/workspace"
 )
 
 // Service 封装工作台全部读写用例，CLI 与桌面端共同调用。
 type Service struct {
+	workspaces     workspace.Manager
+	executors      *executor.Registry
+	verifiers      verifier.Verifier
+	proc           proc.Runner
 	builderFactory BuilderFactory
 	now            func() time.Time
 	hostname       func() (string, error)
@@ -30,33 +38,80 @@ type Service struct {
 	beforeLockUnlink func()
 }
 
-// NewService 创建共享应用服务；factory 为 nil 时默认使用真实 Claude/Codex 执行器。
+// NewService 创建共享应用服务；factory 为 nil 时默认使用内置执行器注册表。
 func NewService(factory BuilderFactory) *Service {
-	if factory == nil {
-		factory = DefaultBuilderFactory
+	s := NewServiceWithDeps(Dependencies{})
+	s.builderFactory = factory
+	return s
+}
+
+// NewServiceWithDeps 使用显式注入的 Ports 创建应用服务，未提供的字段回退为默认生产实现。
+func NewServiceWithDeps(deps Dependencies) *Service {
+	runner := deps.Proc
+	if runner == nil {
+		runner = proc.NewOSRunner()
+	}
+	ws := deps.Workspaces
+	if ws == nil {
+		ws = workspace.NewGitManager(runner)
+	}
+	execReg := deps.Executors
+	if execReg == nil {
+		execReg = executor.DefaultRegistry(runner)
+	}
+	ver := deps.Verifiers
+	if ver == nil {
+		ver = verifier.NewGoTestVerifier(runner)
 	}
 	return &Service{
-		builderFactory: factory,
-		now:            func() time.Time { return time.Now().UTC() },
-		hostname:       os.Hostname,
-		processAlive:   isProcessAlive,
-		diffTimeout:    defaultDiffTimeout,
+		workspaces:   ws,
+		executors:    execReg,
+		verifiers:    ver,
+		proc:         runner,
+		now:          func() time.Time { return time.Now().UTC() },
+		hostname:     os.Hostname,
+		processAlive: isProcessAlive,
+		diffTimeout:  defaultDiffTimeout,
 	}
 }
 
-// DefaultBuilderFactory 返回正式执行器实现。
-func DefaultBuilderFactory(source string) (trial.Builder, error) {
-	switch source {
-	case "claude":
-		return &trial.Claude{}, nil
-	case "codex":
-		return &trial.Codex{}, nil
-	default:
-		return nil, appErr("executor", "未知执行器来源", source, "", false)
+// PreviewSpecFile 只读解析外部 task.json 并返回任务结构与原始字节 SHA-256 摘要。
+func (s *Service) PreviewSpecFile(specPath string) (workflow.Task, string, error) {
+	if strings.TrimSpace(specPath) == "" {
+		return workflow.Task{}, "", appErr("input", "请选择任务文件", "", "", false)
 	}
+	data, err := readRegularFile(specPath)
+	if err != nil {
+		return workflow.Task{}, "", appErr("input", "读取任务文件失败", err.Error(), specPath, false)
+	}
+	digest := evidence.TaskDigest(data)
+	task, err := evidence.ParseTask(data, digest)
+	if err != nil {
+		return workflow.Task{}, "", appErr("input", "任务文件校验失败", err.Error(), specPath, false)
+	}
+	return task, digest, nil
 }
 
-// Inspect 只读载入并校验 v1（simulation）、v2（trial）或 v3（workbench）运行记录。
+// ComputeTaskDigest 计算表单任务规范化 JSON 的 SHA-256 摘要并校验字段完整性。
+func (s *Service) ComputeTaskDigest(task workflow.Task) (string, error) {
+	if task.SchemaVersion == 0 {
+		task.SchemaVersion = 1
+	}
+	if strings.TrimSpace(task.Revision) == "" {
+		task.Revision = "1"
+	}
+	data, err := json.MarshalIndent(task, "", "  ")
+	if err != nil {
+		return "", appErr("input", "任务序列化失败", err.Error(), "", false)
+	}
+	digest := evidence.TaskDigest(data)
+	if _, err := evidence.ParseTask(data, digest); err != nil {
+		return "", appErr("input", "任务字段不完整或格式无效", err.Error(), "", false)
+	}
+	return digest, nil
+}
+
+// Inspect 只读载入并校验唯一的 v3（workbench）运行记录。
 func (s *Service) Inspect(runPath string) (RunView, error) {
 	runDir, runFile, err := resolveRunPaths(runPath)
 	if err != nil {
@@ -73,52 +128,21 @@ func (s *Service) Inspect(runPath string) (RunView, error) {
 	if err := json.Unmarshal(raw, &head); err != nil {
 		return RunView{}, appErr("evidence", "运行记录 JSON 解析失败", err.Error(), runFile, false)
 	}
-	lock := s.inspectLockFile(runDir)
-
-	switch {
-	case head.SchemaVersion == 3 && head.Mode == "workbench":
-		loaded, err := loadWorkbench(runDir)
-		if err != nil {
-			return RunView{}, err
-		}
-		t := loaded.task
-		return buildRunView(runDir, runFile, loaded.snap.Repo, false, loaded.snap.Run, &t, loaded.snap.Hashes, loaded.snap.LastError, loaded.snap.HumanFeedback, loaded.snap.UpdatedAt, lock), nil
-	case head.SchemaVersion == 2 && head.Mode == "trial":
-		run, err := trial.Load(runFile)
-		if err != nil {
-			return RunView{}, appErr("evidence", "试点记录完整性校验失败", err.Error(), runFile, false)
-		}
-		var taskPtr *workflow.Task
-		if taskBytes, err := readRegularFile(filepath.Join(runDir, "task.json")); err == nil {
-			if t, err := trial.ParseTask(taskBytes, run.SpecSHA256); err == nil {
-				taskPtr = &t
-			}
-		}
-		var rawSnap struct {
-			Hashes []string `json:"result_sha256"`
-		}
-		_ = json.Unmarshal(raw, &rawSnap)
-		var ws struct {
-			Source string `json:"Source"`
-		}
-		if wsBytes, err := readRegularFile(filepath.Join(runDir, "workspace.local.json")); err == nil {
-			_ = json.Unmarshal(wsBytes, &ws)
-		}
-		return buildRunView(runDir, runFile, ws.Source, true, run, taskPtr, rawSnap.Hashes, nil, "", time.Time{}, lock), nil
-	case head.SchemaVersion == 1 && head.Mode == "simulation":
-		var run workflow.Run
-		if err := json.Unmarshal(raw, &run); err != nil {
-			return RunView{}, appErr("evidence", "模拟记录解析失败", err.Error(), runFile, false)
-		}
-		return buildRunView(runDir, runFile, "", true, run, nil, nil, nil, "", time.Time{}, lock), nil
-	default:
+	if head.SchemaVersion != 3 || head.Mode != "workbench" {
 		return RunView{}, appErr("input", "不支持的运行记录版本或模式", fmt.Sprintf("schema=%d mode=%s", head.SchemaVersion, head.Mode), runFile, false)
 	}
+	lock := s.inspectLockFile(runDir)
+	loaded, err := loadWorkbench(runDir)
+	if err != nil {
+		return RunView{}, err
+	}
+	t := loaded.task
+	return buildRunView(runDir, runFile, loaded.snap.Repo, false, loaded.snap.Run, &t, loaded.snap.Hashes, loaded.snap.LastError, loaded.snap.HumanFeedback, loaded.snap.UpdatedAt, lock), nil
 }
 
 // InspectRepo 只读探测本地 Git 仓库的当前 HEAD、洁净状态与可编辑普通 Go 文件。
 func (s *Service) InspectRepo(ctx context.Context, repo string) (RepoInfo, error) {
-	info, err := trial.InspectRepoHead(ctx, repo)
+	info, err := s.workspaces.InspectRepo(ctx, repo)
 	if err != nil {
 		return RepoInfo{}, appErr("git", "仓库探测失败", err.Error(), "", false)
 	}
@@ -130,7 +154,7 @@ func (s *Service) Init(ctx context.Context, req InitRequest) (RunView, error) {
 	if strings.TrimSpace(req.Repo) == "" || strings.TrimSpace(req.OutDir) == "" {
 		return RunView{}, appErr("input", "必须指定源仓库与输出目录", "", "", false)
 	}
-	repoInfo, err := trial.InspectRepoHead(ctx, req.Repo)
+	repoInfo, err := s.workspaces.InspectRepo(ctx, req.Repo)
 	if err != nil {
 		return RunView{}, appErr("git", "源仓库不可用", err.Error(), "", false)
 	}
@@ -164,10 +188,15 @@ func (s *Service) Init(ctx context.Context, req InitRequest) (RunView, error) {
 		return RunView{}, appErr("input", "必须提供任务结构或任务文件路径", "", "", false)
 	}
 
-	digest := trial.TaskDigest(taskBytes)
-	task, err := trial.ParseTask(taskBytes, digest)
+	digest := evidence.TaskDigest(taskBytes)
+	task, err := evidence.ParseTask(taskBytes, digest)
 	if err != nil {
 		return RunView{}, appErr("input", "任务格式校验失败", err.Error(), "", false)
+	}
+	if s.builderFactory == nil {
+		if _, err := s.executors.Get(req.Builder); err != nil {
+			return RunView{}, appErr("input", "未知执行器", req.Builder, "", false)
+		}
 	}
 	runID := rand.Text()
 	run, err := workflow.NewWorkbench(task, runID, digest, req.Builder)
@@ -261,6 +290,17 @@ func (s *Service) ReturnTask(_ context.Context, runDir, reason string) (RunView,
 	return s.inspectUnlocked(loaded)
 }
 
+type stepContext struct {
+	runDir        string
+	snap          workbenchSnapshot
+	task          workflow.Task
+	attemptNum    int
+	attemptSource string
+	parentSHA     string
+	feedback      string
+	emit          func(kind, message string, stage workflow.Stage, gate workflow.Gate)
+}
+
 // ExecuteStep 在 build 阶段执行受控单轮 Builder + Verifier，并在取消时使用独立收尾上下文原子落盘与解锁。
 // 失败返回前在解锁后补一次只读 Inspect，让 CLI 与桌面桥接共享同一失败视图策略。
 func (s *Service) ExecuteStep(ctx context.Context, req StepRequest, sink EventSink) (view RunView, err error) {
@@ -287,15 +327,61 @@ func (s *Service) ExecuteStep(ctx context.Context, req StepRequest, sink EventSi
 	if err != nil {
 		return RunView{}, err
 	}
+	sc, err := s.prepareStepContext(resolvedDir, loaded, req, sink)
+	if err != nil {
+		return RunView{}, err
+	}
+
+	sess, err := s.prepareStepWorkspace(ctx, sc)
+	if err != nil {
+		code := classifyStepErr(ctx, err, "git")
+		msg := "工作树检查失败，已原地停机"
+		if code == "cancelled" {
+			msg = "准备或恢复工作树时被取消"
+		} else if code == "timeout" {
+			msg = "准备或恢复工作树超时"
+		}
+		return s.finalizeStepFailure(ctx, sc, code, msg, err.Error(), "")
+	}
+
+	sc.emit("step_started", fmt.Sprintf("开始执行第 %d 轮（%s）", sc.attemptNum, sc.attemptSource), sc.snap.Stage, sc.snap.Gate)
+
+	key := workflow.Key{RunID: sc.snap.RunID, SpecSHA256: sc.snap.SpecSHA256, Attempt: sc.attemptNum}
+	candidate, diagLog, stopCode, err := s.runBuilderAndCommit(ctx, sess, sc, key)
+	if err != nil || stopCode != "" {
+		msg := "本轮执行失败，已原地停机"
+		if stopCode == "cancelled" {
+			msg = "执行已被用户中止"
+		}
+		detail := ""
+		if err != nil {
+			detail = err.Error()
+		}
+		return s.finalizeStepFailure(ctx, sc, stopCode, msg, detail, diagLog)
+	}
+	key.Candidate = candidate
+
+	outcome, stopCode, err := s.runIndependentVerify(ctx, sess, sc, key)
+	if err != nil {
+		msg := "本轮验收失败，已原地停机"
+		if stopCode == "cancelled" {
+			msg = "执行已被用户中止"
+		}
+		return s.finalizeStepFailure(ctx, sc, stopCode, msg, err.Error(), diagLog)
+	}
+
+	return s.commitStepOutcome(ctx, sc, key, outcome, diagLog)
+}
+
+func (s *Service) prepareStepContext(resolvedDir string, loaded loadedWorkbench, req StepRequest, sink EventSink) (*stepContext, error) {
 	snap := loaded.snap
 	task := loaded.task
 	if snap.StopReason != "" || snap.Stage != workflow.Build || (snap.Gate != workflow.GateNone && snap.Gate != workflow.GateReviewRejection) || len(snap.Attempts) >= AttemptLimit {
-		return RunView{}, appErr("stale_gate", "当前阶段不允许执行新一轮步骤，请刷新视图", fmt.Sprintf("stage=%s gate=%s stop=%s attempts=%d", snap.Stage, snap.Gate, snap.StopReason, len(snap.Attempts)), "", true)
+		return nil, appErr("stale_gate", "当前阶段不允许执行新一轮步骤，请刷新视图", fmt.Sprintf("stage=%s gate=%s stop=%s attempts=%d", snap.Stage, snap.Gate, snap.StopReason, len(snap.Attempts)), "", true)
 	}
 	if req.Builder != "" && req.Builder != snap.Builder {
-		return RunView{}, appErr("input", "运行中途不能切换执行器", fmt.Sprintf("configured=%s requested=%s", snap.Builder, req.Builder), "", false)
+		return nil, appErr("input", "运行中途不能切换执行器", fmt.Sprintf("configured=%s requested=%s", snap.Builder, req.Builder), "", false)
 	}
-
 	attemptNum := len(snap.Attempts) + 1
 	attemptSource := snap.Builder
 	parentSHA := task.BaseSHA
@@ -305,14 +391,13 @@ func (s *Service) ExecuteStep(ctx context.Context, req StepRequest, sink EventSi
 	} else if attemptNum > 1 {
 		parentSHA = snap.Candidate
 	}
-
 	feedback := ""
 	if attemptNum > 1 {
 		var parts []string
 		if prev := snap.Attempts[attemptNum-2]; prev.Report != nil && prev.Report.Outcome == "rejected" {
-			summary, sumErr := trial.FailureSummary(resolvedDir, *prev.Report)
+			summary, sumErr := evidence.FailureSummary(resolvedDir, *prev.Report)
 			if sumErr != nil {
-				return RunView{}, appErr("evidence", "读取上一轮失败摘要失败", sumErr.Error(), resolvedDir, false)
+				return nil, appErr("evidence", "读取上一轮失败摘要失败", sumErr.Error(), resolvedDir, false)
 			}
 			parts = append(parts, summary)
 		}
@@ -321,7 +406,6 @@ func (s *Service) ExecuteStep(ctx context.Context, req StepRequest, sink EventSi
 		}
 		feedback = sanitizeFeedback(strings.Join(parts, " | "))
 	}
-
 	emit := func(kind, message string, stage workflow.Stage, gate workflow.Gate) {
 		if sink != nil {
 			sink(ProgressEvent{
@@ -335,111 +419,203 @@ func (s *Service) ExecuteStep(ctx context.Context, req StepRequest, sink EventSi
 			})
 		}
 	}
+	return &stepContext{
+		runDir:        resolvedDir,
+		snap:          snap,
+		task:          task,
+		attemptNum:    attemptNum,
+		attemptSource: attemptSource,
+		parentSHA:     parentSHA,
+		feedback:      feedback,
+		emit:          emit,
+	}, nil
+}
 
-	finalizeFailure := func(stopCode, msg, detail, logPath string) (RunView, error) {
-		finalizeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		_ = finalizeCtx // 明确绑定脱离已取消上下文的收尾生命周期。
-
-		if stopCode == "" {
-			stopCode = "executor"
-		}
-		_ = snap.StopWorkbench(stopCode)
-		aErr := appErr(stopCode, msg, detail, logPath, false)
-		snap.LastError = aErr
-		snap.UpdatedAt = s.now()
-		if writeErr := writeAtomicJSON(filepath.Join(resolvedDir, "run.json"), snap); writeErr != nil {
-			return RunView{}, appErr("evidence", "收尾保存 run.json 失败", errors.Join(aErr, writeErr).Error(), logPath, false)
-		}
-		emit("error", msg, snap.Stage, snap.Gate)
-		view, inspectErr := s.Inspect(resolvedDir)
-		if inspectErr != nil {
-			return RunView{}, errors.Join(aErr, inspectErr)
-		}
-		return view, aErr
-	}
-
-	var ws *trial.Workspace
-	wsPath := filepath.Join(resolvedDir, "workspace.local.json")
+func (s *Service) prepareStepWorkspace(ctx context.Context, sc *stepContext) (workspace.Session, error) {
+	wsPath := filepath.Join(sc.runDir, "workspace.local.json")
 	if _, statErr := os.Lstat(wsPath); os.IsNotExist(statErr) {
-		ws, err = trial.PrepareExistingOut(ctx, snap.Repo, resolvedDir, snap.RunID, task)
-	} else {
-		ws, err = trial.OpenWorkspace(ctx, resolvedDir, parentSHA, attemptNum)
+		return s.workspaces.Prepare(ctx, sc.snap.Repo, sc.runDir, sc.snap.RunID, sc.task)
 	}
-	if err != nil {
-		switch {
-		case errors.Is(ctx.Err(), context.Canceled):
-			return finalizeFailure("cancelled", "准备或恢复工作树时被取消", err.Error(), "")
-		case errors.Is(ctx.Err(), context.DeadlineExceeded):
-			return finalizeFailure("timeout", "准备或恢复工作树超时", err.Error(), "")
-		default:
-			return finalizeFailure("git", "工作树检查失败，已原地停机", err.Error(), "")
+	return s.workspaces.Open(ctx, sc.runDir, sc.parentSHA, sc.attemptNum)
+}
+
+func (s *Service) runBuilderAndCommit(ctx context.Context, sess workspace.Session, sc *stepContext, key workflow.Key) (string, string, string, error) {
+	if sc.attemptSource == "seed" {
+		if sc.attemptNum != 1 || sc.task.SeedSHA == "" || sess.Parent() != sc.task.SeedSHA {
+			return "", "", "git", fmt.Errorf("expected seed candidate for round 1")
 		}
+		return sess.Parent(), "", "", nil
+	}
+	if err := sess.CheckSource(ctx); err != nil {
+		return "", "", classifyStepErr(ctx, err, "git"), err
+	}
+	if err := sess.CheckBuilder(ctx, sess.Parent()); err != nil {
+		return "", "", classifyStepErr(ctx, err, "git"), err
 	}
 
-	var b trial.Builder
-	if attemptSource != "seed" {
-		b, err = s.builderFactory(attemptSource)
+	var diagPath string
+	if s.builderFactory != nil {
+		b, err := s.builderFactory(sc.attemptSource)
 		if err != nil {
-			return finalizeFailure("executor", "无法构造执行器", err.Error(), "")
+			return "", "", "executor", err
+		}
+		if b == nil || b.Source() != sc.attemptSource {
+			return "", "", "executor", fmt.Errorf("missing or mismatched builder")
+		}
+		editErr := b.Edit(ctx, sess.BuilderDir(), sc.task, sc.feedback)
+		if code := classifyStepErr(ctx, editErr, ""); code != "" {
+			if editErr == nil {
+				editErr = ctx.Err()
+			}
+			return "", "", code, editErr
+		}
+		if editErr != nil {
+			return "", "", "executor", editErr
+		}
+	} else {
+		execImpl, err := s.executors.Get(sc.attemptSource)
+		if err != nil {
+			return "", "", "executor", err
+		}
+		diagPath = filepath.Join(sc.runDir, fmt.Sprintf("%s-%d.local.log", sc.attemptSource, key.Attempt))
+		logFile, err := evidence.CreateExclusive(diagPath)
+		if err != nil {
+			return "", "", "evidence", err
+		}
+		outcome, editErr := execImpl.Execute(ctx, executor.Request{
+			WorkDir:       sess.BuilderDir(),
+			Task:          sc.task,
+			Feedback:      sc.feedback,
+			DiagnosticLog: logFile,
+		})
+		if closeErr := errors.Join(logFile.Sync(), logFile.Close()); closeErr != nil {
+			return "", diagPath, "evidence", errors.Join(closeErr, editErr)
+		}
+		if code := classifyStepErr(ctx, editErr, ""); code != "" {
+			if editErr == nil {
+				editErr = ctx.Err()
+			}
+			return "", diagPath, code, editErr
+		}
+		if outcome.Version != "" {
+			if err := evidence.WriteCanonicalJSON(filepath.Join(sc.runDir, fmt.Sprintf("%s-%d.json", sc.attemptSource, key.Attempt)), outcome.Version); err != nil {
+				return "", diagPath, "evidence", errors.Join(err, editErr)
+			}
+		}
+		if editErr != nil {
+			return "", diagPath, "executor", editErr
 		}
 	}
 
-	emit("step_started", fmt.Sprintf("开始执行第 %d 轮（%s）", attemptNum, attemptSource), snap.Stage, snap.Gate)
-	key := workflow.Key{RunID: snap.RunID, SpecSHA256: snap.SpecSHA256, Attempt: attemptNum}
-	if attemptSource == "seed" {
-		key.Candidate = task.SeedSHA
-	}
-
-	execRes, execErr := ws.ExecuteAttempt(ctx, b, key, attemptSource, feedback)
-	if errors.Is(execErr, context.Canceled) || execRes.StopReason == "cancelled" {
-		detail := ""
-		if execErr != nil {
-			detail = execErr.Error()
+	candidate, err := sess.Commit(ctx, sess.Parent())
+	if err != nil {
+		if errors.Is(err, workspace.ErrNoEdit) {
+			return "", diagPath, "executor", err
 		}
-		return finalizeFailure("cancelled", "执行已被用户中止", detail, execRes.DiagnosticLog)
+		return "", diagPath, classifyStepErr(ctx, err, "git"), err
 	}
-	if execErr != nil {
-		code := execRes.StopReason
-		if code == "" {
-			code = "executor"
-		}
-		return finalizeFailure(code, "本轮执行失败，已原地停机", execErr.Error(), execRes.DiagnosticLog)
-	}
+	return candidate, diagPath, "", nil
+}
 
-	if _, err := snap.BeginWorkbenchAttempt(execRes.Candidate, attemptSource); err != nil {
-		return finalizeFailure("git", "登记候选提交失败", err.Error(), execRes.DiagnosticLog)
+func (s *Service) runIndependentVerify(ctx context.Context, sess workspace.Session, sc *stepContext, key workflow.Key) (verifier.Outcome, string, error) {
+	treeDir, err := sess.Checkout(ctx, key)
+	if err != nil {
+		return verifier.Outcome{}, classifyStepErr(ctx, err, "evidence"), err
 	}
-	if err := snap.ApplyWorkbenchReport(execRes.Report); err != nil {
-		return finalizeFailure("evidence", "登记验收报告失败", err.Error(), execRes.DiagnosticLog)
+	outcome, err := s.verifiers.Verify(ctx, verifier.Request{
+		OutDir:      sc.runDir,
+		WorktreeDir: treeDir,
+		Key:         key,
+		Task:        sc.task,
+		CheckClean: func(cctx context.Context, dir, headSHA string) error {
+			if err := sess.CheckClean(cctx, dir, headSHA); err != nil {
+				return err
+			}
+			return sess.CheckSource(cctx)
+		},
+	})
+	if err != nil {
+		return verifier.Outcome{}, classifyStepErr(ctx, err, "evidence"), err
 	}
-	snap.Hashes = append(snap.Hashes, execRes.ResultHash)
-	snap.UpdatedAt = s.now()
+	checked, hash, err := evidence.ReadResultDetail(sc.runDir, key, sc.task.Package, sc.task.Test)
+	if err != nil || checked.Report != outcome.Report {
+		return verifier.Outcome{}, "evidence", errors.Join(err, fmt.Errorf("report changed"))
+	}
+	return verifier.Outcome{Report: checked.Report, ResultHash: hash}, "", nil
+}
 
-	if execRes.Report.Outcome == "blocked" {
-		aErr := appErr(execRes.Report.Reason, "独立验收器阻断，已原地停机", execRes.Report.Evidence, execRes.DiagnosticLog, false)
-		snap.LastError = aErr
-		if err := writeAtomicJSON(filepath.Join(resolvedDir, "run.json"), snap); err != nil {
-			return RunView{}, appErr("evidence", "保存阻断快照失败", err.Error(), execRes.DiagnosticLog, false)
+func (s *Service) commitStepOutcome(ctx context.Context, sc *stepContext, key workflow.Key, outcome verifier.Outcome, diagLog string) (RunView, error) {
+	if _, err := sc.snap.BeginWorkbenchAttempt(key.Candidate, sc.attemptSource); err != nil {
+		return s.finalizeStepFailure(ctx, sc, "git", "登记候选提交失败", err.Error(), diagLog)
+	}
+	if err := sc.snap.ApplyWorkbenchReport(outcome.Report); err != nil {
+		return s.finalizeStepFailure(ctx, sc, "evidence", "登记验收报告失败", err.Error(), diagLog)
+	}
+	sc.snap.Hashes = append(sc.snap.Hashes, outcome.ResultHash)
+	sc.snap.UpdatedAt = s.now()
+
+	if outcome.Report.Outcome == "blocked" {
+		aErr := appErr(outcome.Report.Reason, "独立验收器阻断，已原地停机", outcome.Report.Evidence, diagLog, false)
+		sc.snap.LastError = aErr
+		if err := writeAtomicJSON(filepath.Join(sc.runDir, "run.json"), sc.snap); err != nil {
+			return RunView{}, appErr("evidence", "保存阻断快照失败", err.Error(), diagLog, false)
 		}
-		emit("error", aErr.Message, snap.Stage, snap.Gate)
-		view, err := s.Inspect(resolvedDir)
+		sc.emit("error", aErr.Message, sc.snap.Stage, sc.snap.Gate)
+		view, err := s.Inspect(sc.runDir)
 		if err != nil {
 			return RunView{}, errors.Join(aErr, err)
 		}
 		return view, aErr
 	}
 
-	snap.LastError = nil
-	if err := writeAtomicJSON(filepath.Join(resolvedDir, "run.json"), snap); err != nil {
-		return RunView{}, appErr("evidence", "保存 run.json 失败", err.Error(), resolvedDir, false)
+	sc.snap.LastError = nil
+	if err := writeAtomicJSON(filepath.Join(sc.runDir, "run.json"), sc.snap); err != nil {
+		return RunView{}, appErr("evidence", "保存 run.json 失败", err.Error(), sc.runDir, false)
 	}
-	emit("attempt_finished", fmt.Sprintf("第 %d 轮完成：%s", attemptNum, execRes.Report.Outcome), snap.Stage, snap.Gate)
-	return s.inspectUnlocked(loadedWithSnap(resolvedDir, snap, task))
+	sc.emit("attempt_finished", fmt.Sprintf("第 %d 轮完成：%s", sc.attemptNum, outcome.Report.Outcome), sc.snap.Stage, sc.snap.Gate)
+	return s.inspectUnlocked(loadedWithSnap(sc.runDir, sc.snap, sc.task))
+}
+
+func (s *Service) finalizeStepFailure(ctx context.Context, sc *stepContext, stopCode, msg, detail, logPath string) (RunView, error) {
+	finalizeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_ = finalizeCtx // 明确绑定脱离已取消上下文的收尾生命周期。
+
+	if stopCode == "" {
+		stopCode = "executor"
+	}
+	_ = sc.snap.StopWorkbench(stopCode)
+	aErr := appErr(stopCode, msg, detail, logPath, false)
+	sc.snap.LastError = aErr
+	sc.snap.UpdatedAt = s.now()
+	if writeErr := writeAtomicJSON(filepath.Join(sc.runDir, "run.json"), sc.snap); writeErr != nil {
+		return RunView{}, appErr("evidence", "收尾保存 run.json 失败", errors.Join(aErr, writeErr).Error(), logPath, false)
+	}
+	sc.emit("error", msg, sc.snap.Stage, sc.snap.Gate)
+	view, inspectErr := s.Inspect(sc.runDir)
+	if inspectErr != nil {
+		return RunView{}, errors.Join(aErr, inspectErr)
+	}
+	return view, aErr
+}
+
+func classifyStepErr(ctx context.Context, err error, fallback string) string {
+	switch {
+	case errors.Is(err, context.Canceled), errors.Is(ctx.Err(), context.Canceled):
+		return "cancelled"
+	case errors.Is(err, proc.ErrIdle):
+		return "idle_timeout"
+	case errors.Is(err, proc.ErrCeiling):
+		return "ceiling_timeout"
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return "timeout"
+	default:
+		return fallback
+	}
 }
 
 // stepFailureView 在失败返回前补一次只读 Inspect，让失败封套携带解锁后的最新运行状态，
-// 使 CLI 与桌面桥接共享同一策略；只接受工作台记录，不可读或 v1/v2 记录时保留原视图，避免跨版本泄漏。
+// 使 CLI 与桌面桥接共享同一策略；只接受工作台记录，不可读或非法记录时保留原视图。
 func (s *Service) stepFailureView(runDir string, view RunView, err error) (RunView, error) {
 	snap, inspectErr := s.Inspect(runDir)
 	if inspectErr != nil || snap.SchemaVersion != 3 || snap.Mode != "workbench" {

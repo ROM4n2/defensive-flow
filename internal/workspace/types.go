@@ -1,0 +1,74 @@
+package workspace
+
+import (
+	"context"
+	"errors"
+
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
+)
+
+const (
+	// DefaultDiffMaxBytes 限制单次读取提交补丁的默认最大字节数（64 KiB）。
+	DefaultDiffMaxBytes = 64 * 1024
+	// HardDiffMaxBytes 限制单次读取提交补丁的硬性上限字节数（256 KiB）。
+	HardDiffMaxBytes = 256 * 1024
+)
+
+// ErrNoEdit 表示 Builder 退出后工作树没有任何变更可提交。
+var ErrNoEdit = errors.New("builder returned no edit")
+
+// RepoHead 表示对本地 Git 仓库当前 HEAD、洁净状态与可编辑普通 Go 文件的只读探测结果。
+type RepoHead struct {
+	Root      string   `json:"root"`
+	Branch    string   `json:"branch"`
+	HeadSHA   string   `json:"head_sha"`
+	Clean     bool     `json:"clean"`
+	EditPaths []string `json:"edit_paths"`
+	HasGoMod  bool     `json:"has_go_mod"`
+}
+
+// DiffFileStat 描述两次提交间单个受影响文件的变更类型与行数统计。
+type DiffFileStat struct {
+	Path      string `json:"path"`
+	Status    string `json:"status"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	Binary    bool   `json:"binary,omitempty"`
+}
+
+// DiffOptions 描述只读提交对比的过滤与大小限制参数。
+type DiffOptions struct {
+	FilterPath string
+	StatOnly   bool
+	MaxBytes   int64
+}
+
+// DiffResult 描述只读对比两个 Git 提交得到的变更摘要与有界补丁内容。
+type DiffResult struct {
+	FromSHA    string         `json:"from_sha"`
+	ToSHA      string         `json:"to_sha"`
+	Files      []DiffFileStat `json:"files"`
+	Patch      string         `json:"patch,omitempty"`
+	Truncated  bool           `json:"truncated"`
+	TotalBytes int64          `json:"total_bytes"`
+}
+
+// Session 抽象单次运行对应的隔离工作树会话。
+type Session interface {
+	Root() string
+	BuilderDir() string
+	Parent() string
+	Commit(ctx context.Context, parent string) (string, error)
+	Checkout(ctx context.Context, k workflow.Key) (string, error)
+	CheckSource(ctx context.Context) error
+	CheckBuilder(ctx context.Context, parent string) error
+	CheckClean(ctx context.Context, dir, head string) error
+}
+
+// Manager 抽象 Git 仓库探测、工作树准备/恢复与只读 Diff 能力。
+type Manager interface {
+	InspectRepo(ctx context.Context, repo string) (RepoHead, error)
+	Prepare(ctx context.Context, repo, outDir, runID string, task workflow.Task) (Session, error)
+	Open(ctx context.Context, outDir, parentSHA string, nextRound int) (Session, error)
+	ReadCommitDiff(ctx context.Context, repo, fromSHA, toSHA string, opts DiffOptions) (DiffResult, error)
+}

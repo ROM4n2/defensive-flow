@@ -11,7 +11,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/ROM4n2/defensive-flow/internal/trial"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
@@ -269,56 +268,5 @@ func TestReadCandidateDiffMissingRepoKeepsInspectAndLogs(t *testing.T) {
 	chunk, err := svc.ReadLog(LogRequest{RunDir: out, Attempt: 2, Stream: "stdout"})
 	if err != nil || chunk.Total == 0 || chunk.Content == "" || !chunk.EOF {
 		t.Fatalf("ReadLog must stay available when source repo is missing: chunk=%+v err=%v", chunk, err)
-	}
-}
-
-func TestReadCandidateDiffTrialV2ReadOnly(t *testing.T) {
-	repo, out, task := makeRepoFixture(t, false)
-	ctx := t.Context()
-
-	specBytes, err := json.MarshalIndent(task, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	specPath := filepath.Join(t.TempDir(), "task.json")
-	if err := os.WriteFile(specPath, specBytes, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	run, err := trial.Run(ctx, trial.Options{
-		Repo:    repo,
-		Spec:    specPath,
-		Confirm: trial.TaskDigest(specBytes),
-		Out:     out,
-	}, &stubBuilder{
-		source: "codex",
-		fn: func(_ context.Context, dir string, q workflow.Task, _ string) error {
-			return os.WriteFile(filepath.Join(dir, q.EditPath), []byte("package p\nfunc F() int { return 2 }\n"), 0o600)
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if run.Stage != workflow.Complete || run.Candidate == "" {
-		t.Fatalf("expected completed v2 trial run, got %+v", run)
-	}
-
-	svc := NewService(nil)
-	view, err := svc.Inspect(out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if view.SchemaVersion != 2 || view.Mode != "trial" || !view.ReadOnly || view.Repo == "" {
-		t.Fatalf("unexpected v2 inspect view: %+v", view)
-	}
-	diff, err := svc.ReadCandidateDiff(ctx, DiffRequest{RunDir: out})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if diff.Attempt != 1 || diff.Against != "base" || diff.FromSHA != task.BaseSHA || diff.ToSHA != run.Candidate {
-		t.Fatalf("unexpected v2 diff header: %+v", diff)
-	}
-	if len(diff.Files) != 1 || diff.Files[0].Path != "p.go" || diff.Files[0].Status != "M" ||
-		!strings.Contains(diff.Patch, "+func F() int { return 2 }") {
-		t.Fatalf("unexpected v2 diff content: %+v\n%s", diff.Files, diff.Patch)
 	}
 }

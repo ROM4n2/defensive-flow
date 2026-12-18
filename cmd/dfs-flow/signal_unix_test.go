@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/ROM4n2/defensive-flow/internal/app"
-	"github.com/ROM4n2/defensive-flow/internal/trial"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
@@ -24,7 +23,7 @@ func TestWorkbenchStepCancelsOnSigterm(t *testing.T) {
 
 	var once sync.Once
 	started := make(chan struct{})
-	svc := app.NewService(func(string) (trial.Builder, error) {
+	svc := app.NewService(func(string) (app.Builder, error) {
 		return wbScriptedBuilder{
 			source: "claude",
 			edit: func(ctx context.Context, _ string, _ workflow.Task, _ string) error {

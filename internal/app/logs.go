@@ -73,7 +73,7 @@ func (s *Service) ReadLog(req LogRequest) (LogChunk, error) {
 		}
 		logPath = filepath.Join(realAttemptDir, req.Stream+".log")
 	case "diagnostic":
-		if source != "claude" && source != "codex" {
+		if source == "" || source == "seed" {
 			return LogChunk{}, appErr("evidence", "该轮次没有登记可读取的诊断日志", fmt.Sprintf("attempt=%d source=%s", attempt, source), "", false)
 		}
 		logPath = filepath.Join(resolvedDir, fmt.Sprintf("%s-%d.local.log", source, attempt))

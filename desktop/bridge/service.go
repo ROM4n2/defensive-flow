@@ -2,16 +2,13 @@ package bridge
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/ROM4n2/defensive-flow/internal/app"
-	"github.com/ROM4n2/defensive-flow/internal/trial"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
@@ -127,7 +124,7 @@ func (s *WorkbenchService) emitEvent(name string, payload any) {
 	}
 }
 
-// Inspect 只读加载并校验 v1/v2/v3 运行目录或 run.json。
+// Inspect 只读加载并校验 v3（workbench）运行目录或 run.json。
 func (s *WorkbenchService) Inspect(runPath string) RunResponse {
 	view, err := s.svc.Inspect(runPath)
 	if err != nil {
@@ -147,40 +144,18 @@ func (s *WorkbenchService) InspectRepo(repo string) RepoResponse {
 
 // PreviewSpecFile 只读解析外部 task.json 并返回原始字节 SHA-256 摘要，方便人工核对。
 func (s *WorkbenchService) PreviewSpecFile(specPath string) SpecPreviewResponse {
-	if strings.TrimSpace(specPath) == "" {
-		return SpecPreviewResponse{Error: newBridgeError("input", "请选择任务文件", "", false)}
-	}
-	info, err := os.Lstat(specPath)
-	if err != nil || !info.Mode().IsRegular() {
-		return SpecPreviewResponse{Error: newBridgeError("input", "任务文件不存在或不是普通文件", specPath, false)}
-	}
-	data, err := os.ReadFile(specPath)
+	task, digest, err := s.svc.PreviewSpecFile(specPath)
 	if err != nil {
-		return SpecPreviewResponse{Error: newBridgeError("input", "读取任务文件失败", err.Error(), false)}
-	}
-	digest := trial.TaskDigest(data)
-	task, err := trial.ParseTask(data, digest)
-	if err != nil {
-		return SpecPreviewResponse{Error: newBridgeError("input", "任务文件校验失败", err.Error(), false)}
+		return SpecPreviewResponse{Error: toAppError("input", err)}
 	}
 	return SpecPreviewResponse{Task: &task, SpecSHA256: digest}
 }
 
 // ComputeTaskDigest 计算表单任务规范化 JSON 的 SHA-256 摘要供初始化前预览。
 func (s *WorkbenchService) ComputeTaskDigest(task workflow.Task) DigestResponse {
-	if task.SchemaVersion == 0 {
-		task.SchemaVersion = 1
-	}
-	if strings.TrimSpace(task.Revision) == "" {
-		task.Revision = "1"
-	}
-	data, err := json.MarshalIndent(task, "", "  ")
+	digest, err := s.svc.ComputeTaskDigest(task)
 	if err != nil {
-		return DigestResponse{Error: newBridgeError("input", "任务序列化失败", err.Error(), false)}
-	}
-	digest := trial.TaskDigest(data)
-	if _, err := trial.ParseTask(data, digest); err != nil {
-		return DigestResponse{Error: newBridgeError("input", "任务字段不完整或格式无效", err.Error(), false)}
+		return DigestResponse{Error: toAppError("input", err)}
 	}
 	return DigestResponse{SpecSHA256: digest}
 }

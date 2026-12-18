@@ -9,15 +9,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ROM4n2/defensive-flow/internal/trial"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
+	"github.com/ROM4n2/defensive-flow/internal/workspace"
 )
 
 // defaultDiffTimeout 限制单次只读候选 Diff 查询时长，避免 Git 子进程挂起阻塞调用方。
 const defaultDiffTimeout = 30 * time.Second
 
-// ReadCandidateDiff 只读对比运行记录中已登记候选提交与基准（base）或上一轮（prev）的变更。
-// 仅支持 schema_version=2（trial）与 schema_version=3（workbench）记录；绝不读取工作区未提交内容。
+// ReadCandidateDiff 只读对比工作台运行记录中已登记候选提交与基准（base）或上一轮（prev）的变更。
+// 仅支持 schema_version=3（workbench）记录；绝不读取工作区未提交内容。
 func (s *Service) ReadCandidateDiff(ctx context.Context, req DiffRequest) (DiffView, error) {
 	resolvedDir, _, err := resolveRunPaths(req.RunDir)
 	if err != nil {
@@ -27,8 +27,8 @@ func (s *Service) ReadCandidateDiff(ctx context.Context, req DiffRequest) (DiffV
 	if err != nil {
 		return DiffView{}, err
 	}
-	if !(view.SchemaVersion == 2 && view.Mode == "trial") && !(view.SchemaVersion == 3 && view.Mode == "workbench") {
-		return DiffView{}, appErr("input", "仅支持 trial 或 workbench 运行记录读取候选 Diff", fmt.Sprintf("schema=%d mode=%s", view.SchemaVersion, view.Mode), "", false)
+	if view.SchemaVersion != 3 || view.Mode != "workbench" {
+		return DiffView{}, appErr("input", "仅支持 workbench 运行记录读取候选 Diff", fmt.Sprintf("schema=%d mode=%s", view.SchemaVersion, view.Mode), "", false)
 	}
 	if req.Attempt < 0 {
 		return DiffView{}, appErr("input", "无效轮次编号", fmt.Sprintf("attempt=%d", req.Attempt), "", false)
@@ -79,7 +79,11 @@ func (s *Service) ReadCandidateDiff(ctx context.Context, req DiffRequest) (DiffV
 	}
 	diffCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	diff, err := trial.ReadCommitDiff(diffCtx, repo, fromSHA, candidateSHA, req.Path, req.StatOnly, req.MaxBytes)
+	diff, err := s.workspaces.ReadCommitDiff(diffCtx, repo, fromSHA, candidateSHA, workspace.DiffOptions{
+		FilterPath: req.Path,
+		StatOnly:   req.StatOnly,
+		MaxBytes:   req.MaxBytes,
+	})
 	if err != nil {
 		switch {
 		case errors.Is(ctx.Err(), context.Canceled):
@@ -163,7 +167,7 @@ func isFullCommitSHA(s string) bool {
 }
 
 // validateDiffPath 在应用层前置校验路径过滤参数，使非法输入归类为 input；
-// 与 internal/trial 的只读 Diff 边界保持同一规则，由引擎再次防御。
+// 与 internal/workspace 的只读 Diff 边界保持同一规则，由引擎再次防御。
 func validateDiffPath(p string) error {
 	if p == "." || !fs.ValidPath(p) || filepath.IsAbs(p) || strings.ContainsAny(p, "\\:\n\r\t") {
 		return fmt.Errorf("invalid diff filter path: %q", p)

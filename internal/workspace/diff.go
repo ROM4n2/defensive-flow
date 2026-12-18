@@ -1,4 +1,4 @@
-package trial
+package workspace
 
 import (
 	"bytes"
@@ -12,42 +12,17 @@ import (
 	"unicode/utf8"
 )
 
-const (
-	// DefaultDiffMaxBytes 限制单次读取提交补丁的默认最大字节数（64 KiB）。
-	DefaultDiffMaxBytes = 64 * 1024
-	// HardDiffMaxBytes 限制单次读取提交补丁的硬性上限字节数（256 KiB）。
-	HardDiffMaxBytes = 256 * 1024
-)
-
-// DiffFileStat 描述两次提交间单个受影响文件的变更类型与行数统计。
-type DiffFileStat struct {
-	Path      string `json:"path"`
-	Status    string `json:"status"`
-	Additions int    `json:"additions"`
-	Deletions int    `json:"deletions"`
-	Binary    bool   `json:"binary,omitempty"`
-}
-
-// CommitDiff 描述只读对比两个 Git 提交得到的变更摘要与有界补丁内容。
-type CommitDiff struct {
-	FromSHA    string         `json:"from_sha"`
-	ToSHA      string         `json:"to_sha"`
-	Files      []DiffFileStat `json:"files"`
-	Patch      string         `json:"patch,omitempty"`
-	Truncated  bool           `json:"truncated"`
-	TotalBytes int64          `json:"total_bytes"`
-}
-
 // ReadCommitDiff 只读对比仓库中两个已提交对象（fromSHA..toSHA）的文件统计与有界补丁，绝不读取工作区未提交内容。
-func ReadCommitDiff(ctx context.Context, repo, fromSHA, toSHA, filterPath string, statOnly bool, maxBytes int64) (CommitDiff, error) {
+func (m *GitManager) ReadCommitDiff(ctx context.Context, repo, fromSHA, toSHA string, opts DiffOptions) (DiffResult, error) {
 	if err := checkGitEnv(); err != nil {
-		return CommitDiff{}, err
+		return DiffResult{}, err
 	}
-	if !sha.MatchString(fromSHA) || !sha.MatchString(toSHA) {
-		return CommitDiff{}, fmt.Errorf("invalid commit SHA")
+	if !shaPattern.MatchString(fromSHA) || !shaPattern.MatchString(toSHA) {
+		return DiffResult{}, fmt.Errorf("invalid commit SHA")
 	}
+	maxBytes := opts.MaxBytes
 	if maxBytes < 0 {
-		return CommitDiff{}, fmt.Errorf("invalid maxBytes: %d", maxBytes)
+		return DiffResult{}, fmt.Errorf("invalid maxBytes: %d", maxBytes)
 	}
 	if maxBytes == 0 {
 		maxBytes = DefaultDiffMaxBytes
@@ -55,32 +30,31 @@ func ReadCommitDiff(ctx context.Context, repo, fromSHA, toSHA, filterPath string
 	if maxBytes > HardDiffMaxBytes {
 		maxBytes = HardDiffMaxBytes
 	}
-	if filterPath != "" {
-		if err := validateDiffPath(filterPath); err != nil {
-			return CommitDiff{}, err
+	if opts.FilterPath != "" {
+		if err := validateDiffPath(opts.FilterPath); err != nil {
+			return DiffResult{}, err
 		}
 	}
 
 	dir, err := canonical(repo)
 	if err != nil {
-		return CommitDiff{}, err
+		return DiffResult{}, err
 	}
 	info, err := os.Stat(dir)
 	if err != nil || !info.IsDir() {
-		return CommitDiff{}, fmt.Errorf("expected repository directory")
+		return DiffResult{}, fmt.Errorf("expected repository directory")
 	}
-	rawTop, err := git(ctx, dir, "rev-parse", "--path-format=absolute", "--show-toplevel")
+	rawTop, err := m.git(ctx, dir, "rev-parse", "--path-format=absolute", "--show-toplevel")
 	if err != nil {
-		return CommitDiff{}, err
+		return DiffResult{}, err
 	}
 	top, err := canonical(rawTop)
 	if err != nil {
-		return CommitDiff{}, err
+		return DiffResult{}, err
 	}
-
 	for _, rev := range []string{fromSHA, toSHA} {
-		if _, err := git(ctx, top, "rev-parse", "--verify", rev+"^{commit}"); err != nil {
-			return CommitDiff{}, err
+		if _, err := m.git(ctx, top, "rev-parse", "--verify", rev+"^{commit}"); err != nil {
+			return DiffResult{}, err
 		}
 	}
 
@@ -89,37 +63,37 @@ func ReadCommitDiff(ctx context.Context, repo, fromSHA, toSHA, filterPath string
 		args = append(args, "diff", "--no-ext-diff", "--no-textconv", "--no-color")
 		args = append(args, extra...)
 		args = append(args, fromSHA, toSHA, "--")
-		if filterPath != "" {
-			args = append(args, filterPath)
+		if opts.FilterPath != "" {
+			args = append(args, opts.FilterPath)
 		}
 		return args
 	}
 
-	nsRaw, err := gitBytes(ctx, top, buildDiffArgs("--name-status", "-z")...)
+	nsRaw, err := m.gitBytes(ctx, top, buildDiffArgs("--name-status", "-z")...)
 	if err != nil {
-		return CommitDiff{}, err
+		return DiffResult{}, err
 	}
-	numRaw, err := gitBytes(ctx, top, buildDiffArgs("--numstat", "-z")...)
+	numRaw, err := m.gitBytes(ctx, top, buildDiffArgs("--numstat", "-z")...)
 	if err != nil {
-		return CommitDiff{}, err
+		return DiffResult{}, err
 	}
 	files, err := parseDiffStats(nsRaw, numRaw)
 	if err != nil {
-		return CommitDiff{}, err
+		return DiffResult{}, err
 	}
 
-	res := CommitDiff{
+	res := DiffResult{
 		FromSHA: fromSHA,
 		ToSHA:   toSHA,
 		Files:   files,
 	}
-	if statOnly {
+	if opts.StatOnly {
 		return res, nil
 	}
 
-	patchRaw, err := gitBytes(ctx, top, buildDiffArgs()...)
+	patchRaw, err := m.gitBytes(ctx, top, buildDiffArgs()...)
 	if err != nil {
-		return CommitDiff{}, err
+		return DiffResult{}, err
 	}
 	res.TotalBytes = int64(len(patchRaw))
 	res.Patch, res.Truncated = truncateUTF8(patchRaw, maxBytes)

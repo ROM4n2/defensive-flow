@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/ROM4n2/defensive-flow/internal/app"
-	"github.com/ROM4n2/defensive-flow/internal/trial"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -28,7 +27,7 @@ func (b *desktopStubBuilder) Edit(ctx context.Context, dir string, q workflow.Ta
 
 func runGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	bin, err := trial.GitPath()
+	bin, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatalf("resolve git: %v", err)
 	}
@@ -89,7 +88,7 @@ func TestWorkbenchServiceFullFlowAndEvents(t *testing.T) {
 		mu     sync.Mutex
 		events []string
 	)
-	svc := app.NewService(func(source string) (trial.Builder, error) {
+	svc := app.NewService(func(source string) (app.Builder, error) {
 		return &desktopStubBuilder{
 			source: source,
 			fn: func(_ context.Context, dir string, _ workflow.Task, _ string) error {
@@ -145,7 +144,7 @@ func TestWorkbenchServiceDoubleStartGuardAndCancelAll(t *testing.T) {
 	repo, outDir, task := makeDesktopFixture(t)
 	started := make(chan struct{})
 
-	svc := app.NewService(func(source string) (trial.Builder, error) {
+	svc := app.NewService(func(source string) (app.Builder, error) {
 		return &desktopStubBuilder{
 			source: source,
 			fn: func(ctx context.Context, _ string, _ workflow.Task, _ string) error {

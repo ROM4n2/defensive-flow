@@ -1,25 +1,27 @@
-package trial
+package evidence
 
 import (
 	"bytes"
 	"encoding/json"
 )
 
-type assessment struct {
+// Assessment 记录单次验收对 JSON 事件流的裁定结论。
+type Assessment struct {
 	Outcome  string   `json:"outcome"`
 	Reason   string   `json:"reason"`
 	Target   string   `json:"target"`
 	Failures []string `json:"failures"`
 }
+
 type pkgState struct {
 	done   string
 	tests  map[string]string
 	failed bool
 }
 
-// 按包独立配对开始和终止事件，缺失用例或半截流不能据此派发修复。
-func classify(data []byte, pkg, test string, code int) assessment {
-	bad := assessment{Outcome: "blocked", Reason: "incomplete"}
+// AssessGoTestJSON 按包独立配对 go test -json 开始和终止事件，缺失用例或半截流不能据此派发修复。
+func AssessGoTestJSON(data []byte, pkg, test string, code int) Assessment {
+	bad := Assessment{Outcome: "blocked", Reason: "incomplete"}
 	packages := map[string]*pkgState{}
 	var failures []string
 	if !bytes.HasSuffix(data, []byte("\n")) {
@@ -95,10 +97,10 @@ func classify(data []byte, pkg, test string, code int) assessment {
 		return bad
 	}
 	if code == 0 && status == "pass" && target.done == "pass" && len(failures) == 0 {
-		return assessment{Outcome: "accepted", Target: status}
+		return Assessment{Outcome: "accepted", Target: status}
 	}
 	if code == 1 && len(failures) > 0 && target.done != "skip" {
-		return assessment{Outcome: "rejected", Reason: "test_failed", Target: status, Failures: failures}
+		return Assessment{Outcome: "rejected", Reason: "test_failed", Target: status, Failures: failures}
 	}
 	return bad
 }

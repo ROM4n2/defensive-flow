@@ -6,8 +6,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ROM4n2/defensive-flow/internal/trial"
+	"github.com/ROM4n2/defensive-flow/internal/evidence"
+	"github.com/ROM4n2/defensive-flow/internal/executor"
+	"github.com/ROM4n2/defensive-flow/internal/proc"
+	"github.com/ROM4n2/defensive-flow/internal/verifier"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
+	"github.com/ROM4n2/defensive-flow/internal/workspace"
 )
 
 const (
@@ -86,7 +90,7 @@ type AttemptView struct {
 	Candidate     string                `json:"candidate"`
 	Key           workflow.Key          `json:"key"`
 	Report        *workflow.Report      `json:"report,omitempty"`
-	Detail        *trial.EvidenceDetail `json:"detail,omitempty"`
+	Detail        *evidence.Detail      `json:"detail,omitempty"`
 	DiagnosticLog string                `json:"diagnostic_log,omitempty"`
 	FailureReason string                `json:"failure_reason,omitempty"`
 }
@@ -121,7 +125,7 @@ type RunView struct {
 }
 
 // RepoInfo 表示本地 Git 仓库的只读探测结果。
-type RepoInfo = trial.RepoHead
+type RepoInfo = workspace.RepoHead
 
 // InitRequest 定义初始化 schema_version=3 工作台运行目录的输入参数。
 type InitRequest struct {
@@ -181,7 +185,7 @@ type DiffRequest struct {
 }
 
 // DiffFileStat 描述候选提交中单个受影响文件的变更类型与行数统计。
-type DiffFileStat = trial.DiffFileStat
+type DiffFileStat = workspace.DiffFileStat
 
 // DiffView 描述候选提交相对基准（base）或上一轮（prev）的只读变更视图。
 type DiffView struct {
@@ -228,8 +232,22 @@ type ProgressEvent struct {
 // EventSink 接收执行过程中的状态通知，可为 nil。
 type EventSink func(ProgressEvent)
 
+// Builder 是面向入口层测试与扩展的简化执行器接口，避免调用方穿透依赖 internal/executor。
+type Builder interface {
+	Source() string
+	Edit(ctx context.Context, dir string, task workflow.Task, feedback string) error
+}
+
 // BuilderFactory 根据执行器名称构造对应的受控 Builder 实例。
-type BuilderFactory func(source string) (trial.Builder, error)
+type BuilderFactory func(source string) (Builder, error)
+
+// Dependencies 定义 app.Service 可注入的底层插槽依赖。
+type Dependencies struct {
+	Workspaces workspace.Manager
+	Executors  *executor.Registry
+	Verifiers  verifier.Verifier
+	Proc       proc.Runner
+}
 
 type workbenchSnapshot struct {
 	workflow.Run
