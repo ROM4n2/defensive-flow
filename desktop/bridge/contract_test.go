@@ -202,8 +202,8 @@ func TestWorkbenchServiceReadLogDiffAndUnlockContract(t *testing.T) {
 		t.Fatalf("unexpected unlock event name: %q", unlockEvent.name)
 	}
 	updatedView, ok := unlockEvent.payload.(app.RunView)
-	if !ok || updatedView.RunDir != outDir || updatedView.Lock.Held || updatedView.Lock.Status != app.LockUnlocked {
-		t.Fatalf("unexpected unlock event payload: %#v", unlockEvent.payload)
+	if !ok || updatedView.RunDir != initRes.View.RunDir || updatedView.Lock.Held || updatedView.Lock.Status != app.LockUnlocked {
+		t.Fatalf("unexpected unlock event payload: %#v (expected canonical RunDir %q)", unlockEvent.payload, initRes.View.RunDir)
 	}
 
 	// 审计日志由 bridge 以 desktop 来源记录，且不修改 run.json 重放。
