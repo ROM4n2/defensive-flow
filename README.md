@@ -90,8 +90,10 @@ go run ./cmd/dfs-flow wb logs --dir NEW_DIR --attempt 2 --stream stdout --tail 4
 # 6a. 核对候选 SHA 与证据后确认交付（不自动合并；旧候选 SHA 会被 stale_candidate 拒绝）
 go run ./cmd/dfs-flow wb deliver --dir NEW_DIR --candidate CANDIDATE_SHA --json
 
-# 6b. 或填写具体修改意见退回（确认前退回任务；交付/拒绝闸门退回候选；加 --stop 直接停止）
-go run ./cmd/dfs-flow wb return --dir NEW_DIR --candidate CANDIDATE_SHA --reason "退回原因" --json
+# 6b. 或填写具体修改意见退回（确认前退回任务；交付/拒绝闸门退回候选）
+go run ./cmd/dfs-flow wb return --dir NEW_DIR --reason "退回原因" --json
+#     仅交付/拒绝闸门可指定候选；加 --stop 在该闸门直接停止运行
+go run ./cmd/dfs-flow wb return --dir NEW_DIR --candidate CANDIDATE_SHA --reason "退回原因" --stop --json
 ```
 
 `wb init` 也可省略 `--spec`，改用 `--brief`、`--acceptance`、`--adr`、`--plan`、`--edit-path`、`--package`、`--test`、`--base-sha` 等表单参数直接构造任务。
@@ -109,7 +111,9 @@ go run ./cmd/dfs-flow wb return --dir NEW_DIR --candidate CANDIDATE_SHA --reason
 }
 ```
 
-`wb step --json` 在阻断、故障或取消时仍输出合法封套：`ok` 为 `false`，`data` 为落盘后的最新 `RunView`，`error` 含根因 `code`、`detail`、`log_path` 与 `suggested_action`。
+`wb step --json` 在阻断、故障或取消时仍输出合法封套：`ok` 为 `false`，`data` 为可得的最新 `RunView`（运行目录本身不可读时省略该字段），`error` 含根因 `code`、`detail`、`log_path` 与 `suggested_action`。`wb confirm --run` 的 step 阶段失败时 `command` 仍回显 `wb confirm`，`data` 为 step 视图。
+
+`wb return` 在任务确认闸门只退回任务，传 `--candidate` 会返回 `input` 错误而不是被静默忽略；`--stop` 在该闸门与默认停止语义一致。
 
 `error.suggested_action` 为闭集枚举：`none`、`refresh`、`confirm_task`、`execute_step`、`review_gate`、`inspect_diff`、`inspect_logs`、`unlock_stale`、`fix_input`。错误码包括 `input`、`git`、`executor`、`timeout`、`process`、`build_error`、`incomplete`、`evidence`、`drift`、`attempt_limit`、`user_returned`、`cancelled`、`run_locked`、`lock_active`、`stale_candidate` 与 `stale_gate`；例如 `run_locked` 遇失活锁时 `suggested_action` 为 `unlock_stale`，活锁时为 `refresh`。
 
