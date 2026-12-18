@@ -77,7 +77,7 @@ func wbRepo(ctx context.Context, args []string, out io.Writer, svc *app.Service)
 		return emitWorkbenchInputError(out, "wb repo", wantJSON || *asJSON, err)
 	}
 	if fs.NArg() != 0 || strings.TrimSpace(*repo) == "" {
-		return emitWorkbenchInputError(out, "wb repo", *asJSON, errors.New("usage: dfs-flow wb repo --repo REPO [--json]"))
+		return emitWorkbenchInputError(out, "wb repo", wantJSON || *asJSON, errors.New("usage: dfs-flow wb repo --repo REPO [--json]"))
 	}
 	queryCtx, cancel := context.WithTimeout(ctx, repoQueryTimeout)
 	defer cancel()
@@ -107,7 +107,7 @@ func wbInit(ctx context.Context, args []string, out io.Writer, svc *app.Service)
 		return emitWorkbenchInputError(out, "wb init", wantJSON || *asJSON, err)
 	}
 	if fs.NArg() != 0 || *repo == "" || *outDir == "" {
-		return emitWorkbenchInputError(out, "wb init", *asJSON, errors.New("usage: dfs-flow wb init --repo REPO (--spec TASK | --brief ... --acceptance ... --adr ... --plan ... --edit-path ... --package ... --test ... --base-sha ...) --out NEW_DIR [--builder claude|codex] [--json]"))
+		return emitWorkbenchInputError(out, "wb init", wantJSON || *asJSON, errors.New("usage: dfs-flow wb init --repo REPO (--spec TASK | --brief ... --acceptance ... --adr ... --plan ... --edit-path ... --package ... --test ... --base-sha ...) --out NEW_DIR [--builder claude|codex] [--json]"))
 	}
 	req := app.InitRequest{
 		Repo:     *repo,
@@ -144,7 +144,7 @@ func wbInspect(args []string, out io.Writer, svc *app.Service) error {
 		return emitWorkbenchInputError(out, "wb inspect", wantJSON || *asJSON, err)
 	}
 	if fs.NArg() != 0 || *dir == "" {
-		return emitWorkbenchInputError(out, "wb inspect", *asJSON, errors.New("usage: dfs-flow wb inspect --dir RUN_DIR [--json]"))
+		return emitWorkbenchInputError(out, "wb inspect", wantJSON || *asJSON, errors.New("usage: dfs-flow wb inspect --dir RUN_DIR [--json]"))
 	}
 	view, err := svc.Inspect(*dir)
 	return emitWorkbenchResult(out, "wb inspect", *asJSON, view, false, err, writeWorkbenchViewText)
@@ -161,7 +161,7 @@ func wbConfirm(ctx context.Context, args []string, out io.Writer, svc *app.Servi
 		return emitWorkbenchInputError(out, "wb confirm", wantJSON || *asJSON, err)
 	}
 	if fs.NArg() != 0 || *dir == "" || *confirmSHA == "" {
-		return emitWorkbenchInputError(out, "wb confirm", *asJSON, errors.New("usage: dfs-flow wb confirm --dir RUN_DIR --confirm SHA256 [--run] [--json]"))
+		return emitWorkbenchInputError(out, "wb confirm", wantJSON || *asJSON, errors.New("usage: dfs-flow wb confirm --dir RUN_DIR --confirm SHA256 [--run] [--json]"))
 	}
 	view, err := svc.ConfirmTask(ctx, *dir, *confirmSHA)
 	if err != nil {
@@ -186,7 +186,7 @@ func wbStep(ctx context.Context, args []string, out io.Writer, svc *app.Service)
 		return emitWorkbenchInputError(out, "wb step", wantJSON || *asJSON, err)
 	}
 	if fs.NArg() != 0 || *dir == "" {
-		return emitWorkbenchInputError(out, "wb step", *asJSON, errors.New("usage: dfs-flow wb step --dir RUN_DIR [--builder claude|codex] [--json]"))
+		return emitWorkbenchInputError(out, "wb step", wantJSON || *asJSON, errors.New("usage: dfs-flow wb step --dir RUN_DIR [--builder claude|codex] [--json]"))
 	}
 	stepCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -209,7 +209,7 @@ func wbDiff(ctx context.Context, args []string, out io.Writer, svc *app.Service)
 		return emitWorkbenchInputError(out, "wb diff", wantJSON || *asJSON, err)
 	}
 	if fs.NArg() != 0 || *dir == "" {
-		return emitWorkbenchInputError(out, "wb diff", *asJSON, errors.New("usage: dfs-flow wb diff --dir RUN_DIR [--attempt N | --candidate SHA] [--against base|prev] [--path P] [--stat-only] [--max-bytes N] [--json]"))
+		return emitWorkbenchInputError(out, "wb diff", wantJSON || *asJSON, errors.New("usage: dfs-flow wb diff --dir RUN_DIR [--attempt N | --candidate SHA] [--against base|prev] [--path P] [--stat-only] [--max-bytes N] [--json]"))
 	}
 	diffView, err := svc.ReadCandidateDiff(ctx, app.DiffRequest{
 		RunDir:    *dir,
@@ -237,7 +237,7 @@ func wbLogs(args []string, out io.Writer, svc *app.Service) error {
 		return emitWorkbenchInputError(out, "wb logs", wantJSON || *asJSON, err)
 	}
 	if fs.NArg() != 0 || *dir == "" || *stream == "" {
-		return emitWorkbenchInputError(out, "wb logs", *asJSON, errors.New("usage: dfs-flow wb logs --dir RUN_DIR [--attempt N] --stream stdout|stderr|diagnostic [--offset B | --tail B] [--limit B] [--json]"))
+		return emitWorkbenchInputError(out, "wb logs", wantJSON || *asJSON, errors.New("usage: dfs-flow wb logs --dir RUN_DIR [--attempt N] --stream stdout|stderr|diagnostic [--offset B | --tail B] [--limit B] [--json]"))
 	}
 	chunk, err := svc.ReadLog(app.LogRequest{
 		RunDir:  *dir,
@@ -260,7 +260,7 @@ func wbDeliver(ctx context.Context, args []string, out io.Writer, svc *app.Servi
 		return emitWorkbenchInputError(out, "wb deliver", wantJSON || *asJSON, err)
 	}
 	if fs.NArg() != 0 || *dir == "" || *candidate == "" {
-		return emitWorkbenchInputError(out, "wb deliver", *asJSON, errors.New("usage: dfs-flow wb deliver --dir RUN_DIR --candidate SHA [--json]"))
+		return emitWorkbenchInputError(out, "wb deliver", wantJSON || *asJSON, errors.New("usage: dfs-flow wb deliver --dir RUN_DIR --candidate SHA [--json]"))
 	}
 	view, err := svc.ConfirmDelivery(ctx, *dir, *candidate)
 	return emitWorkbenchResult(out, "wb deliver", *asJSON, view, false, err, writeWorkbenchViewText)
@@ -278,7 +278,7 @@ func wbReturn(ctx context.Context, args []string, out io.Writer, svc *app.Servic
 		return emitWorkbenchInputError(out, "wb return", wantJSON || *asJSON, err)
 	}
 	if fs.NArg() != 0 || *dir == "" || strings.TrimSpace(*reason) == "" {
-		return emitWorkbenchInputError(out, "wb return", *asJSON, errors.New("usage: dfs-flow wb return --dir RUN_DIR --reason REASON [--candidate SHA] [--stop] [--json]"))
+		return emitWorkbenchInputError(out, "wb return", wantJSON || *asJSON, errors.New("usage: dfs-flow wb return --dir RUN_DIR --reason REASON [--candidate SHA] [--stop] [--json]"))
 	}
 	current, err := svc.Inspect(*dir)
 	if err != nil {
@@ -310,7 +310,7 @@ func wbUnlock(ctx context.Context, args []string, out io.Writer, svc *app.Servic
 		return emitWorkbenchInputError(out, "wb unlock", wantJSON || *asJSON, err)
 	}
 	if fs.NArg() != 0 || *dir == "" {
-		return emitWorkbenchInputError(out, "wb unlock", *asJSON, errors.New("usage: dfs-flow wb unlock --dir RUN_DIR [--force --reason REASON] [--json]"))
+		return emitWorkbenchInputError(out, "wb unlock", wantJSON || *asJSON, errors.New("usage: dfs-flow wb unlock --dir RUN_DIR [--force --reason REASON] [--json]"))
 	}
 	res, err := svc.Unlock(ctx, app.UnlockRequest{
 		RunDir: *dir,

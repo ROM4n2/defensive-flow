@@ -377,6 +377,23 @@ func TestWorkbenchEnvelopeV1AllSubcommands(t *testing.T) {
 	}
 }
 
+// TestWorkbenchJSONFlagAfterPositionalEmitsEnvelope 覆盖 --json 写在游离位置参数之后（flag 解析已停止）时，
+// 十个子命令的用法错误分支仍须输出单条合法 Envelope，而不是回落到 stderr 纯文本。
+func TestWorkbenchJSONFlagAfterPositionalEmitsEnvelope(t *testing.T) {
+	svc := app.NewService(func(string) (trial.Builder, error) { return wbFake{}, nil })
+	for _, cmd := range []string{"repo", "init", "inspect", "confirm", "step", "diff", "logs", "deliver", "return", "unlock"} {
+		var out bytes.Buffer
+		args := []string{"wb", cmd, "stray-positional", "--json"}
+		if err := executeWithService(args, &out, svc); err == nil {
+			t.Fatalf("%v: expected usage error", args)
+		}
+		env := decodeSingleEnvelope[any](t, out.Bytes())
+		if env.OK || env.Command != "wb "+cmd || env.Error == nil || env.Error.Code != "input" || env.Error.SuggestedAction != app.ActionFixInput {
+			t.Fatalf("%v: unexpected envelope: %+v", args, env)
+		}
+	}
+}
+
 func TestWorkbenchCLIStepFailureCancelAndUnlock(t *testing.T) {
 	repo, specPath, digest := initCLITestRepo(t)
 	root := filepath.Dir(specPath)
