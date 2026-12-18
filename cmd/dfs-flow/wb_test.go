@@ -34,6 +34,29 @@ func (b wbScriptedBuilder) Edit(ctx context.Context, dir string, task workflow.T
 	return b.edit(ctx, dir, task, feedback)
 }
 
+// writeRunLock 在指定运行目录写入 run.lock，供锁探测、解锁与失败快照用例复用。
+func writeRunLock(t *testing.T, dir string, pid int, lockID string) {
+	t.Helper()
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]any{
+		"pid":        pid,
+		"host":       host,
+		"lock_id":    lockID,
+		"source":     "cli",
+		"operation":  "step",
+		"started_at": time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "run.lock"), payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func initCLITestRepo(t *testing.T) (repo string, specPath string, digest string) {
 	t.Helper()
 	root := t.TempDir()
@@ -394,6 +417,24 @@ func TestWorkbenchJSONFlagAfterPositionalEmitsEnvelope(t *testing.T) {
 	}
 }
 
+// TestWorkbenchJSONFlagOnlyWhenParsed 覆盖 --json 只作为解析期真 flag 才算 JSON 意图：
+// 被 --builder 当作值的 --json、以及写在 -- 之后的 --json 都必须走纯文本错误路径。
+func TestWorkbenchJSONFlagOnlyWhenParsed(t *testing.T) {
+	svc := app.NewService(func(string) (trial.Builder, error) { return wbFake{}, nil })
+	for _, args := range [][]string{
+		{"wb", "step", "--builder", "--json"},
+		{"wb", "inspect", "--dir", t.TempDir(), "--", "--json"},
+	} {
+		var out bytes.Buffer
+		if err := executeWithService(args, &out, svc); err == nil {
+			t.Fatalf("%v: expected usage error", args)
+		}
+		if out.Len() != 0 {
+			t.Fatalf("%v: expected no JSON envelope on stdout, got %q", args, out.String())
+		}
+	}
+}
+
 func TestWorkbenchCLIStepFailureCancelAndUnlock(t *testing.T) {
 	repo, specPath, digest := initCLITestRepo(t)
 	root := filepath.Dir(specPath)
@@ -513,30 +554,8 @@ func TestWorkbenchCLIStepFailureCancelAndUnlock(t *testing.T) {
 	}
 
 	// 测试 4：wb unlock --json 覆盖 stale 解锁、active 拒绝与 --force --reason 强解。
-	host, err := os.Hostname()
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeLock := func(dir string, pid int, lockID string) {
-		t.Helper()
-		payload, err := json.Marshal(map[string]any{
-			"pid":        pid,
-			"host":       host,
-			"lock_id":    lockID,
-			"source":     "cli",
-			"operation":  "step",
-			"started_at": time.Now().UTC(),
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "run.lock"), payload, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
 	// 4a. active 锁：step 触发 run_locked(refresh)，默认 unlock 拒绝返回 lock_active，--force --reason 强解成功。
-	writeLock(runCancel, os.Getpid(), "active-lock-1")
+	writeRunLock(t, runCancel, os.Getpid(), "active-lock-1")
 	out.Reset()
 	if err := executeWithService([]string{"wb", "confirm", "--dir", runCancel, "--confirm", digest, "--json"}, &out, cancelSvc); err == nil {
 		t.Fatal("expected run_locked on active lock")
@@ -565,7 +584,7 @@ func TestWorkbenchCLIStepFailureCancelAndUnlock(t *testing.T) {
 	}
 
 	// 4b. stale 锁：触发 run_locked(unlock_stale)，默认 wb unlock 直接解锁。
-	writeLock(runCancel, 99999999, "stale-lock-1")
+	writeRunLock(t, runCancel, 99999999, "stale-lock-1")
 	out.Reset()
 	if err := executeWithService([]string{"wb", "confirm", "--dir", runCancel, "--confirm", digest, "--json"}, &out, cancelSvc); err == nil {
 		t.Fatal("expected run_locked on stale lock")
@@ -602,24 +621,7 @@ func TestWorkbenchCLIFailureViewsAndGates(t *testing.T) {
 	}
 
 	// 1. step 遇 active 锁失败时仍带回只读快照，调用方可据此定位锁状态。
-	host, err := os.Hostname()
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, err := json.Marshal(map[string]any{
-		"pid":        os.Getpid(),
-		"host":       host,
-		"lock_id":    "active-view-lock",
-		"source":     "cli",
-		"operation":  "step",
-		"started_at": time.Now().UTC(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(runDir, "run.lock"), payload, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeRunLock(t, runDir, os.Getpid(), "active-view-lock")
 	out.Reset()
 	if err := executeWithService([]string{"wb", "step", "--dir", runDir, "--json"}, &out, svc); err == nil {
 		t.Fatal("expected run_locked failure")

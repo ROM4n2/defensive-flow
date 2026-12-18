@@ -171,22 +171,9 @@ func wbConfirm(ctx context.Context, args []string, out io.Writer, svc *app.Servi
 		stepCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		stepView, stepErr := svc.ExecuteStep(stepCtx, app.StepRequest{RunDir: *dir, Source: "cli"}, nil)
-		stepView, hasData := stepFailureView(svc, *dir, stepView)
-		return emitWorkbenchResult(out, "wb confirm", *asJSON, stepView, hasData, stepErr, writeWorkbenchViewText)
+		return emitWorkbenchResult(out, "wb confirm", *asJSON, stepView, stepView.RunDir != "", stepErr, writeWorkbenchViewText)
 	}
 	return emitWorkbenchResult(out, "wb confirm", *asJSON, view, false, nil, writeWorkbenchViewText)
-}
-
-// stepFailureView 在 step 失败且未带回快照时尽力补一次只读 Inspect，让失败封套仍能定位运行状态；
-// 只接受工作台记录，运行目录不可读或为 v1/v2 记录时保持无 data。
-func stepFailureView(svc *app.Service, dir string, view app.RunView) (app.RunView, bool) {
-	if view.RunDir != "" {
-		return view, true
-	}
-	if snap, err := svc.Inspect(dir); err == nil && snap.RunDir != "" && snap.SchemaVersion == 3 && snap.Mode == "workbench" {
-		return snap, true
-	}
-	return view, false
 }
 
 func wbStep(ctx context.Context, args []string, out io.Writer, svc *app.Service) error {
@@ -204,8 +191,7 @@ func wbStep(ctx context.Context, args []string, out io.Writer, svc *app.Service)
 	stepCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	view, err := svc.ExecuteStep(stepCtx, app.StepRequest{RunDir: *dir, Builder: *builder, Source: "cli"}, nil)
-	view, hasData := stepFailureView(svc, *dir, view)
-	return emitWorkbenchResult(out, "wb step", *asJSON, view, hasData, err, writeWorkbenchViewText)
+	return emitWorkbenchResult(out, "wb step", *asJSON, view, view.RunDir != "", err, writeWorkbenchViewText)
 }
 
 func wbDiff(ctx context.Context, args []string, out io.Writer, svc *app.Service) error {
@@ -302,7 +288,7 @@ func wbReturn(ctx context.Context, args []string, out io.Writer, svc *app.Servic
 	if current.Stage == workflow.Intake && current.Gate == workflow.GateConfirmTask {
 		// 任务确认闸门退回的是任务本身（无候选可比），显式拒绝 --candidate 而不是静默忽略。
 		if *candidate != "" {
-			return emitWorkbenchInputError(out, "wb return", *asJSON, errors.New("任务确认闸门只退回任务，不接受 --candidate；确认任务后请用 wb return --candidate 退回候选"))
+			return emitWorkbenchInputError(out, "wb return", *asJSON, errors.New("任务确认闸门只退回任务，不接受 --candidate；确认任务后请用 wb return --candidate 退回候选，失败复核闸门还需 --stop"))
 		}
 		view, err = svc.ReturnTask(ctx, *dir, *reason)
 	} else {
@@ -339,9 +325,41 @@ func wbUnlock(ctx context.Context, args []string, out io.Writer, svc *app.Servic
 	return emitWorkbenchResult(out, "wb unlock", *asJSON, res, res.RunDir != "", err, writeUnlockText)
 }
 
+// parseWorkbenchFlags 解析子命令参数并返回 JSON 意图。
+// 只有在 flag 解析真正会读取的位置上出现 --json 才算 JSON 意图：被其他 flag 当作值的 --json
+// （如 --builder --json）与写在 -- 终止符之后的 --json 都按位置参数处理，不触发 JSON 封套。
 func parseWorkbenchFlags(fs *flag.FlagSet, args []string) (bool, error) {
 	fs.SetOutput(io.Discard)
-	return hasJSONFlag(args), fs.Parse(args)
+	return jsonFlagIntent(fs, args), fs.Parse(args)
+}
+
+// jsonFlagIntent 按 flag 解析的停止点扫描后续 token，判断用户是否显式要求 JSON 输出。
+func jsonFlagIntent(fs *flag.FlagSet, args []string) bool {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			return false
+		}
+		if len(arg) < 2 || arg[0] != '-' {
+			// 解析在此停止，之后的 token 全部是位置参数；末尾 --json 仍视为 JSON 意图。
+			return hasJSONFlag(args[i+1:])
+		}
+		name := strings.TrimLeft(arg, "-")
+		if strings.Contains(name, "=") {
+			// 自带取值，不消费下一个 token。
+			continue
+		}
+		def := fs.Lookup(name)
+		if def == nil {
+			// 未知 flag 会让解析失败，其后 token 仍按 JSON 意图扫描。
+			return hasJSONFlag(args[i+1:])
+		}
+		if bf, ok := def.Value.(interface{ IsBoolFlag() bool }); ok && bf.IsBoolFlag() {
+			continue
+		}
+		i++ // 跳过被该 flag 消费的取值。
+	}
+	return false
 }
 
 func hasJSONFlag(args []string) bool {
