@@ -23,6 +23,8 @@ type Service struct {
 	now            func() time.Time
 	hostname       func() (string, error)
 	processAlive   func(pid int) (alive bool, known bool)
+	// diffTimeout 限制只读候选 Diff 查询时长，零值回退为 defaultDiffTimeout。
+	diffTimeout time.Duration
 	// beforeLockRemove 仅用于测试注入解锁删除前的竞态窗口，生产路径为 nil。
 	beforeLockRemove func()
 }
@@ -37,6 +39,7 @@ func NewService(factory BuilderFactory) *Service {
 		now:            func() time.Time { return time.Now().UTC() },
 		hostname:       os.Hostname,
 		processAlive:   isProcessAlive,
+		diffTimeout:    defaultDiffTimeout,
 	}
 }
 

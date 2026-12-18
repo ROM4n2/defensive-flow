@@ -1,0 +1,161 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/ROM4n2/defensive-flow/internal/trial"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
+)
+
+// defaultDiffTimeout 限制单次只读候选 Diff 查询时长，避免 Git 子进程挂起阻塞调用方。
+const defaultDiffTimeout = 30 * time.Second
+
+// ReadCandidateDiff 只读对比运行记录中已登记候选提交与基准（base）或上一轮（prev）的变更。
+// 仅支持 schema_version=2（trial）与 schema_version=3（workbench）记录；绝不读取工作区未提交内容。
+func (s *Service) ReadCandidateDiff(ctx context.Context, req DiffRequest) (DiffView, error) {
+	resolvedDir, _, err := resolveRunPaths(req.RunDir)
+	if err != nil {
+		return DiffView{}, err
+	}
+	view, err := s.Inspect(resolvedDir)
+	if err != nil {
+		return DiffView{}, err
+	}
+	if !(view.SchemaVersion == 2 && view.Mode == "trial") && !(view.SchemaVersion == 3 && view.Mode == "workbench") {
+		return DiffView{}, appErr("input", "仅支持 trial 或 workbench 运行记录读取候选 Diff", fmt.Sprintf("schema=%d mode=%s", view.SchemaVersion, view.Mode), "", false)
+	}
+	if req.Attempt < 0 {
+		return DiffView{}, appErr("input", "无效轮次编号", fmt.Sprintf("attempt=%d", req.Attempt), "", false)
+	}
+	if req.Attempt > 0 && req.Candidate != "" {
+		return DiffView{}, appErr("input", "attempt 与 candidate 不能同时指定", fmt.Sprintf("attempt=%d candidate=%s", req.Attempt, req.Candidate), "", false)
+	}
+	against := req.Against
+	if against == "" {
+		against = "base"
+	}
+	if against != "base" && against != "prev" {
+		return DiffView{}, appErr("input", "非法的 against 参数，仅支持 base 或 prev", req.Against, "", false)
+	}
+	if req.Path != "" {
+		if err := validateDiffPath(req.Path); err != nil {
+			return DiffView{}, appErr("input", "非法的路径过滤参数", err.Error(), "", false)
+		}
+	}
+	if req.MaxBytes < 0 {
+		return DiffView{}, appErr("input", "max_bytes 不能为负数", fmt.Sprintf("max_bytes=%d", req.MaxBytes), "", false)
+	}
+
+	attemptNum, candidateSHA, err := selectDiffAttempt(view.Run, req)
+	if err != nil {
+		return DiffView{}, err
+	}
+	fromSHA := view.BaseSHA
+	effectiveAgainst := "base"
+	if against == "prev" {
+		if prevSHA, ok := previousCandidate(view.Run, attemptNum); ok {
+			fromSHA = prevSHA
+			effectiveAgainst = "prev"
+		}
+	}
+
+	repo := strings.TrimSpace(view.Repo)
+	if repo == "" {
+		return DiffView{}, appErr("evidence", "运行记录缺少可用的源仓库路径", "", "", false)
+	}
+
+	timeout := s.diffTimeout
+	if timeout <= 0 {
+		timeout = defaultDiffTimeout
+	}
+	diffCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	diff, err := trial.ReadCommitDiff(diffCtx, repo, fromSHA, candidateSHA, req.Path, req.StatOnly, req.MaxBytes)
+	if err != nil {
+		switch {
+		case errors.Is(ctx.Err(), context.Canceled):
+			return DiffView{}, appErr("cancelled", "读取候选 Diff 已取消", err.Error(), "", false)
+		case errors.Is(ctx.Err(), context.DeadlineExceeded), errors.Is(diffCtx.Err(), context.DeadlineExceeded):
+			return DiffView{}, appErr("timeout", "读取候选 Diff 超时", err.Error(), "", false)
+		default:
+			return DiffView{}, appErr("git", "读取候选 Diff 失败", err.Error(), "", false)
+		}
+	}
+
+	files := make([]DiffFileStat, 0, len(diff.Files))
+	files = append(files, diff.Files...)
+	return DiffView{
+		RunDir:     resolvedDir,
+		Attempt:    attemptNum,
+		Against:    effectiveAgainst,
+		FromSHA:    fromSHA,
+		ToSHA:      candidateSHA,
+		Files:      files,
+		Patch:      diff.Patch,
+		Truncated:  diff.Truncated,
+		TotalBytes: diff.TotalBytes,
+	}, nil
+}
+
+func selectDiffAttempt(run workflow.Run, req DiffRequest) (int, string, error) {
+	attempts := run.Attempts
+	switch {
+	case req.Candidate != "":
+		for _, a := range attempts {
+			if a.Key.Candidate == req.Candidate {
+				return a.Key.Attempt, a.Key.Candidate, nil
+			}
+		}
+		return 0, "", appErr("stale_candidate", "候选 SHA 未在运行记录中登记，请刷新视图", fmt.Sprintf("candidate=%s", req.Candidate), "", true)
+	case req.Attempt > 0:
+		for _, a := range attempts {
+			if a.Key.Attempt == req.Attempt {
+				return a.Key.Attempt, a.Key.Candidate, nil
+			}
+		}
+		return 0, "", appErr("input", "无效轮次编号", fmt.Sprintf("attempt=%d", req.Attempt), "", false)
+	default:
+		if len(attempts) == 0 {
+			return 0, "", appErr("input", "当前运行尚无已登记候选提交", "", "", false)
+		}
+		latest := attempts[0]
+		for _, a := range attempts[1:] {
+			if a.Key.Attempt > latest.Key.Attempt {
+				latest = a
+			}
+		}
+		return latest.Key.Attempt, latest.Key.Candidate, nil
+	}
+}
+
+func previousCandidate(run workflow.Run, attempt int) (string, bool) {
+	prevAttempt := -1
+	prevSHA := ""
+	for _, a := range run.Attempts {
+		if a.Key.Attempt < attempt && a.Key.Attempt > prevAttempt {
+			prevAttempt = a.Key.Attempt
+			prevSHA = a.Key.Candidate
+		}
+	}
+	return prevSHA, prevAttempt >= 0
+}
+
+// validateDiffPath 在应用层前置校验路径过滤参数，使非法输入归类为 input；
+// 与 internal/trial 的只读 Diff 边界保持同一规则，由引擎再次防御。
+func validateDiffPath(p string) error {
+	if p == "." || !fs.ValidPath(p) || filepath.IsAbs(p) || strings.ContainsAny(p, "\\:\n\r\t") {
+		return fmt.Errorf("invalid diff filter path: %q", p)
+	}
+	for _, r := range p {
+		if r < 0x20 || r == 0x7f {
+			return fmt.Errorf("invalid diff filter path: %q", p)
+		}
+	}
+	return nil
+}

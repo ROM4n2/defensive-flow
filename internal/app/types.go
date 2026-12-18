@@ -169,6 +169,33 @@ type LogRequest struct {
 	Limit   int64  `json:"limit,omitempty"`
 }
 
+// DiffRequest 定义只读读取候选提交变更的输入参数；Attempt 与 Candidate 互斥，均空时取最新候选。
+type DiffRequest struct {
+	RunDir    string `json:"run_dir"`
+	Attempt   int    `json:"attempt,omitempty"`
+	Candidate string `json:"candidate,omitempty"`
+	Against   string `json:"against,omitempty"`
+	Path      string `json:"path,omitempty"`
+	StatOnly  bool   `json:"stat_only,omitempty"`
+	MaxBytes  int64  `json:"max_bytes,omitempty"`
+}
+
+// DiffFileStat 描述候选提交中单个受影响文件的变更类型与行数统计。
+type DiffFileStat = trial.DiffFileStat
+
+// DiffView 描述候选提交相对基准（base）或上一轮（prev）的只读变更视图。
+type DiffView struct {
+	RunDir     string         `json:"run_dir"`
+	Attempt    int            `json:"attempt"`
+	Against    string         `json:"against"`
+	FromSHA    string         `json:"from_sha"`
+	ToSHA      string         `json:"to_sha"`
+	Files      []DiffFileStat `json:"files"`
+	Patch      string         `json:"patch,omitempty"`
+	Truncated  bool           `json:"truncated"`
+	TotalBytes int64          `json:"total_bytes"`
+}
+
 // UnlockRequest 定义安全清理运行目录残留锁的输入参数。
 type UnlockRequest struct {
 	RunDir string `json:"run_dir"`
