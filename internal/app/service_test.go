@@ -304,12 +304,25 @@ func TestAppCancelDetachedFinalizationAndLockRelease(t *testing.T) {
 	}
 
 	done := make(chan error, 1)
+	var stepView RunView
 	go func() {
-		_, err := svc.ExecuteStep(ctx, StepRequest{RunDir: out, Source: "desktop"}, nil)
+		view, err := svc.ExecuteStep(ctx, StepRequest{RunDir: out, Source: "desktop"}, nil)
+		stepView = view
 		done <- err
 	}()
 
 	<-started
+	lockData, err := os.ReadFile(filepath.Join(out, "run.lock"))
+	if err != nil {
+		t.Fatalf("expected active run.lock during execution: %v", err)
+	}
+	var lockRec lockRecord
+	if err := json.Unmarshal(lockData, &lockRec); err != nil {
+		t.Fatalf("active run.lock must be valid json: %v (%s)", err, lockData)
+	}
+	if lockRec.PID != os.Getpid() || lockRec.Host == "" || len(lockRec.LockID) != 32 || lockRec.Source != "desktop" || lockRec.Operation != "step" {
+		t.Fatalf("unexpected acquired lock record: %+v", lockRec)
+	}
 	cancel()
 
 	var stepErr error
@@ -323,6 +336,16 @@ func TestAppCancelDetachedFinalizationAndLockRelease(t *testing.T) {
 	if !errors.As(stepErr, &appErr) || appErr.Code != "cancelled" || appErr.Retryable {
 		t.Fatalf("expected cancelled AppError, got %+v (%v)", appErr, stepErr)
 	}
+	if appErr.SuggestedAction != ActionNone {
+		t.Fatalf("cancelled error must carry mapped suggested action, got %+v", appErr)
+	}
+	if stepView.RunDir != out || stepView.StopReason != "cancelled" {
+		t.Fatalf("step failure must return latest view snapshot, got %+v", stepView)
+	}
+	envelope := NewErrorEnvelope("wb step", &stepView, appErr)
+	if envelope.OK || envelope.Data == nil || envelope.Data.StopReason != "cancelled" || envelope.Error == nil || envelope.Error.Code != "cancelled" {
+		t.Fatalf("step failure envelope must keep view and error, got %+v", envelope)
+	}
 
 	// run.lock 必须已删除。
 	if _, err := os.Stat(filepath.Join(out, "run.lock")); !os.IsNotExist(err) {
@@ -334,7 +357,7 @@ func TestAppCancelDetachedFinalizationAndLockRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if inspected.StopReason != "cancelled" || inspected.LastError == nil || inspected.LastError.Code != "cancelled" {
+	if inspected.StopReason != "cancelled" || inspected.LastError == nil || inspected.LastError.Code != "cancelled" || inspected.Lock.Held || inspected.Lock.Status != LockUnlocked {
 		t.Fatalf("expected cancelled persisted state, got %+v", inspected)
 	}
 }
@@ -355,13 +378,14 @@ func TestAppEvidenceTamperAndReadEvidenceLogBounds(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// ReadEvidenceLog 拒绝越界参数和非法流名。
+	// ReadEvidenceLog 拒绝越界参数、非法流名与未记录轮次（按实录轮次校验，不再写死 1..2）。
 	for _, bad := range []struct {
 		attempt int
 		stream  string
 		offset  int64
 	}{
 		{0, "stdout", 0},
+		{2, "stdout", 0},
 		{3, "stdout", 0},
 		{1, "../task.json", 0},
 		{1, "other", 0},
@@ -372,37 +396,13 @@ func TestAppEvidenceTamperAndReadEvidenceLogBounds(t *testing.T) {
 		}
 	}
 
-	// 写入 >64 KiB 测试文件验证分块上限（不改 stdout.log 前先读真实 stdout.log，再写一个临时第 2 轮大日志测试分块）。
+	// ReadEvidenceLog 作为 ReadLog 的兼容包装可读取已记录轮次的真实 stdout 日志。
 	chunk, err := svc.ReadEvidenceLog(out, 1, "stdout", 0, 1024*1024)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if chunk.Total == 0 || !chunk.EOF || chunk.Content == "" {
 		t.Fatalf("unexpected stdout chunk: %+v", chunk)
-	}
-
-	// 构造 80 KiB 日志在 attempts/2/stdout.log 测试分块 <= 64 KiB。
-	bigDir := filepath.Join(out, "attempts", "2")
-	if err := os.MkdirAll(bigDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	bigPayload := strings.Repeat("A", 80*1024)
-	if err := os.WriteFile(filepath.Join(bigDir, "stdout.log"), []byte(bigPayload), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c1, err := svc.ReadEvidenceLog(out, 2, "stdout", 0, 100*1024)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(c1.Content) != 64*1024 || c1.EOF || c1.Next != 64*1024 {
-		t.Fatalf("expected 64 KiB capped first chunk, got len=%d next=%d eof=%v", len(c1.Content), c1.Next, c1.EOF)
-	}
-	c2, err := svc.ReadEvidenceLog(out, 2, "stdout", c1.Next, 64*1024)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(c2.Content) != 16*1024 || !c2.EOF || c2.Next != 80*1024 {
-		t.Fatalf("expected remaining 16 KiB chunk, got len=%d next=%d eof=%v", len(c2.Content), c2.Next, c2.EOF)
 	}
 
 	// 篡改 attempts/1/stdout.log 后 Inspect 必须拒绝。

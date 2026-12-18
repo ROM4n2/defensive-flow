@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,11 +16,12 @@ import (
 
 func appErr(code, message, detail, logPath string, retryable bool) *AppError {
 	return &AppError{
-		Code:      code,
-		Message:   message,
-		Detail:    detail,
-		LogPath:   logPath,
-		Retryable: retryable,
+		Code:            code,
+		Message:         message,
+		Detail:          detail,
+		LogPath:         logPath,
+		Retryable:       retryable,
+		SuggestedAction: DefaultSuggestedAction(code),
 	}
 }
 
@@ -100,69 +100,6 @@ func writeExclusiveFile(target string, data []byte) error {
 	serr := f.Sync()
 	cerr := f.Close()
 	return errors.Join(werr, serr, cerr)
-}
-
-func acquireRunLock(runDir, source, operation string, now time.Time) (func(), error) {
-	if strings.TrimSpace(source) == "" {
-		source = "app"
-	}
-	lockPath := filepath.Join(runDir, "run.lock")
-	rec := lockRecord{
-		PID:       os.Getpid(),
-		Source:    source,
-		Operation: operation,
-		StartedAt: now,
-	}
-	payload, err := json.MarshalIndent(rec, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		if os.IsExist(err) {
-			info := inspectLockFile(runDir)
-			detail := fmt.Sprintf("目录 %s 已被锁占用", runDir)
-			if info.PID > 0 {
-				detail = fmt.Sprintf("PID=%d 来源=%s 操作=%s 开始时间=%s", info.PID, info.Source, info.Operation, info.StartedAt.Format(time.RFC3339))
-			}
-			return nil, appErr("run_locked", "当前运行目录正被另一进程占用，请刷新后重试", detail, lockPath, true)
-		}
-		return nil, appErr("input", "无法创建运行目录写锁", err.Error(), lockPath, false)
-	}
-	if _, err := f.Write(payload); err != nil {
-		_ = f.Close()
-		_ = os.Remove(lockPath)
-		return nil, appErr("input", "写入运行锁失败", err.Error(), lockPath, false)
-	}
-	if err := errors.Join(f.Sync(), f.Close()); err != nil {
-		_ = os.Remove(lockPath)
-		return nil, appErr("input", "刷盘运行锁失败", err.Error(), lockPath, false)
-	}
-	return func() {
-		_ = os.Remove(lockPath)
-	}, nil
-}
-
-func inspectLockFile(runDir string) LockInfo {
-	lockPath := filepath.Join(runDir, "run.lock")
-	data, err := readRegularFile(lockPath)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			return LockInfo{Held: true}
-		}
-		return LockInfo{}
-	}
-	var rec lockRecord
-	if err := json.Unmarshal(data, &rec); err != nil {
-		return LockInfo{Held: true}
-	}
-	return LockInfo{
-		Held:      true,
-		PID:       rec.PID,
-		Source:    rec.Source,
-		Operation: rec.Operation,
-		StartedAt: rec.StartedAt,
-	}
 }
 
 func resolveRunPaths(runPath string) (string, string, error) {
@@ -343,16 +280,18 @@ func stageIndex(stage workflow.Stage) int {
 }
 
 func computeActions(r workflow.Run, lock LockInfo) ActionState {
+	actions := ActionState{
+		CanUnlockStale: lock.Held && lock.Status == LockStale,
+	}
 	if r.SchemaVersion != 3 || r.Mode != "workbench" || r.StopReason != "" || lock.Held {
-		return ActionState{}
+		return actions
 	}
-	return ActionState{
-		CanConfirmTask:     r.Stage == workflow.Intake && r.Gate == workflow.GateConfirmTask,
-		CanReturnTask:      r.Stage == workflow.Intake && r.Gate == workflow.GateConfirmTask,
-		CanExecuteStep:     r.Stage == workflow.Build && (r.Gate == workflow.GateNone || r.Gate == workflow.GateReviewRejection) && len(r.Attempts) < AttemptLimit,
-		CanConfirmDelivery: r.Stage == workflow.Verify && r.Gate == workflow.GateReviewDelivery && r.Candidate != "",
-		CanReturnCandidate: (r.Stage == workflow.Verify && r.Gate == workflow.GateReviewDelivery) || (r.Stage == workflow.Build && r.Gate == workflow.GateReviewRejection),
-	}
+	actions.CanConfirmTask = r.Stage == workflow.Intake && r.Gate == workflow.GateConfirmTask
+	actions.CanReturnTask = r.Stage == workflow.Intake && r.Gate == workflow.GateConfirmTask
+	actions.CanExecuteStep = r.Stage == workflow.Build && (r.Gate == workflow.GateNone || r.Gate == workflow.GateReviewRejection) && len(r.Attempts) < AttemptLimit
+	actions.CanConfirmDelivery = r.Stage == workflow.Verify && r.Gate == workflow.GateReviewDelivery && r.Candidate != ""
+	actions.CanReturnCandidate = (r.Stage == workflow.Verify && r.Gate == workflow.GateReviewDelivery) || (r.Stage == workflow.Build && r.Gate == workflow.GateReviewRejection)
+	return actions
 }
 
 func buildAttemptViews(runDir string, run workflow.Run) []AttemptView {
@@ -424,68 +363,4 @@ func buildRunView(runDir, runFile, repo string, readOnly bool, run workflow.Run,
 			AttemptLimit: AttemptLimit,
 		},
 	}
-}
-
-func readEvidenceLogChunk(runDir string, attempt int, stream string, offset, limit int64) (LogChunk, error) {
-	if attempt < 1 || attempt > AttemptLimit {
-		return LogChunk{}, appErr("input", "无效轮次编号", fmt.Sprintf("attempt=%d", attempt), "", false)
-	}
-	if stream != "stdout" && stream != "stderr" {
-		return LogChunk{}, appErr("input", "非法证据流名称", stream, "", false)
-	}
-	if offset < 0 {
-		return LogChunk{}, appErr("input", "日志偏移量不能为负数", fmt.Sprintf("offset=%d", offset), "", false)
-	}
-	if limit <= 0 || limit > MaxLogChunkBytes {
-		limit = MaxLogChunkBytes
-	}
-	baseDir, err := canonicalPath(runDir)
-	if err != nil {
-		return LogChunk{}, appErr("input", "无效运行目录", err.Error(), "", false)
-	}
-	attemptDir := filepath.Join(baseDir, "attempts", fmt.Sprintf("%d", attempt))
-	realAttemptDir, err := canonicalPath(attemptDir)
-	if err != nil || realAttemptDir != attemptDir {
-		return LogChunk{}, appErr("evidence", "轮次证据目录不存在或路径越界", attemptDir, "", false)
-	}
-	logPath := filepath.Join(realAttemptDir, stream+".log")
-	info, err := os.Lstat(logPath)
-	if err != nil {
-		return LogChunk{}, appErr("evidence", "证据日志文件不存在", err.Error(), logPath, false)
-	}
-	if !info.Mode().IsRegular() {
-		return LogChunk{}, appErr("evidence", "证据日志不是普通文件", logPath, logPath, false)
-	}
-	total := info.Size()
-	if offset >= total {
-		return LogChunk{
-			Path:   logPath,
-			Offset: offset,
-			Next:   total,
-			Total:  total,
-			EOF:    true,
-		}, nil
-	}
-	f, err := os.Open(logPath)
-	if err != nil {
-		return LogChunk{}, appErr("evidence", "打开证据日志失败", err.Error(), logPath, false)
-	}
-	defer func() { _ = f.Close() }()
-	if _, err := f.Seek(offset, io.SeekStart); err != nil {
-		return LogChunk{}, appErr("evidence", "定位日志偏移失败", err.Error(), logPath, false)
-	}
-	buf := make([]byte, limit)
-	n, err := io.ReadFull(f, buf)
-	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return LogChunk{}, appErr("evidence", "读取证据日志失败", err.Error(), logPath, false)
-	}
-	next := offset + int64(n)
-	return LogChunk{
-		Path:    logPath,
-		Offset:  offset,
-		Next:    next,
-		Total:   total,
-		EOF:     next >= total,
-		Content: string(buf[:n]),
-	}, nil
 }

@@ -21,11 +21,12 @@ const (
 
 // AppError 表示面向 CLI 与桌面端的统一结构化错误。
 type AppError struct {
-	Code      string `json:"code"`
-	Message   string `json:"message"`
-	Detail    string `json:"detail,omitempty"`
-	LogPath   string `json:"log_path,omitempty"`
-	Retryable bool   `json:"retryable"`
+	Code            string          `json:"code"`
+	Message         string          `json:"message"`
+	Detail          string          `json:"detail,omitempty"`
+	LogPath         string          `json:"log_path,omitempty"`
+	Retryable       bool            `json:"retryable"`
+	SuggestedAction SuggestedAction `json:"suggested_action,omitempty"`
 }
 
 func (e *AppError) Error() string {
@@ -38,13 +39,26 @@ func (e *AppError) Error() string {
 	return fmt.Sprintf("[%s] %s", e.Code, e.Message)
 }
 
+// LockStatus 是由磁盘锁文件与实时进程探针共同派生的确定性锁状态。
+type LockStatus string
+
+const (
+	LockUnlocked LockStatus = "unlocked"
+	LockActive   LockStatus = "active"
+	LockStale    LockStatus = "stale"
+	LockUnknown  LockStatus = "unknown"
+)
+
 // LockInfo 描述当前运行目录单写锁（run.lock）的占用情况。
 type LockInfo struct {
-	Held      bool      `json:"held"`
-	PID       int       `json:"pid,omitempty"`
-	Source    string    `json:"source,omitempty"`
-	Operation string    `json:"operation,omitempty"`
-	StartedAt time.Time `json:"started_at,omitzero"`
+	Held      bool       `json:"held"`
+	Status    LockStatus `json:"status"`
+	PID       int        `json:"pid,omitempty"`
+	Host      string     `json:"host,omitempty"`
+	LockID    string     `json:"lock_id,omitempty"`
+	Source    string     `json:"source,omitempty"`
+	Operation string     `json:"operation,omitempty"`
+	StartedAt time.Time  `json:"started_at,omitzero"`
 }
 
 // ActionState 由服务端唯一计算，前端与 CLI 只读消费，严禁客户端自行推导状态机规则。
@@ -54,6 +68,7 @@ type ActionState struct {
 	CanExecuteStep     bool `json:"can_execute_step"`
 	CanConfirmDelivery bool `json:"can_confirm_delivery"`
 	CanReturnCandidate bool `json:"can_return_candidate"`
+	CanUnlockStale     bool `json:"can_unlock_stale"`
 }
 
 // ProgressState 表达从磁盘权威快照直接派生的绝对进度。
@@ -144,6 +159,34 @@ type LogChunk struct {
 	Content string `json:"content"`
 }
 
+// LogRequest 定义分块或尾部读取证据/诊断日志的输入参数。
+type LogRequest struct {
+	RunDir  string `json:"run_dir"`
+	Attempt int    `json:"attempt"`
+	Stream  string `json:"stream"`
+	Offset  int64  `json:"offset,omitempty"`
+	Tail    int64  `json:"tail,omitempty"`
+	Limit   int64  `json:"limit,omitempty"`
+}
+
+// UnlockRequest 定义安全清理运行目录残留锁的输入参数。
+type UnlockRequest struct {
+	RunDir string `json:"run_dir"`
+	Force  bool   `json:"force,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	Source string `json:"source,omitempty"`
+}
+
+// UnlockResult 返回解锁前后锁状态、审计日志路径与最新运行快照。
+type UnlockResult struct {
+	RunDir      string   `json:"run_dir"`
+	Unlocked    bool     `json:"unlocked"`
+	Forced      bool     `json:"forced"`
+	Previous    LockInfo `json:"previous"`
+	AuditLog    string   `json:"audit_log,omitempty"`
+	CurrentView RunView  `json:"view"`
+}
+
 // ProgressEvent 表示受控执行过程中的实时进度通知。
 type ProgressEvent struct {
 	RunDir    string         `json:"run_dir"`
@@ -172,6 +215,8 @@ type workbenchSnapshot struct {
 
 type lockRecord struct {
 	PID       int       `json:"pid"`
+	Host      string    `json:"host,omitempty"`
+	LockID    string    `json:"lock_id,omitempty"`
 	Source    string    `json:"source"`
 	Operation string    `json:"operation"`
 	StartedAt time.Time `json:"started_at"`
