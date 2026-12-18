@@ -31,7 +31,11 @@ func TestTrialCLI(t *testing.T) {
 	t.Setenv("USERPROFILE", root)
 	dir := filepath.Join(root, "repo")
 	git := func(args ...string) string {
-		c := exec.Command("git", args...)
+		bin, err := trial.GitPath()
+		if err != nil {
+			t.Fatalf("resolve git: %v", err)
+		}
+		c := exec.Command(bin, args...)
 		c.Dir = dir
 		data, e := c.CombinedOutput()
 		if e != nil {
