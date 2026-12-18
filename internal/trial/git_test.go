@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -21,7 +22,11 @@ func put(t *testing.T, d, f, s string) {
 }
 func gitTest(t *testing.T, d string, args ...string) string {
 	t.Helper()
-	c := exec.Command("git", args...)
+	bin, err := GitPath()
+	if err != nil {
+		t.Fatalf("resolve git: %v", err)
+	}
+	c := exec.Command(bin, args...)
 	c.Dir = d
 	v, e := c.CombinedOutput()
 	if e != nil {
@@ -174,5 +179,105 @@ func TestRedirectedGitConfig(t *testing.T) {
 				t.Fatal("output created")
 			}
 		})
+	}
+}
+
+// Git can print a different spelling for the same directory (for example,
+// an expanded path instead of a short Windows path). Keep checking identity.
+func TestWorkspaceAcceptsEquivalentDirectorySpelling(t *testing.T) {
+	w := prepared(t)
+	original := w.Common
+	w.Common += string(os.PathSeparator) + "."
+	alias := w.Builder + string(os.PathSeparator) + "."
+	branch := "refs/heads/codex/trial-" + w.RunID
+	must(t, w.check(t.Context(), alias, w.Parent(), branch, true))
+
+	if err := w.check(t.Context(), alias, strings.Repeat("f", 40), branch, true); err == nil {
+		t.Fatal("wrong HEAD must not be accepted")
+	}
+	if err := w.check(t.Context(), alias, w.Parent(), "refs/heads/other", true); err == nil {
+		t.Fatal("wrong branch must not be accepted")
+	}
+	w.Common = t.TempDir()
+	if err := w.check(t.Context(), alias, w.Parent(), branch, true); err == nil {
+		t.Fatal("a different common Git directory must not be accepted")
+	}
+	w.Common = original
+	put(t, w.Builder, "unexpected", "dirty")
+	if err := w.check(t.Context(), alias, w.Parent(), branch, true); err == nil {
+		t.Fatal("dirty worktree must not be accepted")
+	}
+}
+
+func TestGitPathCachesLookupAndInvalidatesOnPATHChange(t *testing.T) {
+	lookupMu.Lock()
+	origLookPath := lookPathFunc
+	lookupCache = map[string]lookupEntry{}
+	var calls atomic.Int32
+	lookPathFunc = func(file string) (string, error) {
+		calls.Add(1)
+		return origLookPath(file)
+	}
+	lookupMu.Unlock()
+	t.Cleanup(func() {
+		lookupMu.Lock()
+		lookPathFunc = origLookPath
+		lookupCache = map[string]lookupEntry{}
+		lookupMu.Unlock()
+	})
+
+	first, err := GitPath()
+	if err != nil {
+		t.Fatalf("GitPath() failed: %v", err)
+	}
+	if !filepath.IsAbs(first) {
+		t.Fatalf("GitPath() = %q, want absolute path", first)
+	}
+	for i := 0; i < 4; i++ {
+		got, err := GitPath()
+		if err != nil {
+			t.Fatalf("cached GitPath() #%d failed: %v", i+1, err)
+		}
+		if got != first {
+			t.Fatalf("cached GitPath() #%d = %q, want %q", i+1, got, first)
+		}
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("lookPath called %d times for identical PATH/PATHEXT, want 1", got)
+	}
+
+	t.Run("invalidates_on_PATHEXT_change", func(t *testing.T) {
+		t.Setenv("PATHEXT", os.Getenv("PATHEXT")+";.DFS_DUMMY")
+		got, err := GitPath()
+		if err != nil {
+			t.Fatalf("GitPath() with modified PATHEXT failed: %v", err)
+		}
+		if got != first {
+			t.Fatalf("GitPath() with modified PATHEXT = %q, want %q", got, first)
+		}
+	})
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("lookPath called %d times after PATHEXT change, want 2", got)
+	}
+
+	t.Run("invalidates_on_PATH_change_without_negative_cache", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		if got, err := GitPath(); err == nil {
+			t.Fatalf("GitPath() with empty PATH dir = %q, want error", got)
+		}
+		if got, err := GitPath(); err == nil {
+			t.Fatalf("second GitPath() with empty PATH dir = %q, want error", got)
+		}
+	})
+	if got := calls.Load(); got != 4 {
+		t.Fatalf("lookPath called %d times after two failed PATH lookups, want 4", got)
+	}
+
+	restored, err := GitPath()
+	if err != nil {
+		t.Fatalf("GitPath() after PATH restore failed: %v", err)
+	}
+	if restored != first {
+		t.Fatalf("GitPath() after PATH restore = %q, want %q", restored, first)
 	}
 }

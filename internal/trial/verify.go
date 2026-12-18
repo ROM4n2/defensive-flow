@@ -16,7 +16,11 @@ var argv = []string{"go", "test", "-count=1", "-json", "./..."}
 func runTests(ctx context.Context, dir string, out, errout *os.File) (*int, string) {
 	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
-	c := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	bin := argv[0]
+	if resolved, err := lookupCached(bin); err == nil {
+		bin = resolved
+	}
+	c := exec.CommandContext(ctx, bin, argv[1:]...)
 	c.Dir = dir
 	c.Stdout = out
 	c.Stderr = errout
