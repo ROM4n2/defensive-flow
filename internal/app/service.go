@@ -21,6 +21,13 @@ import (
 type Service struct {
 	builderFactory BuilderFactory
 	now            func() time.Time
+	hostname       func() (string, error)
+	processAlive   func(pid int) (alive bool, known bool)
+	// diffTimeout 限制只读候选 Diff 查询时长，零值回退为 defaultDiffTimeout。
+	diffTimeout time.Duration
+	// beforeLockRemove 仅用于测试注入解锁删除前的竞态窗口，生产路径为 nil。
+	beforeLockRemove func()
+	beforeLockUnlink func()
 }
 
 // NewService 创建共享应用服务；factory 为 nil 时默认使用真实 Claude/Codex 执行器。
@@ -31,6 +38,9 @@ func NewService(factory BuilderFactory) *Service {
 	return &Service{
 		builderFactory: factory,
 		now:            func() time.Time { return time.Now().UTC() },
+		hostname:       os.Hostname,
+		processAlive:   isProcessAlive,
+		diffTimeout:    defaultDiffTimeout,
 	}
 }
 
@@ -63,7 +73,7 @@ func (s *Service) Inspect(runPath string) (RunView, error) {
 	if err := json.Unmarshal(raw, &head); err != nil {
 		return RunView{}, appErr("evidence", "运行记录 JSON 解析失败", err.Error(), runFile, false)
 	}
-	lock := inspectLockFile(runDir)
+	lock := s.inspectLockFile(runDir)
 
 	switch {
 	case head.SchemaVersion == 3 && head.Mode == "workbench":
@@ -196,7 +206,7 @@ func (s *Service) ConfirmTask(_ context.Context, runDir, confirmSHA string) (Run
 	if err != nil {
 		return RunView{}, err
 	}
-	unlock, err := acquireRunLock(resolvedDir, "app", "confirm_task", s.now())
+	unlock, err := s.acquireRunLock(resolvedDir, "app", "confirm_task")
 	if err != nil {
 		return RunView{}, err
 	}
@@ -228,7 +238,7 @@ func (s *Service) ReturnTask(_ context.Context, runDir, reason string) (RunView,
 	if err != nil {
 		return RunView{}, err
 	}
-	unlock, err := acquireRunLock(resolvedDir, "app", "return_task", s.now())
+	unlock, err := s.acquireRunLock(resolvedDir, "app", "return_task")
 	if err != nil {
 		return RunView{}, err
 	}
@@ -252,7 +262,8 @@ func (s *Service) ReturnTask(_ context.Context, runDir, reason string) (RunView,
 }
 
 // ExecuteStep 在 build 阶段执行受控单轮 Builder + Verifier，并在取消时使用独立收尾上下文原子落盘与解锁。
-func (s *Service) ExecuteStep(ctx context.Context, req StepRequest, sink EventSink) (RunView, error) {
+// 失败返回前在解锁后补一次只读 Inspect，让 CLI 与桌面桥接共享同一失败视图策略。
+func (s *Service) ExecuteStep(ctx context.Context, req StepRequest, sink EventSink) (view RunView, err error) {
 	resolvedDir, _, err := resolveRunPaths(req.RunDir)
 	if err != nil {
 		return RunView{}, err
@@ -261,11 +272,16 @@ func (s *Service) ExecuteStep(ctx context.Context, req StepRequest, sink EventSi
 	if sourceTag == "" {
 		sourceTag = "app"
 	}
-	unlock, err := acquireRunLock(resolvedDir, sourceTag, "step", s.now())
+	unlock, err := s.acquireRunLock(resolvedDir, sourceTag, "step")
 	if err != nil {
-		return RunView{}, err
+		return s.stepFailureView(resolvedDir, RunView{}, err)
 	}
-	defer unlock()
+	defer func() {
+		unlock()
+		if err != nil {
+			view, err = s.stepFailureView(resolvedDir, view, err)
+		}
+	}()
 
 	loaded, err := loadWorkbench(resolvedDir)
 	if err != nil {
@@ -422,13 +438,23 @@ func (s *Service) ExecuteStep(ctx context.Context, req StepRequest, sink EventSi
 	return s.inspectUnlocked(loadedWithSnap(resolvedDir, snap, task))
 }
 
+// stepFailureView 在失败返回前补一次只读 Inspect，让失败封套携带解锁后的最新运行状态，
+// 使 CLI 与桌面桥接共享同一策略；只接受工作台记录，不可读或 v1/v2 记录时保留原视图，避免跨版本泄漏。
+func (s *Service) stepFailureView(runDir string, view RunView, err error) (RunView, error) {
+	snap, inspectErr := s.Inspect(runDir)
+	if inspectErr != nil || snap.SchemaVersion != 3 || snap.Mode != "workbench" {
+		return view, err
+	}
+	return snap, err
+}
+
 // ConfirmDelivery 绑定当前候选 SHA，在核对证据后确认交付（不自动合并）。
 func (s *Service) ConfirmDelivery(_ context.Context, runDir, candidateSHA string) (RunView, error) {
 	resolvedDir, _, err := resolveRunPaths(runDir)
 	if err != nil {
 		return RunView{}, err
 	}
-	unlock, err := acquireRunLock(resolvedDir, "app", "confirm_delivery", s.now())
+	unlock, err := s.acquireRunLock(resolvedDir, "app", "confirm_delivery")
 	if err != nil {
 		return RunView{}, err
 	}
@@ -464,7 +490,7 @@ func (s *Service) ReturnCandidate(_ context.Context, req ReturnRequest) (RunView
 	if sourceTag == "" {
 		sourceTag = "app"
 	}
-	unlock, err := acquireRunLock(resolvedDir, sourceTag, "return_candidate", s.now())
+	unlock, err := s.acquireRunLock(resolvedDir, sourceTag, "return_candidate")
 	if err != nil {
 		return RunView{}, err
 	}
@@ -505,18 +531,17 @@ func (s *Service) ReturnCandidate(_ context.Context, req ReturnRequest) (RunView
 	return s.inspectUnlocked(loadedWithSnap(resolvedDir, snap, loaded.task))
 }
 
-// ReadEvidenceLog 按字节偏移分块读取指定轮次的 stdout 或 stderr 证据日志（单块不超过 64 KiB）。
+// ReadEvidenceLog 保留旧调用入口并转发到 ReadLog；旧约定要求显式轮次（>=1，0 不再表示最新）。
 func (s *Service) ReadEvidenceLog(runDir string, attempt int, stream string, offset, limit int64) (LogChunk, error) {
-	resolvedDir, _, err := resolveRunPaths(runDir)
-	if err != nil {
-		return LogChunk{}, err
+	if attempt < 1 {
+		return LogChunk{}, appErr("input", "无效轮次编号", fmt.Sprintf("attempt=%d", attempt), "", false)
 	}
-	return readEvidenceLogChunk(resolvedDir, attempt, stream, offset, limit)
+	return s.ReadLog(LogRequest{RunDir: runDir, Attempt: attempt, Stream: stream, Offset: offset, Limit: limit})
 }
 
 func (s *Service) inspectUnlocked(loaded loadedWorkbench) (RunView, error) {
 	t := loaded.task
-	return buildRunView(loaded.runDir, filepath.Join(loaded.runDir, "run.json"), loaded.snap.Repo, false, loaded.snap.Run, &t, loaded.snap.Hashes, loaded.snap.LastError, loaded.snap.HumanFeedback, loaded.snap.UpdatedAt, LockInfo{}), nil
+	return buildRunView(loaded.runDir, filepath.Join(loaded.runDir, "run.json"), loaded.snap.Repo, false, loaded.snap.Run, &t, loaded.snap.Hashes, loaded.snap.LastError, loaded.snap.HumanFeedback, loaded.snap.UpdatedAt, LockInfo{Status: LockUnlocked}), nil
 }
 
 func loadedWithSnap(runDir string, snap workbenchSnapshot, task workflow.Task) loadedWorkbench {

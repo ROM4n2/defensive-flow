@@ -31,7 +31,7 @@
 - **遇到 `run_locked`**：
   - 响应 `error.code == "run_locked"`；当 `internal/app` 探测该锁已失活时，`error.suggested_action == "unlock_stale"`，且 `wb inspect --dir <DIR> --json` 显示 `lock.status == "stale"`、`actions.can_unlock_stale == true`。
   - 调用 `wb unlock --dir <DIR> --json` 安全清理该失活锁并记录至 `lock-audit.local.log`。
-  - 若 `lock.status == "active"` 或 `"unknown"`（活锁或跨主机锁），`wb unlock` 默认返回 `AppError{Code: "lock_active", SuggestedAction: "refresh"}` 并拒绝删除；仅当操作者明确核实后执行 `wb unlock --dir <DIR> --force --reason "<原因>" --json` 才强制清理。
+  - 活锁不得强制清理；unknown 需人工核实后显式使用 --force --reason。
 - **遇到执行故障或验收阻断**：
   - `wb step --json` 仍向 `stdout` 输出合法封套：`ok: false`、`data` 为落盘后的最新 `RunView`、`error` 含根因 `code`、`detail`、`log_path` 与 `suggested_action`（如 `"inspect_logs"`），进程退出码为 `1`。
 
@@ -218,7 +218,7 @@ type UnlockResult struct {
   - `ReadCandidateDiff` 仅接受 `run.json` 中已登记的候选 SHA，所有 `git` 调用均经过 `checkGitEnv()` 并传入 `--no-ext-diff --no-textconv --no-color --` 防止选项注入；`MaxBytes` 限制在 `[1, 256 KiB]`（默认 64 KiB），超出时截断 UTF-8 安全边界并设 `Truncated = true`。
   - `wb repo` 与 `wb diff` 使用带超时上下文（如 30 秒）执行只读 Git 查询，避免挂起。
 - **并发与锁竞态**：
-  - `Unlock` 流程：先读取 `run.lock` 并解析 `LockInfo`（含实时 OS 存活探测）→ 校验是否允许解锁（`stale` 直接允许；`active`/`unknown` 必须 `Force == true && strings.TrimSpace(Reason) != ""`）→ 删除前再次核对磁盘 `run.lock` 的 `lock_id` 与原始字节未发生变化，若已变化说明另一进程已完成解锁并重新加锁，立即返回 `run_locked`（`Retryable: true`）而不误删新锁。
+  - Unlock 先尝试获取与写入相同的 OS 互斥，再检查并移除残留记录。stale 可清理，active 不可强制删除，unknown 才可在核实后使用 Force + Reason。
   - `acquireRunLock` 遇已有锁时复用同一 `inspectLockFile` 逻辑：若判为 `stale`，返回 `AppError{Code: "run_locked", Retryable: true, SuggestedAction: "unlock_stale"}`，引导调用方显式调用 `wb unlock`，**绝不自动静默抢锁**。
 - **错误边界与四类已知缺陷防御**：
   1. **Error-classification width**：所有错误统一走 `AppError{Code, Message, Detail, LogPath, Retryable, SuggestedAction}`；`wb step` 失败/阻断时同时保留 `RunView` 与 `AppError`，绝不退化为裸退出码。
@@ -230,7 +230,7 @@ type UnlockResult struct {
 
 - **单元测试与契约测试（根模块 `go test ./...`）**：
   - `internal/app`：
-    - 注入可控进程存活探针，覆盖 `LockStatus` 四态（`unlocked`/`active`/`stale`/`unknown`）、旧格式 `run.lock` 向下兼容、`stale` 默认解锁、`active`/`unknown` 无 `--force` 拒绝、`--force --reason` 强解、`lock_id` 变化防误删、`lock-audit.local.log` 落盘且 `Inspect` 重放保持通过。
+    - 注入可控进程存活探针，覆盖 `LockStatus` 四态（`unlocked`/`active`/`stale`/`unknown`）、旧格式 `run.lock` 向下兼容、`stale` 默认解锁、active 永远拒绝、unknown 经核实后才允许带原因强解、`lock_id` 变化防误删、`lock-audit.local.log` 落盘且 `Inspect` 重放保持通过。
     - `ReadLog` 覆盖 `stdout` / `stderr` / `diagnostic`、`offset` 分块、`tail` 尾部读取、互斥参数报错、路径越界与符号链接拒绝。
     - `ReadCandidateDiff` 在真实临时 Git 仓库中覆盖第 1 轮 `base..A`、第 2 轮 `base..B` 与 `--against prev`（`A..B`）、`--stat-only`、`--path` 过滤、超过 `MaxBytes` 截断与未登记 SHA 拒绝。
     - `AppError.SuggestedAction` 映射表与 `step` 失败同时返回快照+错误验证。
@@ -262,3 +262,12 @@ type UnlockResult struct {
 - [x] 四类已知缺陷（错误分类宽度、取消上下文收尾、绝对进度语义、单规则单实现）均已给出具体约束与测试目标
 - [x] 已为 M3b（断点恢复）、M3c（多文件/通用验收/并行运行）与未来桌面 UX 重构预留非破坏性协议与架构边界
 - [x] 外部技术声明（Go 1.27.4 Windows `syscall.OpenProcess` / `syscall.GetExitCodeProcess`）已通过本地 `go doc` 实测核验（Tier A，2026-12-18）
+
+## 实施修正（2026-12-18）
+
+本小节按 ADR amendment 纪律只追加实现阶段的偏差事实，不改写上文章节原文。
+
+- **§2.1 第 3 步 / §3.3 `wb return`**：`--candidate` 只在验收通过（`verify / review_delivery`）与失败复核（`build / review_rejection`）闸门可用；任务确认闸门（`intake / confirm_task`）只退回任务，显式传 `--candidate` 返回 `input` 错误而非静默忽略。
+- **§3.3 `wb return`**：失败复核闸门退回候选必须带 `--stop`（工作流不接受无条件回退），验收通过闸门仍为可选。
+- **§2.2 执行故障封套**：`data` 为解锁后重新只读 `Inspect` 的工作台 `RunView`；该兜底策略下沉在 `internal/app.Service.ExecuteStep`，CLI 与 `desktop/bridge` 不再各自补拍。非工作台记录（v1/v2）或不可读目录保持 `data` 缺省，避免跨版本泄漏。
+- **`--json` 识别**：仅当 token 位于 flag 解析真正读取的位置才计为 JSON 意图；被 `--builder` 等需要取值的 flag 消费、或写在 `--` 终止符之后的 `--json` 按位置参数处理，错误输出保持纯文本。

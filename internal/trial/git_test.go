@@ -176,3 +176,30 @@ func TestRedirectedGitConfig(t *testing.T) {
 		})
 	}
 }
+
+// Git can print a different spelling for the same directory (for example,
+// an expanded path instead of a short Windows path). Keep checking identity.
+func TestWorkspaceAcceptsEquivalentDirectorySpelling(t *testing.T) {
+	w := prepared(t)
+	original := w.Common
+	w.Common += string(os.PathSeparator) + "."
+	alias := w.Builder + string(os.PathSeparator) + "."
+	branch := "refs/heads/codex/trial-" + w.RunID
+	must(t, w.check(t.Context(), alias, w.Parent(), branch, true))
+
+	if err := w.check(t.Context(), alias, strings.Repeat("f", 40), branch, true); err == nil {
+		t.Fatal("wrong HEAD must not be accepted")
+	}
+	if err := w.check(t.Context(), alias, w.Parent(), "refs/heads/other", true); err == nil {
+		t.Fatal("wrong branch must not be accepted")
+	}
+	w.Common = t.TempDir()
+	if err := w.check(t.Context(), alias, w.Parent(), branch, true); err == nil {
+		t.Fatal("a different common Git directory must not be accepted")
+	}
+	w.Common = original
+	put(t, w.Builder, "unexpected", "dirty")
+	if err := w.check(t.Context(), alias, w.Parent(), branch, true); err == nil {
+		t.Fatal("dirty worktree must not be accepted")
+	}
+}
