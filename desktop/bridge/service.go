@@ -51,6 +51,18 @@ type LogResponse struct {
 	Error *app.AppError `json:"error,omitempty"`
 }
 
+// DiffResponse 封装候选提交只读变更视图与结构化错误。
+type DiffResponse struct {
+	Diff  *app.DiffView `json:"diff,omitempty"`
+	Error *app.AppError `json:"error,omitempty"`
+}
+
+// UnlockResponse 封装残留锁清理结果与最新运行视图。
+type UnlockResponse struct {
+	Unlock *app.UnlockResult `json:"unlock,omitempty"`
+	Error  *app.AppError     `json:"error,omitempty"`
+}
+
 // PathResponse 封装原生文件/目录对话框选择结果。
 type PathResponse struct {
 	Path  string        `json:"path,omitempty"`
@@ -136,20 +148,20 @@ func (s *WorkbenchService) InspectRepo(repo string) RepoResponse {
 // PreviewSpecFile 只读解析外部 task.json 并返回原始字节 SHA-256 摘要，方便人工核对。
 func (s *WorkbenchService) PreviewSpecFile(specPath string) SpecPreviewResponse {
 	if strings.TrimSpace(specPath) == "" {
-		return SpecPreviewResponse{Error: &app.AppError{Code: "input", Message: "请选择任务文件"}}
+		return SpecPreviewResponse{Error: newBridgeError("input", "请选择任务文件", "", false)}
 	}
 	info, err := os.Lstat(specPath)
 	if err != nil || !info.Mode().IsRegular() {
-		return SpecPreviewResponse{Error: &app.AppError{Code: "input", Message: "任务文件不存在或不是普通文件", Detail: specPath}}
+		return SpecPreviewResponse{Error: newBridgeError("input", "任务文件不存在或不是普通文件", specPath, false)}
 	}
 	data, err := os.ReadFile(specPath)
 	if err != nil {
-		return SpecPreviewResponse{Error: &app.AppError{Code: "input", Message: "读取任务文件失败", Detail: err.Error()}}
+		return SpecPreviewResponse{Error: newBridgeError("input", "读取任务文件失败", err.Error(), false)}
 	}
 	digest := trial.TaskDigest(data)
 	task, err := trial.ParseTask(data, digest)
 	if err != nil {
-		return SpecPreviewResponse{Error: &app.AppError{Code: "input", Message: "任务文件校验失败", Detail: err.Error()}}
+		return SpecPreviewResponse{Error: newBridgeError("input", "任务文件校验失败", err.Error(), false)}
 	}
 	return SpecPreviewResponse{Task: &task, SpecSHA256: digest}
 }
@@ -164,11 +176,11 @@ func (s *WorkbenchService) ComputeTaskDigest(task workflow.Task) DigestResponse 
 	}
 	data, err := json.MarshalIndent(task, "", "  ")
 	if err != nil {
-		return DigestResponse{Error: &app.AppError{Code: "input", Message: "任务序列化失败", Detail: err.Error()}}
+		return DigestResponse{Error: newBridgeError("input", "任务序列化失败", err.Error(), false)}
 	}
 	digest := trial.TaskDigest(data)
 	if _, err := trial.ParseTask(data, digest); err != nil {
-		return DigestResponse{Error: &app.AppError{Code: "input", Message: "任务字段不完整或格式无效", Detail: err.Error()}}
+		return DigestResponse{Error: newBridgeError("input", "任务字段不完整或格式无效", err.Error(), false)}
 	}
 	return DigestResponse{SpecSHA256: digest}
 }
@@ -208,7 +220,7 @@ func (s *WorkbenchService) ReturnTask(runDir, reason string) RunResponse {
 func (s *WorkbenchService) ExecuteStep(req app.StepRequest) RunResponse {
 	key, err := normalizeRunKey(req.RunDir)
 	if err != nil {
-		return RunResponse{Error: &app.AppError{Code: "input", Message: "运行目录路径无效", Detail: err.Error()}}
+		return RunResponse{Error: newBridgeError("input", "运行目录路径无效", err.Error(), false)}
 	}
 	req.Source = "desktop"
 
@@ -220,12 +232,7 @@ func (s *WorkbenchService) ExecuteStep(req app.StepRequest) RunResponse {
 		s.mu.Unlock()
 		cancel(nil)
 		return RunResponse{
-			Error: &app.AppError{
-				Code:      "run_locked",
-				Message:   "当前桌面窗口已有运行中的步骤，请等待完成或先中止",
-				Detail:    key,
-				Retryable: true,
-			},
+			Error: newBridgeError("run_locked", "当前桌面窗口已有运行中的步骤，请等待完成或先中止", key, true),
 		}
 	}
 	s.active[key] = entry
@@ -338,13 +345,44 @@ func (s *WorkbenchService) ReadEvidenceLog(runDir string, attempt int, stream st
 	return LogResponse{Chunk: &chunk}
 }
 
+// ReadLog 分块或尾部读取证据日志与诊断日志，支持 Attempt=0 取最新实录轮次。
+func (s *WorkbenchService) ReadLog(req app.LogRequest) LogResponse {
+	chunk, err := s.svc.ReadLog(req)
+	if err != nil {
+		return LogResponse{Error: toAppError("evidence", err)}
+	}
+	return LogResponse{Chunk: &chunk}
+}
+
+// ReadCandidateDiff 只读返回已登记候选提交的 diff 视图。
+func (s *WorkbenchService) ReadCandidateDiff(req app.DiffRequest) DiffResponse {
+	diff, err := s.svc.ReadCandidateDiff(context.Background(), req)
+	if err != nil {
+		return DiffResponse{Error: toAppError("git", err)}
+	}
+	return DiffResponse{Diff: &diff}
+}
+
+// Unlock 安全清理运行目录残留锁，实际解锁成功时推送最新运行快照。
+func (s *WorkbenchService) Unlock(req app.UnlockRequest) UnlockResponse {
+	req.Source = "desktop"
+	result, err := s.svc.Unlock(context.Background(), req)
+	if err != nil {
+		return UnlockResponse{Error: toAppError("lock_active", err)}
+	}
+	if result.Unlocked {
+		s.emitEvent(eventWorkbenchUpdated, result.CurrentView)
+	}
+	return UnlockResponse{Unlock: &result}
+}
+
 // PickDirectory 调起原生目录选择对话框。
 func (s *WorkbenchService) PickDirectory(title string) PathResponse {
 	s.mu.Lock()
 	fn := s.pickDir
 	s.mu.Unlock()
 	if fn == nil {
-		return PathResponse{Error: &app.AppError{Code: "input", Message: "当前环境不支持原生目录选择器"}}
+		return PathResponse{Error: newBridgeError("input", "当前环境不支持原生目录选择器", "", false)}
 	}
 	if strings.TrimSpace(title) == "" {
 		title = "选择目录"
@@ -362,7 +400,7 @@ func (s *WorkbenchService) PickSpecFile(title string) PathResponse {
 	fn := s.pickFile
 	s.mu.Unlock()
 	if fn == nil {
-		return PathResponse{Error: &app.AppError{Code: "input", Message: "当前环境不支持原生文件选择器"}}
+		return PathResponse{Error: newBridgeError("input", "当前环境不支持原生文件选择器", "", false)}
 	}
 	if strings.TrimSpace(title) == "" {
 		title = "选择任务文件（task.json）"
@@ -392,16 +430,27 @@ func normalizeRunKey(runPath string) (string, error) {
 	return filepath.Clean(abs), nil
 }
 
+func newBridgeError(code, message, detail string, retryable bool) *app.AppError {
+	return &app.AppError{
+		Code:            code,
+		Message:         message,
+		Detail:          detail,
+		Retryable:       retryable,
+		SuggestedAction: app.DefaultSuggestedAction(code),
+	}
+}
+
 func toAppError(fallbackCode string, err error) *app.AppError {
 	if err == nil {
 		return nil
 	}
 	var ae *app.AppError
 	if errors.As(err, &ae) && ae != nil {
-		return ae
+		copied := *ae
+		if copied.SuggestedAction == "" {
+			copied.SuggestedAction = app.DefaultSuggestedAction(copied.Code)
+		}
+		return &copied
 	}
-	return &app.AppError{
-		Code:    fallbackCode,
-		Message: err.Error(),
-	}
+	return newBridgeError(fallbackCode, err.Error(), "", false)
 }

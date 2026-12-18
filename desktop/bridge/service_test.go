@@ -228,6 +228,9 @@ func TestWorkbenchServiceWailsBindingFQN(t *testing.T) {
 		"ConfirmDelivery",
 		"ReturnCandidate",
 		"ReadEvidenceLog",
+		"ReadLog",
+		"ReadCandidateDiff",
+		"Unlock",
 		"PickDirectory",
 		"PickSpecFile",
 	}
