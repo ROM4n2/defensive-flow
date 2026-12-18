@@ -92,6 +92,27 @@ func TestEnvelopeSerializationAndConstructors(t *testing.T) {
 	}
 }
 
+func TestNormalizeAppError(t *testing.T) {
+	if got := NormalizeAppError(nil); got != nil {
+		t.Fatalf("nil error should stay nil, got %+v", got)
+	}
+	orig := &AppError{Code: "git", Message: "仓库不可读"}
+	normalized := NormalizeAppError(orig)
+	if normalized == nil || normalized.SuggestedAction != ActionRefresh {
+		t.Fatalf("expected filled refresh action, got %+v", normalized)
+	}
+	if normalized == orig {
+		t.Fatalf("NormalizeAppError must return a copy")
+	}
+	if orig.SuggestedAction != "" {
+		t.Fatalf("NormalizeAppError must not mutate caller error: %+v", orig)
+	}
+	preset := &AppError{Code: "git", Message: "自定义", SuggestedAction: ActionInspectLogs}
+	if got := NormalizeAppError(preset); got.SuggestedAction != ActionInspectLogs {
+		t.Fatalf("preset action must be preserved, got %+v", got)
+	}
+}
+
 func TestDefaultSuggestedActionMappingTable(t *testing.T) {
 	actionValues := map[SuggestedAction]string{
 		ActionNone:        "none",

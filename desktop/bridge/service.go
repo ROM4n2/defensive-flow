@@ -431,13 +431,12 @@ func normalizeRunKey(runPath string) (string, error) {
 }
 
 func newBridgeError(code, message, detail string, retryable bool) *app.AppError {
-	return &app.AppError{
-		Code:            code,
-		Message:         message,
-		Detail:          detail,
-		Retryable:       retryable,
-		SuggestedAction: app.DefaultSuggestedAction(code),
-	}
+	return app.NormalizeAppError(&app.AppError{
+		Code:      code,
+		Message:   message,
+		Detail:    detail,
+		Retryable: retryable,
+	})
 }
 
 func toAppError(fallbackCode string, err error) *app.AppError {
@@ -446,11 +445,7 @@ func toAppError(fallbackCode string, err error) *app.AppError {
 	}
 	var ae *app.AppError
 	if errors.As(err, &ae) && ae != nil {
-		copied := *ae
-		if copied.SuggestedAction == "" {
-			copied.SuggestedAction = app.DefaultSuggestedAction(copied.Code)
-		}
-		return &copied
+		return app.NormalizeAppError(ae)
 	}
 	return newBridgeError(fallbackCode, err.Error(), "", false)
 }

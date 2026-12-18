@@ -39,20 +39,25 @@ func NewSuccessEnvelope[T any](command string, data T) Envelope[T] {
 
 // NewErrorEnvelope 构造失败封套；data 可为 nil，非 nil 时与 error 同时返回（如 step 失败保留最新 RunView）。
 func NewErrorEnvelope[T any](command string, data *T, err *AppError) Envelope[T] {
-	if err != nil {
-		copied := *err
-		if copied.SuggestedAction == "" {
-			copied.SuggestedAction = DefaultSuggestedAction(copied.Code)
-		}
-		err = &copied
-	}
 	return Envelope[T]{
 		ProtocolVersion: ProtocolVersion,
 		OK:              false,
 		Command:         command,
 		Data:            data,
-		Error:           err,
+		Error:           NormalizeAppError(err),
 	}
+}
+
+// NormalizeAppError 返回补齐 suggested_action 的副本；入参为 nil 时返回 nil，且绝不修改调用方对象。
+func NormalizeAppError(err *AppError) *AppError {
+	if err == nil {
+		return nil
+	}
+	copied := *err
+	if copied.SuggestedAction == "" {
+		copied.SuggestedAction = DefaultSuggestedAction(copied.Code)
+	}
+	return &copied
 }
 
 // DefaultSuggestedAction 是错误码到默认动作建议的单一映射表，调用点可按上下文覆盖。
