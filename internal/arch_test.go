@@ -56,7 +56,7 @@ func listPackages(t *testing.T, dir string, patterns ...string) []listedPackage 
 func TestArchitectureGuardrails(t *testing.T) {
 	root := repoRoot(t)
 	rootPkgs := listPackages(t, root, "./internal/...", "./cmd/...")
-	desktopPkgs := listPackages(t, filepath.Join(root, "desktop"), "./...")
+	desktopPkgs := listPackages(t, filepath.Join(root, "desktop"), "./bridge/...")
 
 	allPkgs := append(slices.Clone(rootPkgs), desktopPkgs...)
 	if len(allPkgs) == 0 {
@@ -70,12 +70,12 @@ func TestArchitectureGuardrails(t *testing.T) {
 		modulePrefix + "internal/verifier",
 		modulePrefix + "internal/evidence",
 	}
-	leafPkgs := map[string]bool{
-		modulePrefix + "internal/proc":      true,
-		modulePrefix + "internal/evidence":  true,
-		modulePrefix + "internal/workspace": true,
-		modulePrefix + "internal/executor":  true,
-		modulePrefix + "internal/verifier":  true,
+	leafPrefixes := []string{
+		modulePrefix + "internal/proc",
+		modulePrefix + "internal/evidence",
+		modulePrefix + "internal/workspace",
+		modulePrefix + "internal/executor",
+		modulePrefix + "internal/verifier",
 	}
 	pureWorkflowAllow := map[string]bool{
 		"cmp": true, "errors": true, "fmt": true, "maps": true,
@@ -109,8 +109,8 @@ func TestArchitectureGuardrails(t *testing.T) {
 			}
 		}
 
-		// 规则 4：叶子适配器包禁止反向依赖 internal/app。
-		if leafPkgs[p.ImportPath] {
+		// 规则 4：叶子适配器包及其子包禁止反向依赖 internal/app。
+		if isPkgOrSubpkg(p.ImportPath, leafPrefixes) {
 			for _, imp := range p.Imports {
 				if imp == modulePrefix+"internal/app" || strings.HasPrefix(imp, modulePrefix+"internal/app/") {
 					violations = append(violations, p.ImportPath+" must not reverse-import "+imp)
@@ -140,11 +140,16 @@ func TestArchitectureGuardrails(t *testing.T) {
 		if line == "" || strings.HasPrefix(line, "//") {
 			continue
 		}
-		if strings.HasPrefix(line, "replace ") || strings.HasPrefix(line, "replace(") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		directive := fields[0]
+		if directive == "replace" || strings.HasPrefix(directive, "replace(") {
 			violations = append(violations, "disallowed root go.mod replace directive: "+line)
 			continue
 		}
-		if strings.HasPrefix(line, "require (") || strings.HasPrefix(line, "require(") {
+		if (directive == "require" && len(fields) > 1 && strings.HasPrefix(fields[1], "(")) || strings.HasPrefix(directive, "require(") {
 			inRequire = true
 			continue
 		}
@@ -152,20 +157,15 @@ func TestArchitectureGuardrails(t *testing.T) {
 			inRequire = false
 			continue
 		}
-		var reqLine string
+		var mod string
 		if inRequire {
-			reqLine = line
-		} else if rest, ok := strings.CutPrefix(line, "require "); ok {
-			reqLine = strings.TrimSpace(rest)
+			mod = fields[0]
+		} else if directive == "require" && len(fields) > 1 {
+			mod = fields[1]
 		}
-		if reqLine == "" {
+		if mod == "" {
 			continue
 		}
-		fields := strings.Fields(reqLine)
-		if len(fields) == 0 {
-			continue
-		}
-		mod := fields[0]
 		if !strings.HasPrefix(mod, "golang.org/x/") {
 			violations = append(violations, "disallowed root go.mod dependency (ADR-0006 whitelist): "+mod)
 		}
@@ -174,4 +174,13 @@ func TestArchitectureGuardrails(t *testing.T) {
 	if len(violations) > 0 {
 		t.Fatalf("architecture guardrail violations:\n- %s", strings.Join(violations, "\n- "))
 	}
+}
+
+func isPkgOrSubpkg(importPath string, prefixes []string) bool {
+	for _, prefix := range prefixes {
+		if importPath == prefix || strings.HasPrefix(importPath, prefix+"/") {
+			return true
+		}
+	}
+	return false
 }

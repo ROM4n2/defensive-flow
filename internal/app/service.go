@@ -349,25 +349,21 @@ func (s *Service) ExecuteStep(ctx context.Context, req StepRequest, sink EventSi
 	key := workflow.Key{RunID: sc.snap.RunID, SpecSHA256: sc.snap.SpecSHA256, Attempt: sc.attemptNum}
 	candidate, diagLog, stopCode, err := s.runBuilderAndCommit(ctx, sess, sc, key)
 	if err != nil || stopCode != "" {
-		msg := "本轮执行失败，已原地停机"
-		if stopCode == "cancelled" {
-			msg = "执行已被用户中止"
-		}
 		detail := ""
 		if err != nil {
 			detail = err.Error()
 		}
-		return s.finalizeStepFailure(ctx, sc, stopCode, msg, detail, diagLog)
+		return s.finalizeStepFailure(ctx, sc, stopCode, stepFailureMessage(stopCode, "本轮执行", "本轮执行失败，已原地停机"), detail, diagLog)
 	}
 	key.Candidate = candidate
 
 	outcome, stopCode, err := s.runIndependentVerify(ctx, sess, sc, key)
-	if err != nil {
-		msg := "本轮验收失败，已原地停机"
-		if stopCode == "cancelled" {
-			msg = "执行已被用户中止"
+	if err != nil || stopCode != "" {
+		detail := ""
+		if err != nil {
+			detail = err.Error()
 		}
-		return s.finalizeStepFailure(ctx, sc, stopCode, msg, err.Error(), diagLog)
+		return s.finalizeStepFailure(ctx, sc, stopCode, stepFailureMessage(stopCode, "本轮验收", "本轮验收失败，已原地停机"), detail, diagLog)
 	}
 
 	return s.commitStepOutcome(ctx, sc, key, outcome, diagLog)
@@ -522,6 +518,9 @@ func (s *Service) runIndependentVerify(ctx context.Context, sess workspace.Sessi
 	if err != nil {
 		return verifier.Outcome{}, classifyStepErr(ctx, err, "evidence"), err
 	}
+	if ctx.Err() != nil {
+		return verifier.Outcome{}, classifyStepErr(ctx, ctx.Err(), "cancelled"), ctx.Err()
+	}
 	outcome, err := s.verifiers.Verify(ctx, verifier.Request{
 		OutDir:      sc.runDir,
 		WorktreeDir: treeDir,
@@ -536,6 +535,9 @@ func (s *Service) runIndependentVerify(ctx context.Context, sess workspace.Sessi
 	})
 	if err != nil {
 		return verifier.Outcome{}, classifyStepErr(ctx, err, "evidence"), err
+	}
+	if ctx.Err() != nil {
+		return verifier.Outcome{}, classifyStepErr(ctx, ctx.Err(), "cancelled"), ctx.Err()
 	}
 	checked, hash, err := evidence.ReadResultDetail(sc.runDir, key, sc.task.Package, sc.task.Test)
 	if err != nil || checked.Report != outcome.Report {
@@ -597,6 +599,21 @@ func (s *Service) finalizeStepFailure(ctx context.Context, sc *stepContext, stop
 		return RunView{}, errors.Join(aErr, inspectErr)
 	}
 	return view, aErr
+}
+
+func stepFailureMessage(stopCode, phase, defaultMsg string) string {
+	switch stopCode {
+	case "cancelled":
+		return "执行已被用户中止"
+	case "idle_timeout":
+		return phase + "因无输出空闲超时，已原地停机"
+	case "ceiling_timeout":
+		return phase + "超出绝对运行上限，已原地停机"
+	case "timeout":
+		return phase + "超时，已原地停机"
+	default:
+		return defaultMsg
+	}
 }
 
 func classifyStepErr(ctx context.Context, err error, fallback string) string {
