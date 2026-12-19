@@ -1,0 +1,60 @@
+package executor
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	acp "github.com/coder/acp-go-sdk"
+
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
+)
+
+func TestIsPathAllowedGuardsGitRootAndDanglingSymlink(t *testing.T) {
+	parent := t.TempDir()
+	workDir := filepath.Join(parent, "wt")
+	if err := os.MkdirAll(filepath.Join(workDir, "src"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// .git pointer file inside worktree must never be readable or writable.
+	if err := os.WriteFile(filepath.Join(workDir, ".git"), []byte("gitdir: /tmp/real\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := isPathAllowed(workDir, nil, ".git", true); err == nil {
+		t.Fatal("expected .git write to be denied")
+	}
+	if _, err := isPathAllowed(workDir, nil, ".git", false); err == nil {
+		t.Fatal("expected .git read to be denied")
+	}
+	if _, err := isPathAllowed(workDir, nil, ".git/config", true); err == nil {
+		t.Fatal("expected .git/config write to be denied")
+	}
+
+	// Root directory '.' must be denied for writes when AllowedScope is set.
+	req := InvokeRequest{
+		Role:         workflow.RoleBuilder,
+		WorkDir:      workDir,
+		Permission:   PermWorktreeWrite,
+		AllowedScope: []string{"src"},
+	}
+	allow, _ := evaluatePermission(req, acp.ToolCallUpdate{
+		ToolCallId: "tc-rm-root",
+		Kind:       acp.PatchSet(acp.ToolKindDelete),
+		Locations:  acp.PatchSet([]acp.ToolCallLocation{{Path: "."}}),
+	})
+	if allow {
+		t.Fatal("expected delete '.' under non-empty AllowedScope to be denied")
+	}
+
+	// Dangling symlink pointing outside worktree must be refused rather than resolved to parent + raw name.
+	linkPath := filepath.Join(workDir, "src", "evil")
+	outsideTarget := filepath.Join(parent, "missing-outside.txt")
+	if err := os.Symlink(outsideTarget, linkPath); err == nil {
+		_, err = isPathAllowed(workDir, []string{"src"}, linkPath, true)
+		if err == nil || !strings.Contains(err.Error(), "dangling symlink") {
+			t.Fatalf("expected dangling symlink refusal, got %v", err)
+		}
+	}
+}

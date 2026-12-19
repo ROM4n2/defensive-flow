@@ -54,7 +54,7 @@ func (s *Service) ReadLog(req LogRequest) (LogChunk, error) {
 	found := false
 	for _, a := range attempts {
 		if a.Key.Attempt == attempt {
-			source = a.Source
+			source = a.BuilderProfile
 			found = true
 			break
 		}

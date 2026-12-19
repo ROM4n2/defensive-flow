@@ -11,18 +11,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ROM4n2/defensive-flow/internal/executor"
 	"github.com/ROM4n2/defensive-flow/internal/proc"
+	"github.com/ROM4n2/defensive-flow/internal/verifier"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
-type stubBuilder struct {
-	source string
-	fn     func(context.Context, string, workflow.Task, string) error
+type scriptedInvoker struct {
+	fn func(ctx context.Context, req executor.InvokeRequest) (executor.InvokeResult, error)
 }
 
-func (s *stubBuilder) Source() string { return s.source }
-func (s *stubBuilder) Edit(ctx context.Context, dir string, q workflow.Task, feedback string) error {
-	return s.fn(ctx, dir, q, feedback)
+func (s scriptedInvoker) Invoke(ctx context.Context, req executor.InvokeRequest) (executor.InvokeResult, error) {
+	return s.fn(ctx, req)
 }
 
 func gitTest(t *testing.T, dir string, args ...string) string {
@@ -40,7 +40,7 @@ func gitTest(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func makeRepoFixture(t *testing.T, withSeed bool) (string, string, workflow.Task) {
+func makeRepoFixture(t *testing.T) (string, string, workflow.Task) {
 	t.Helper()
 	root := t.TempDir()
 	t.Setenv("USERPROFILE", root)
@@ -67,419 +67,419 @@ func makeRepoFixture(t *testing.T, withSeed bool) (string, string, workflow.Task
 	gitTest(t, repo, "commit", "-m", "base")
 	baseSHA := gitTest(t, repo, "rev-parse", "HEAD")
 
-	seedSHA := ""
-	if withSeed {
-		gitTest(t, repo, "switch", "-c", "seed")
-		if err := os.WriteFile(filepath.Join(repo, "p.go"), []byte("package p\nfunc F() int { return 1 }\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		gitTest(t, repo, "commit", "-am", "seed")
-		seedSHA = gitTest(t, repo, "rev-parse", "HEAD")
-		gitTest(t, repo, "switch", "main")
-	}
-
 	task := workflow.Task{
-		SchemaVersion: 1,
+		SchemaVersion: workflow.TaskSchemaVersion,
 		Revision:      "1",
 		Brief:         "fix F to return 2",
-		Acceptance:    "TestF passes",
-		ADR:           "docs/adr/0001.md",
-		Plan:          "edit p.go",
+		Acceptance:    "go test ./... passes",
 		BaseSHA:       baseSHA,
-		SeedSHA:       seedSHA,
-		EditPath:      "p.go",
-		Package:       "example.org/p",
-		Test:          "TestF",
+		Scope:         []string{"p.go"},
+		Verify: workflow.VerifySpec{
+			Kind:    workflow.VerifyKindCommand,
+			Command: []string{"go", "test", "./..."},
+		},
+		Roles: workflow.RoleBindings{
+			Planner:  "agy-acp",
+			Builder:  "opencode-acp",
+			Reviewer: "codex-cli",
+		},
+		MaxAttempts: 3,
 	}
 	return repo, filepath.Join(root, "run-out"), task
 }
 
-func TestAppWorkbenchFullLoopAndInspectRepo(t *testing.T) {
-	repo, out, task := makeRepoFixture(t, true)
+func newV4Service(inv executor.Invoker) *Service {
+	return NewServiceWithDeps(Dependencies{
+		Invoker:   inv,
+		Verifiers: verifier.NewRouter(proc.NewOSRunner()),
+	})
+}
+
+func TestAppWorkbenchV4FullHeterogeneousLifecycle(t *testing.T) {
+	repo, out, task := makeRepoFixture(t)
 	ctx := t.Context()
 
-	var events []ProgressEvent
-	svc := NewService(func(source string) (Builder, error) {
-		return &stubBuilder{
-			source: source,
-			fn: func(_ context.Context, dir string, _ workflow.Task, feedback string) error {
-				if !strings.Contains(feedback, "TestF") {
-					t.Fatalf("expected TestF feedback, got %q", feedback)
-				}
-				return os.WriteFile(filepath.Join(dir, "p.go"), []byte("package p\nfunc F() int { return 2 }\n"), 0o600)
-			},
-		}, nil
-	})
+	planCalls := 0
+	buildCalls := 0
+	reviewCalls := 0
+	var seenBuilders []string
+	var seenFeedback []string
 
-	info, err := svc.InspectRepo(ctx, repo)
+	svc := newV4Service(scriptedInvoker{fn: func(_ context.Context, req executor.InvokeRequest) (executor.InvokeResult, error) {
+		switch req.Role {
+		case workflow.RolePlanner:
+			planCalls++
+			if req.Permission != executor.PermReadOnly {
+				return executor.InvokeResult{}, errors.New("planner must be read_only")
+			}
+			if planCalls == 2 && !strings.Contains(req.Prompt, "add edge cases") {
+				return executor.InvokeResult{}, errors.New("expected plan return feedback in rev 2 prompt")
+			}
+			return executor.InvokeResult{Text: "# Plan rev\nUpdate p.go to return 2."}, nil
+		case workflow.RoleBuilder:
+			buildCalls++
+			seenBuilders = append(seenBuilders, req.Profile.ID)
+			seenFeedback = append(seenFeedback, req.Prompt)
+			if req.Permission != executor.PermWorktreeWrite {
+				return executor.InvokeResult{}, errors.New("builder must be worktree_write")
+			}
+			switch buildCalls {
+			case 1:
+				// 第 1 轮：opencode-acp 改成错误值 1，触发 Verify command_failed。
+				return executor.InvokeResult{Text: "wrote 1"}, os.WriteFile(filepath.Join(req.WorkDir, "p.go"), []byte("package p\nfunc F() int { return 1 }\n"), 0o600)
+			case 2:
+				// 第 2 轮：换手给 codex-cli 改成正确值 2（带注释），触发 Review reject。
+				return executor.InvokeResult{Text: "wrote 2 v1"}, os.WriteFile(filepath.Join(req.WorkDir, "p.go"), []byte("package p\n// draft\nfunc F() int { return 2 }\n"), 0o600)
+			default:
+				// 第 3 轮：继续修正后通过 Verify + Review approve。
+				return executor.InvokeResult{Text: "wrote 2 clean"}, os.WriteFile(filepath.Join(req.WorkDir, "p.go"), []byte("package p\nfunc F() int { return 2 }\n"), 0o600)
+			}
+		case workflow.RoleReviewer:
+			reviewCalls++
+			if req.Permission != executor.PermReadOnly {
+				return executor.InvokeResult{}, errors.New("reviewer must be read_only")
+			}
+			if reviewCalls == 1 {
+				return executor.InvokeResult{Text: "```json\n{\"verdict\":\"reject\",\"summary\":\"remove draft comment\",\"issues\":[{\"severity\":\"low\",\"file\":\"p.go\",\"message\":\"drop draft comment\"}]}\n```"}, nil
+			}
+			return executor.InvokeResult{Text: `{"verdict":"approve","summary":"clean fix","issues":[]}`}, nil
+		default:
+			return executor.InvokeResult{}, errors.New("unexpected role")
+		}
+	}})
+
+	// Init
+	v, err := svc.Init(ctx, InitRequest{Repo: repo, OutDir: out, Task: &task})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !info.Clean || info.HeadSHA != task.BaseSHA {
-		t.Fatalf("unexpected repo info: %+v", info)
-	}
-
-	v, err := svc.Init(ctx, InitRequest{Repo: repo, OutDir: out, Builder: "codex", Source: "desktop", Task: &task})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v.Stage != workflow.Intake || v.Gate != workflow.GateConfirmTask || !v.Actions.CanConfirmTask || !v.Actions.CanReturnTask || v.Actions.CanExecuteStep {
+	if v.SchemaVersion != 4 || v.Stage != workflow.Intake || v.Gate != workflow.GateNone || !v.Actions.CanRunPlan {
 		t.Fatalf("unexpected init view: %+v", v)
 	}
-	if v.Progress.StageIndex != 0 || v.Progress.AttemptCount != 0 || v.Progress.AttemptLimit != 2 {
-		t.Fatalf("unexpected init progress: %+v", v.Progress)
-	}
 
-	v, err = svc.ConfirmTask(ctx, out, v.SpecSHA256)
+	// RunPlan -> ReturnPlan -> RunPlan(override planner) -> ConfirmPlan
+	v, err = svc.RunPlan(ctx, PlanRequest{RunDir: out}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.Stage != workflow.Build || v.Gate != workflow.GateNone || !v.Actions.CanExecuteStep || v.Actions.CanConfirmTask {
-		t.Fatalf("unexpected confirmed view: %+v", v)
+	if v.Stage != workflow.Plan || v.Gate != workflow.GateConfirmPlan || v.Progress.PlanRevision != 1 {
+		t.Fatalf("unexpected plan rev1 view: %+v", v)
 	}
-
-	// 第 1 轮：预置 seed A 失败，回 build(review_rejection)。
-	v, err = svc.ExecuteStep(ctx, StepRequest{RunDir: out, Source: "cli"}, func(ev ProgressEvent) {
-		events = append(events, ev)
-	})
+	v, err = svc.ReturnPlan(ctx, ReturnPlanRequest{RunDir: out, Reason: "add edge cases"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.Stage != workflow.Build || v.Gate != workflow.GateReviewRejection || v.Progress.AttemptCount != 1 || !v.Actions.CanExecuteStep || !v.Actions.CanReturnCandidate {
-		t.Fatalf("unexpected round 1 view: %+v", v)
-	}
-
-	// 第 2 轮：codex 修复为 B 通过，停在 verify(review_delivery)。
-	v, err = svc.ExecuteStep(ctx, StepRequest{RunDir: out, Source: "desktop"}, func(ev ProgressEvent) {
-		events = append(events, ev)
-	})
+	v, err = svc.RunPlan(ctx, PlanRequest{RunDir: out, OverridePlanner: "codex-cli"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.Stage != workflow.Verify || v.Gate != workflow.GateReviewDelivery || v.Progress.AttemptCount != 2 || !v.Actions.CanConfirmDelivery || !v.Actions.CanReturnCandidate || v.Actions.CanExecuteStep {
-		t.Fatalf("unexpected round 2 view: %+v", v)
+	if v.Progress.PlanRevision != 2 || v.PlanRevisions[1].PlannerProfile != "codex-cli" {
+		t.Fatalf("unexpected plan rev2 view: %+v", v)
 	}
-	if len(events) < 4 {
-		t.Fatalf("expected progress events, got %+v", events)
+	v, err = svc.ConfirmPlan(ctx, ConfirmPlanRequest{RunDir: out, Note: "go ahead"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Stage != workflow.Build || !v.Actions.CanExecuteStep {
+		t.Fatalf("unexpected confirm plan view: %+v", v)
 	}
 
-	// 旧候选无法确认交付。
-	if _, err := svc.ConfirmDelivery(ctx, out, task.SeedSHA); err == nil {
-		t.Fatal("expected stale candidate delivery to fail")
+	// Step 1: opencode-acp -> Verify fail (command_failed) -> build / review_rejection
+	v, err = svc.ExecuteStep(ctx, StepRequest{RunDir: out}, nil)
+	if err != nil {
+		t.Fatalf("step 1 should return business rejection view without error, got: %v", err)
+	}
+	if v.Stage != workflow.Build || v.Gate != workflow.GateReviewRejection || v.Attempts[0].Report.Reason != "command_failed" {
+		t.Fatalf("unexpected step 1 view: %+v", v)
 	}
 
+	// Step 2: 显式换手 codex-cli -> Verify pass -> Review reject -> build / review_rejection
+	v, err = svc.ExecuteStep(ctx, StepRequest{RunDir: out, OverrideBuilder: "codex-cli"}, nil)
+	if err != nil {
+		t.Fatalf("step 2 failed: %v", err)
+	}
+	if v.Stage != workflow.Build || v.Gate != workflow.GateReviewRejection || v.Attempts[1].BuilderProfile != "codex-cli" || v.Attempts[1].Review.Verdict != "reject" {
+		t.Fatalf("unexpected step 2 view: %+v", v)
+	}
+
+	// Step 3: Verify pass -> Review approve -> review / review_delivery
+	v, err = svc.ExecuteStep(ctx, StepRequest{RunDir: out, OverrideBuilder: "codex-cli"}, nil)
+	if err != nil {
+		t.Fatalf("step 3 failed: %v", err)
+	}
+	if v.Stage != workflow.Review || v.Gate != workflow.GateReviewDelivery || !v.Actions.CanConfirmDelivery {
+		t.Fatalf("unexpected step 3 view: %+v", v)
+	}
+
+	// ConfirmDelivery -> complete
 	v, err = svc.ConfirmDelivery(ctx, out, v.Candidate)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.Stage != workflow.Complete || v.Gate != workflow.GateNone || v.Actions.CanConfirmDelivery || v.Actions.CanReturnCandidate {
+	if v.Stage != workflow.Complete || v.Gate != workflow.GateNone {
 		t.Fatalf("unexpected complete view: %+v", v)
 	}
 
-	// 只读 Inspect 重载保持绝对进度一致。
+	// 核实跨调用重放 Inspect 字节一致。
 	reloaded, err := svc.Inspect(out)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Inspect replay failed: %v", err)
 	}
-	if reloaded.Stage != workflow.Complete || reloaded.Progress.AttemptCount != 2 || reloaded.Candidate != v.Candidate {
+	if reloaded.Stage != workflow.Complete || len(reloaded.Attempts) != 3 || len(reloaded.PlanRevisions) != 2 {
 		t.Fatalf("unexpected reloaded view: %+v", reloaded)
+	}
+	if seenBuilders[0] != "opencode-acp" || seenBuilders[1] != "codex-cli" || seenBuilders[2] != "codex-cli" {
+		t.Fatalf("unexpected builder handoff sequence: %v", seenBuilders)
 	}
 }
 
-func TestAppReturnCandidateAfterAcceptedAndFeedbackSanitized(t *testing.T) {
-	repo, out, task := makeRepoFixture(t, false)
-	ctx := t.Context()
+func TestAppWorkbenchV4CancelPersistsLastErrorAndUnlocks(t *testing.T) {
+	repo, out, task := makeRepoFixture(t)
+	started := make(chan struct{})
+	svc := newV4Service(scriptedInvoker{fn: func(ctx context.Context, req executor.InvokeRequest) (executor.InvokeResult, error) {
+		if req.Role == workflow.RolePlanner {
+			return executor.InvokeResult{Text: "# Plan\nEdit p.go."}, nil
+		}
+		close(started)
+		<-ctx.Done()
+		return executor.InvokeResult{}, ctx.Err()
+	}})
 
-	round := 0
-	var gotRound2Feedback string
-	svc := NewService(func(source string) (Builder, error) {
-		return &stubBuilder{
-			source: source,
-			fn: func(_ context.Context, dir string, _ workflow.Task, feedback string) error {
-				round++
-				if round == 2 {
-					gotRound2Feedback = feedback
-					return os.WriteFile(filepath.Join(dir, "p.go"), []byte("package p\n// refined\nfunc F() int { return 2 }\n"), 0o600)
-				}
-				return os.WriteFile(filepath.Join(dir, "p.go"), []byte("package p\nfunc F() int { return 2 }\n"), 0o600)
-			},
-		}, nil
+	if _, err := svc.Init(t.Context(), InitRequest{Repo: repo, OutDir: out, Task: &task}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RunPlan(t.Context(), PlanRequest{RunDir: out}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ConfirmPlan(t.Context(), ConfirmPlanRequest{RunDir: out}); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct {
+		view RunView
+		err  error
+	}, 1)
+	go func() {
+		v, err := svc.ExecuteStep(ctx, StepRequest{RunDir: out}, nil)
+		done <- struct {
+			view RunView
+			err  error
+		}{view: v, err: err}
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		cancel()
+		t.Fatal("builder did not start")
+	}
+	cancel()
+
+	res := <-done
+	var ae *AppError
+	if !errors.As(res.err, &ae) || ae.Code != "cancelled" {
+		t.Fatalf("expected cancelled AppError, got %+v (%v)", ae, res.err)
+	}
+	if res.view.StopReason != "cancelled" || res.view.LastError == nil || res.view.LastError.Code != "cancelled" || res.view.Lock.Held {
+		t.Fatalf("expected detached persisted cancelled snapshot and released lock, got: stop=%q lastErr=%+v lock=%+v",
+			res.view.StopReason, res.view.LastError, res.view.Lock)
+	}
+	// 确认 run.json 可通过 Inspect 完整重放且不含残留锁。
+	reloaded, err := svc.Inspect(out)
+	if err != nil {
+		t.Fatalf("Inspect after cancel failed: %v", err)
+	}
+	if reloaded.LastError == nil || reloaded.LastError.Code != "cancelled" || reloaded.Lock.Held {
+		t.Fatalf("unexpected reloaded cancelled state: %+v", reloaded)
+	}
+}
+
+func TestAppWorkbenchV4ReviewProtocolFaultAndScopeViolation(t *testing.T) {
+	t.Run("review_invalid_json_is_protocol_fault", func(t *testing.T) {
+		repo, out, task := makeRepoFixture(t)
+		svc := newV4Service(scriptedInvoker{fn: func(_ context.Context, req executor.InvokeRequest) (executor.InvokeResult, error) {
+			switch req.Role {
+			case workflow.RolePlanner:
+				return executor.InvokeResult{Text: "# Plan\nEdit p.go."}, nil
+			case workflow.RoleBuilder:
+				return executor.InvokeResult{Text: "done"}, os.WriteFile(filepath.Join(req.WorkDir, "p.go"), []byte("package p\nfunc F() int { return 2 }\n"), 0o600)
+			default:
+				return executor.InvokeResult{Text: "not valid json at all!"}, nil
+			}
+		}})
+		if _, err := svc.Init(t.Context(), InitRequest{Repo: repo, OutDir: out, Task: &task}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.RunPlan(t.Context(), PlanRequest{RunDir: out}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.ConfirmPlan(t.Context(), ConfirmPlanRequest{RunDir: out}); err != nil {
+			t.Fatal(err)
+		}
+		v, err := svc.ExecuteStep(t.Context(), StepRequest{RunDir: out}, nil)
+		var ae *AppError
+		if !errors.As(err, &ae) || ae.Code != "protocol" {
+			t.Fatalf("expected protocol fault on bad review JSON, got %+v (%v)", ae, err)
+		}
+		if v.StopReason != "protocol" || v.Stage != workflow.Review {
+			t.Fatalf("expected stopped in Review with protocol fault, got stage=%s stop=%s", v.Stage, v.StopReason)
+		}
 	})
 
-	v, err := svc.Init(ctx, InitRequest{Repo: repo, OutDir: out, Builder: "claude", Task: &task})
+	t.Run("reviewer_invoke_error_is_executor_not_protocol", func(t *testing.T) {
+		repo, out, task := makeRepoFixture(t)
+		svc := newV4Service(scriptedInvoker{fn: func(_ context.Context, req executor.InvokeRequest) (executor.InvokeResult, error) {
+			switch req.Role {
+			case workflow.RolePlanner:
+				return executor.InvokeResult{Text: "# Plan\nEdit p.go."}, nil
+			case workflow.RoleBuilder:
+				return executor.InvokeResult{Text: "done"}, os.WriteFile(filepath.Join(req.WorkDir, "p.go"), []byte("package p\nfunc F() int { return 2 }\n"), 0o600)
+			default:
+				return executor.InvokeResult{}, errors.New("auth required (-32000)")
+			}
+		}})
+		if _, err := svc.Init(t.Context(), InitRequest{Repo: repo, OutDir: out, Task: &task}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.RunPlan(t.Context(), PlanRequest{RunDir: out}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.ConfirmPlan(t.Context(), ConfirmPlanRequest{RunDir: out}); err != nil {
+			t.Fatal(err)
+		}
+		v, err := svc.ExecuteStep(t.Context(), StepRequest{RunDir: out}, nil)
+		var ae *AppError
+		if !errors.As(err, &ae) || ae.Code != "executor" {
+			t.Fatalf("expected executor fault on reviewer invoke error, got %+v (%v)", ae, err)
+		}
+		if v.StopReason != "executor" || v.Stage != workflow.Review {
+			t.Fatalf("expected stopped in Review with executor fault, got stage=%s stop=%s", v.Stage, v.StopReason)
+		}
+	})
+
+	t.Run("skip_reviewer_is_per_attempt_only", func(t *testing.T) {
+		repo, out, task := makeRepoFixture(t)
+		reviewCalled := 0
+		buildRound := 0
+		svc := newV4Service(scriptedInvoker{fn: func(_ context.Context, req executor.InvokeRequest) (executor.InvokeResult, error) {
+			switch req.Role {
+			case workflow.RolePlanner:
+				return executor.InvokeResult{Text: "# Plan\nEdit p.go."}, nil
+			case workflow.RoleBuilder:
+				buildRound++
+				code := "package p\nfunc F() int { return 2 }\n"
+				if buildRound == 2 {
+					code = "package p\n// r2\nfunc F() int { return 2 }\n"
+				}
+				return executor.InvokeResult{Text: "done"}, os.WriteFile(filepath.Join(req.WorkDir, "p.go"), []byte(code), 0o600)
+			default:
+				reviewCalled++
+				return executor.InvokeResult{Text: `{"verdict":"approve","summary":"ok","issues":[]}`}, nil
+			}
+		}})
+		if _, err := svc.Init(t.Context(), InitRequest{Repo: repo, OutDir: out, Task: &task}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.RunPlan(t.Context(), PlanRequest{RunDir: out}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.ConfirmPlan(t.Context(), ConfirmPlanRequest{RunDir: out}); err != nil {
+			t.Fatal(err)
+		}
+		// 第 1 轮传 SkipReviewer=true -> 跳过 review，但 run.Roles.Reviewer 必须保留 "codex-cli"。
+		v, err := svc.ExecuteStep(t.Context(), StepRequest{RunDir: out, SkipReviewer: true}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Stage != workflow.Verify || v.Gate != workflow.GateReviewDelivery || v.Roles.Reviewer != "codex-cli" || reviewCalled != 0 {
+			t.Fatalf("expected round 1 skip without clearing default reviewer, got stage=%s gate=%s reviewer=%q calls=%d", v.Stage, v.Gate, v.Roles.Reviewer, reviewCalled)
+		}
+		// 退回第 1 轮后第 2 轮不传 SkipReviewer -> 必须恢复执行默认 Reviewer。
+		if _, err := svc.ReturnCandidate(t.Context(), ReturnRequest{RunDir: out, Candidate: v.Candidate, Reason: "re-run with reviewer"}); err != nil {
+			t.Fatal(err)
+		}
+		v, err = svc.ExecuteStep(t.Context(), StepRequest{RunDir: out}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Stage != workflow.Review || v.Gate != workflow.GateReviewDelivery || reviewCalled != 1 {
+			t.Fatalf("expected round 2 to invoke default reviewer, got stage=%s gate=%s calls=%d", v.Stage, v.Gate, reviewCalled)
+		}
+	})
+
+	t.Run("builder_scope_violation", func(t *testing.T) {
+		repo, out, task := makeRepoFixture(t)
+		svc := newV4Service(scriptedInvoker{fn: func(_ context.Context, req executor.InvokeRequest) (executor.InvokeResult, error) {
+			if req.Role == workflow.RolePlanner {
+				return executor.InvokeResult{Text: "# Plan\nEdit p.go."}, nil
+			}
+			// 越界修改 go.mod。
+			return executor.InvokeResult{Text: "oops"}, os.WriteFile(filepath.Join(req.WorkDir, "outside.txt"), []byte("bad"), 0o600)
+		}})
+		if _, err := svc.Init(t.Context(), InitRequest{Repo: repo, OutDir: out, Task: &task}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.RunPlan(t.Context(), PlanRequest{RunDir: out}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.ConfirmPlan(t.Context(), ConfirmPlanRequest{RunDir: out}); err != nil {
+			t.Fatal(err)
+		}
+		v, err := svc.ExecuteStep(t.Context(), StepRequest{RunDir: out}, nil)
+		var ae *AppError
+		if !errors.As(err, &ae) || ae.Code != "scope_violation" {
+			t.Fatalf("expected scope_violation, got %+v (%v)", ae, err)
+		}
+		if v.StopReason != "scope_violation" {
+			t.Fatalf("expected stop_reason=scope_violation, got %+v", v)
+		}
+	})
+}
+
+func TestAppWorkbenchV4SkipReviewerAndProbeAgents(t *testing.T) {
+	repo, out, task := makeRepoFixture(t)
+	task.Roles.Reviewer = ""
+	svc := newV4Service(scriptedInvoker{fn: func(_ context.Context, req executor.InvokeRequest) (executor.InvokeResult, error) {
+		if req.Role == workflow.RolePlanner {
+			return executor.InvokeResult{Text: "# Plan\nEdit p.go."}, nil
+		}
+		return executor.InvokeResult{Text: "done"}, os.WriteFile(filepath.Join(req.WorkDir, "p.go"), []byte("package p\nfunc F() int { return 2 }\n"), 0o600)
+	}})
+	avail := svc.ProbeAgents(t.Context())
+	if len(avail) < 4 {
+		t.Fatalf("expected at least 4 probed profiles, got %d", len(avail))
+	}
+	if _, err := svc.Init(t.Context(), InitRequest{Repo: repo, OutDir: out, Task: &task}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RunPlan(t.Context(), PlanRequest{RunDir: out}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ConfirmPlan(t.Context(), ConfirmPlanRequest{RunDir: out}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := svc.ExecuteStep(t.Context(), StepRequest{RunDir: out}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err = svc.ConfirmTask(ctx, out, v.SpecSHA256)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v, err = svc.ExecuteStep(ctx, StepRequest{RunDir: out}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	firstCandidate := v.Candidate
 	if v.Stage != workflow.Verify || v.Gate != workflow.GateReviewDelivery {
-		t.Fatalf("expected review_delivery, got %+v", v)
+		t.Fatalf("expected Verify/GateReviewDelivery when reviewer skipped, got %+v", v)
 	}
-
-	longReason := "需要修改注释\n\t" + strings.Repeat("甲", 400)
-	v, err = svc.ReturnCandidate(ctx, ReturnRequest{RunDir: out, Candidate: firstCandidate, Reason: longReason, StopAfter: false})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v.Stage != workflow.Build || v.Gate != workflow.GateReviewRejection || !v.Actions.CanExecuteStep {
-		t.Fatalf("expected review_rejection after human return, got %+v", v)
-	}
-
-	v, err = svc.ExecuteStep(ctx, StepRequest{RunDir: out}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(gotRound2Feedback) == 0 || len(gotRound2Feedback) > 800 || strings.ContainsAny(gotRound2Feedback, "\r\n\t") {
-		t.Fatalf("expected sanitized feedback <= 800 bytes, got len=%d %q", len(gotRound2Feedback), gotRound2Feedback)
-	}
-	if _, err := svc.ConfirmDelivery(ctx, out, firstCandidate); err == nil {
-		t.Fatal("expected old candidate to fail ConfirmDelivery for round 2")
-	}
-	v, err = svc.ConfirmDelivery(ctx, out, v.Candidate)
+	v, err = svc.ConfirmDelivery(t.Context(), out, v.Candidate)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if v.Stage != workflow.Complete {
-		t.Fatalf("expected complete, got %+v", v)
+		t.Fatalf("expected Complete, got %+v", v)
 	}
-}
-
-func TestAppRunLockConcurrency(t *testing.T) {
-	repo, out, task := makeRepoFixture(t, false)
-	ctx := t.Context()
-	svc := NewService(nil)
-
-	v, err := svc.Init(ctx, InitRequest{Repo: repo, OutDir: out, Builder: "codex", Task: &task})
+	// 确认 run.json 规范解码无误。
+	raw, err := os.ReadFile(filepath.Join(out, "run.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	lockBody := `{"pid":424242,"source":"cli","operation":"step","started_at":"2026-12-16T15:00:00Z"}`
-	if err := os.WriteFile(filepath.Join(out, "run.lock"), []byte(lockBody), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	// 并发写操作必须返回 AppError{Code: "run_locked", Retryable: true}。
-	_, err = svc.ConfirmTask(ctx, out, v.SpecSHA256)
-	var appErr *AppError
-	if !errors.As(err, &appErr) || appErr.Code != "run_locked" || !appErr.Retryable || !strings.Contains(appErr.Detail, "424242") {
-		t.Fatalf("expected run_locked with holder PID, got %+v (%v)", appErr, err)
-	}
-
-	// 只读 Inspect 仍可成功并标明 Lock.Held=true 与动作禁用。
-	inspected, err := svc.Inspect(out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !inspected.Lock.Held || inspected.Lock.PID != 424242 || inspected.Actions.CanConfirmTask {
-		t.Fatalf("expected locked inspect view with disabled actions, got %+v", inspected)
-	}
-}
-
-func TestAppCancelDetachedFinalizationAndLockRelease(t *testing.T) {
-	repo, out, task := makeRepoFixture(t, false)
-	ctx, cancel := context.WithCancel(t.Context())
-
-	started := make(chan struct{})
-	svc := NewService(func(source string) (Builder, error) {
-		return &stubBuilder{
-			source: source,
-			fn: func(bctx context.Context, _ string, _ workflow.Task, _ string) error {
-				close(started)
-				<-bctx.Done()
-				return bctx.Err()
-			},
-		}, nil
-	})
-
-	initView, err := svc.Init(t.Context(), InitRequest{Repo: repo, OutDir: out, Builder: "claude", Task: &task})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.ConfirmTask(t.Context(), out, initView.SpecSHA256); err != nil {
-		t.Fatal(err)
-	}
-
-	done := make(chan error, 1)
-	var stepView RunView
-	go func() {
-		view, err := svc.ExecuteStep(ctx, StepRequest{RunDir: out, Source: "desktop"}, nil)
-		stepView = view
-		done <- err
-	}()
-
-	<-started
-	lockData, err := os.ReadFile(filepath.Join(out, "run.lock"))
-	if err != nil {
-		t.Fatalf("expected active run.lock during execution: %v", err)
-	}
-	var lockRec lockRecord
-	if err := json.Unmarshal(lockData, &lockRec); err != nil {
-		t.Fatalf("active run.lock must be valid json: %v (%s)", err, lockData)
-	}
-	if lockRec.PID != os.Getpid() || lockRec.Host == "" || len(lockRec.LockID) != 32 || lockRec.Source != "desktop" || lockRec.Operation != "step" {
-		t.Fatalf("unexpected acquired lock record: %+v", lockRec)
-	}
-	cancel()
-
-	var stepErr error
-	select {
-	case stepErr = <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("ExecuteStep did not return after cancellation")
-	}
-
-	var appErr *AppError
-	if !errors.As(stepErr, &appErr) || appErr.Code != "cancelled" || appErr.Retryable {
-		t.Fatalf("expected cancelled AppError, got %+v (%v)", appErr, stepErr)
-	}
-	if appErr.SuggestedAction != ActionNone {
-		t.Fatalf("cancelled error must carry mapped suggested action, got %+v", appErr)
-	}
-	if stepView.RunDir != out || stepView.StopReason != "cancelled" {
-		t.Fatalf("step failure must return latest view snapshot, got %+v", stepView)
-	}
-	envelope := NewErrorEnvelope("wb step", &stepView, appErr)
-	if envelope.OK || envelope.Data == nil || envelope.Data.StopReason != "cancelled" || envelope.Error == nil || envelope.Error.Code != "cancelled" {
-		t.Fatalf("step failure envelope must keep view and error, got %+v", envelope)
-	}
-
-	// run.lock 必须已删除。
-	if _, err := os.Stat(filepath.Join(out, "run.lock")); !os.IsNotExist(err) {
-		t.Fatalf("expected run.lock to be removed after cancellation, stat err=%v", err)
-	}
-
-	// run.json 必须原子写入 stop_reason="cancelled" 与 last_error。
-	inspected, err := svc.Inspect(out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if inspected.StopReason != "cancelled" || inspected.LastError == nil || inspected.LastError.Code != "cancelled" || inspected.Lock.Held || inspected.Lock.Status != LockUnlocked {
-		t.Fatalf("expected cancelled persisted state, got %+v", inspected)
-	}
-}
-
-func TestAppEvidenceTamperAndReadEvidenceLogBounds(t *testing.T) {
-	repo, out, task := makeRepoFixture(t, true)
-	ctx := t.Context()
-	svc := NewService(nil)
-
-	v, err := svc.Init(ctx, InitRequest{Repo: repo, OutDir: out, Builder: "codex", Task: &task})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.ConfirmTask(ctx, out, v.SpecSHA256); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.ExecuteStep(ctx, StepRequest{RunDir: out}, nil); err != nil {
-		t.Fatal(err)
-	}
-
-	// ReadEvidenceLog 拒绝越界参数、非法流名与未记录轮次（按实录轮次校验，不再写死 1..2）。
-	for _, bad := range []struct {
-		attempt int
-		stream  string
-		offset  int64
-	}{
-		{0, "stdout", 0},
-		{2, "stdout", 0},
-		{3, "stdout", 0},
-		{1, "../task.json", 0},
-		{1, "other", 0},
-		{1, "stdout", -1},
-	} {
-		if _, err := svc.ReadEvidenceLog(out, bad.attempt, bad.stream, bad.offset, 1024); err == nil {
-			t.Fatalf("expected invalid ReadEvidenceLog(%+v) to fail", bad)
-		}
-	}
-
-	// ReadEvidenceLog 作为 ReadLog 的兼容包装可读取已记录轮次的真实 stdout 日志。
-	chunk, err := svc.ReadEvidenceLog(out, 1, "stdout", 0, 1024*1024)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if chunk.Total == 0 || !chunk.EOF || chunk.Content == "" {
-		t.Fatalf("unexpected stdout chunk: %+v", chunk)
-	}
-
-	// 篡改 attempts/1/stdout.log 后 Inspect 必须拒绝。
-	if err := os.WriteFile(filepath.Join(out, "attempts", "1", "stdout.log"), []byte("tampered"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.Inspect(out); err == nil {
-		t.Fatal("expected Inspect to reject tampered stdout.log")
-	}
-}
-
-// TestAppStepFailureCarriesWorkbenchSnapshot 覆盖失败快照兜底下沉到 app 层：
-// ExecuteStep 前置校验失败时返回最新工作台视图，非工作台记录与不可读目录保持零值，
-// 使 CLI 与桌面桥接共享同一策略而不是各自补 Inspect。
-func TestAppStepFailureCarriesWorkbenchSnapshot(t *testing.T) {
-	repo, out, task := makeRepoFixture(t, false)
-	svc := NewService(nil)
-
-	if _, err := svc.Init(t.Context(), InitRequest{Repo: repo, OutDir: out, Builder: "claude", Task: &task}); err != nil {
-		t.Fatal(err)
-	}
-
-	// 1. 锁冲突：失败返回仍带回锁状态的最新视图，调用方据此提示刷新。
-	host, err := os.Hostname()
-	if err != nil {
-		t.Fatal(err)
-	}
-	lockBody, err := json.Marshal(map[string]any{
-		"pid":        os.Getpid(),
-		"host":       host,
-		"lock_id":    "app-failure-view-lock",
-		"source":     "cli",
-		"operation":  "step",
-		"started_at": time.Date(2026, 12, 16, 15, 0, 0, 0, time.UTC),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(out, "run.lock"), lockBody, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	lockedView, err := svc.ExecuteStep(t.Context(), StepRequest{RunDir: out}, nil)
-	var appErr *AppError
-	if !errors.As(err, &appErr) || appErr.Code != "run_locked" {
-		t.Fatalf("expected run_locked, got %+v (%v)", appErr, err)
-	}
-	if lockedView.RunDir != out || lockedView.Lock.Status != LockActive || lockedView.Stage != workflow.Intake {
-		t.Fatalf("expected failure view carrying active lock, got %+v", lockedView)
-	}
-	if err := os.Remove(filepath.Join(out, "run.lock")); err != nil {
-		t.Fatal(err)
-	}
-
-	// 2. 闸门不符：视图在解锁后补拍，锁状态与磁盘一致。
-	gateView, err := svc.ExecuteStep(t.Context(), StepRequest{RunDir: out}, nil)
-	if !errors.As(err, &appErr) || appErr.Code != "stale_gate" {
-		t.Fatalf("expected stale_gate, got %+v (%v)", appErr, err)
-	}
-	if gateView.RunDir != out || gateView.Stage != workflow.Intake || gateView.Lock.Status != LockUnlocked {
-		t.Fatalf("expected unlocked failure view at intake, got %+v", gateView)
-	}
-
-	// 3. 非工作台记录（v1 模拟）被拒绝且不得冒充失败快照。
-	legacy := t.TempDir()
-	legacyRun := []byte(`{"schema_version":1,"mode":"simulation","stage":"build","brief":"legacy","acceptance":"legacy","events":[]}`)
-	if err := os.WriteFile(filepath.Join(legacy, "run.json"), legacyRun, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	legacyView, err := svc.ExecuteStep(t.Context(), StepRequest{RunDir: legacy}, nil)
-	if err == nil {
-		t.Fatal("expected step failure on legacy v1 run dir")
-	}
-	if legacyView.RunDir != "" {
-		t.Fatalf("legacy v1 run must not be attached as failure view, got %+v", legacyView)
+	var snap workbenchSnapshot
+	if err := json.Unmarshal(raw, &snap); err != nil || snap.SchemaVersion != 4 {
+		t.Fatalf("unexpected run.json: %v %+v", err, snap)
 	}
 }

@@ -21,7 +21,7 @@ func main() {
 }
 
 func execute(args []string, out io.Writer) error {
-	return executeWithService(args, out, app.NewService(nil))
+	return executeWithService(args, out, app.NewService())
 }
 
 func executeWithService(args []string, out io.Writer, svc *app.Service) error {
@@ -38,7 +38,7 @@ func executeWithContext(ctx context.Context, args []string, out io.Writer, svc *
 		ctx = context.Background()
 	}
 	if svc == nil {
-		svc = app.NewService(nil)
+		svc = app.NewService()
 	}
 	if args[0] != "wb" {
 		return errors.New(usage)

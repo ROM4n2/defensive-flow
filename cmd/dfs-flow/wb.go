@@ -17,7 +17,7 @@ import (
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
-const wbUsage = "wb <repo|init|inspect|confirm|step|diff|logs|deliver|return|unlock> [flags]"
+const wbUsage = "wb <repo|agents|init|plan|confirm-plan|return-plan|step|diff|logs|deliver|return|inspect|unlock> [flags]"
 
 const repoQueryTimeout = 30 * time.Second
 
@@ -37,6 +37,14 @@ func (e silentExitError) Unwrap() error {
 	return e.err
 }
 
+type multiStringFlag []string
+
+func (m *multiStringFlag) String() string { return strings.Join(*m, ",") }
+func (m *multiStringFlag) Set(val string) error {
+	*m = append(*m, val)
+	return nil
+}
+
 func runWorkbenchCLI(ctx context.Context, args []string, out io.Writer, svc *app.Service) error {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
 		_, err := fmt.Fprintln(out, "usage: dfs-flow "+wbUsage)
@@ -45,12 +53,18 @@ func runWorkbenchCLI(ctx context.Context, args []string, out io.Writer, svc *app
 	switch args[0] {
 	case "repo":
 		return wbRepo(ctx, args[1:], out, svc)
+	case "agents":
+		return wbAgents(ctx, args[1:], out, svc)
 	case "init":
 		return wbInit(ctx, args[1:], out, svc)
 	case "inspect":
 		return wbInspect(args[1:], out, svc)
-	case "confirm":
-		return wbConfirm(ctx, args[1:], out, svc)
+	case "plan":
+		return wbPlan(ctx, args[1:], out, svc)
+	case "confirm-plan":
+		return wbConfirmPlan(ctx, args[1:], out, svc)
+	case "return-plan":
+		return wbReturnPlan(ctx, args[1:], out, svc)
 	case "step":
 		return wbStep(ctx, args[1:], out, svc)
 	case "diff":
@@ -85,50 +99,74 @@ func wbRepo(ctx context.Context, args []string, out io.Writer, svc *app.Service)
 	return emitWorkbenchResult(out, "wb repo", *asJSON, info, false, err, writeRepoText)
 }
 
+func wbAgents(ctx context.Context, args []string, out io.Writer, svc *app.Service) error {
+	fs := flag.NewFlagSet("wb agents", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "emit JSON")
+	wantJSON, err := parseWorkbenchFlags(fs, args)
+	if err != nil {
+		return emitWorkbenchInputError(out, "wb agents", wantJSON || *asJSON, err)
+	}
+	if fs.NArg() != 0 {
+		return emitWorkbenchInputError(out, "wb agents", wantJSON || *asJSON, errors.New("usage: dfs-flow wb agents [--json]"))
+	}
+	avail := svc.ProbeAgents(ctx)
+	return emitWorkbenchResult(out, "wb agents", *asJSON, avail, false, nil, writeAgentsText)
+}
+
 func wbInit(ctx context.Context, args []string, out io.Writer, svc *app.Service) error {
 	fs := flag.NewFlagSet("wb init", flag.ContinueOnError)
 	repo := fs.String("repo", "", "repository")
-	spec := fs.String("spec", "", "task.json path")
+	spec := fs.String("spec", "", "task.json path (schema_version=4)")
 	outDir := fs.String("out", "", "new run directory")
-	builder := fs.String("builder", "claude", "claude or codex")
 	brief := fs.String("brief", "", "task brief")
 	acceptance := fs.String("acceptance", "", "acceptance criteria")
-	adr := fs.String("adr", "", "ADR reference")
-	plan := fs.String("plan", "", "plan reference")
-	editPath := fs.String("edit-path", "", "editable go file")
-	pkg := fs.String("package", "", "target Go package")
-	testName := fs.String("test", "", "target Go test")
-	baseSHA := fs.String("base-sha", "", "base commit SHA")
-	seedSHA := fs.String("seed-sha", "", "optional seed commit SHA")
+	baseSHA := fs.String("base-sha", "", "base commit SHA (default: repo HEAD)")
 	revision := fs.String("revision", "1", "task revision")
+	planner := fs.String("planner", "codex-cli", "planner agent profile ID")
+	builder := fs.String("builder", "opencode-acp", "builder agent profile ID")
+	reviewer := fs.String("reviewer", "", "optional reviewer agent profile ID (empty skips review)")
+	verifyKind := fs.String("verify-kind", workflow.VerifyKindCommand, "command or go-test")
+	var verifyCmd multiStringFlag
+	fs.Var(&verifyCmd, "verify-cmd", "explicit verify argv element (repeatable)")
+	pkg := fs.String("package", "", "target Go package (go-test mode)")
+	testName := fs.String("test", "", "target Go test (go-test mode)")
+	var scope multiStringFlag
+	fs.Var(&scope, "scope", "allowed relative path prefix (repeatable)")
+	maxAttempts := fs.Int("max-attempts", workflow.DefaultMaxAttempts, "max builder attempts")
 	asJSON := fs.Bool("json", false, "emit JSON")
 	wantJSON, err := parseWorkbenchFlags(fs, args)
 	if err != nil {
 		return emitWorkbenchInputError(out, "wb init", wantJSON || *asJSON, err)
 	}
 	if fs.NArg() != 0 || *repo == "" || *outDir == "" {
-		return emitWorkbenchInputError(out, "wb init", wantJSON || *asJSON, errors.New("usage: dfs-flow wb init --repo REPO (--spec TASK | --brief ... --acceptance ... --adr ... --plan ... --edit-path ... --package ... --test ... --base-sha ...) --out NEW_DIR [--builder claude|codex] [--json]"))
+		return emitWorkbenchInputError(out, "wb init", wantJSON || *asJSON, errors.New("usage: dfs-flow wb init --repo REPO --out NEW_DIR (--spec TASK | --brief ... --acceptance ... --planner ... --builder ... --verify-cmd ...) [--json]"))
 	}
 	req := app.InitRequest{
 		Repo:     *repo,
 		OutDir:   *outDir,
-		Builder:  *builder,
 		Source:   "cli",
 		SpecPath: *spec,
 	}
 	if *spec == "" {
 		req.Task = &workflow.Task{
-			SchemaVersion: 1,
+			SchemaVersion: workflow.TaskSchemaVersion,
 			Revision:      *revision,
 			Brief:         *brief,
 			Acceptance:    *acceptance,
-			ADR:           *adr,
-			Plan:          *plan,
 			BaseSHA:       *baseSHA,
-			SeedSHA:       *seedSHA,
-			EditPath:      *editPath,
-			Package:       *pkg,
-			Test:          *testName,
+			Scope:         []string(scope),
+			Verify: workflow.VerifySpec{
+				Kind:    *verifyKind,
+				Command: []string(verifyCmd),
+				Package: *pkg,
+				Test:    *testName,
+			},
+			Roles: workflow.RoleBindings{
+				Planner:  *planner,
+				Builder:  *builder,
+				Reviewer: *reviewer,
+			},
+			MaxAttempts: *maxAttempts,
 		}
 	}
 	view, err := svc.Init(ctx, req)
@@ -150,47 +188,91 @@ func wbInspect(args []string, out io.Writer, svc *app.Service) error {
 	return emitWorkbenchResult(out, "wb inspect", *asJSON, view, false, err, writeWorkbenchViewText)
 }
 
-func wbConfirm(ctx context.Context, args []string, out io.Writer, svc *app.Service) error {
-	fs := flag.NewFlagSet("wb confirm", flag.ContinueOnError)
+func wbPlan(ctx context.Context, args []string, out io.Writer, svc *app.Service) error {
+	fs := flag.NewFlagSet("wb plan", flag.ContinueOnError)
 	dir := fs.String("dir", "", "run directory")
-	confirmSHA := fs.String("confirm", "", "task spec sha256")
-	runNow := fs.Bool("run", false, "execute first step after confirming")
+	planner := fs.String("planner", "", "optional override planner profile ID")
 	asJSON := fs.Bool("json", false, "emit JSON")
 	wantJSON, err := parseWorkbenchFlags(fs, args)
 	if err != nil {
-		return emitWorkbenchInputError(out, "wb confirm", wantJSON || *asJSON, err)
+		return emitWorkbenchInputError(out, "wb plan", wantJSON || *asJSON, err)
 	}
-	if fs.NArg() != 0 || *dir == "" || *confirmSHA == "" {
-		return emitWorkbenchInputError(out, "wb confirm", wantJSON || *asJSON, errors.New("usage: dfs-flow wb confirm --dir RUN_DIR --confirm SHA256 [--run] [--json]"))
+	if fs.NArg() != 0 || *dir == "" {
+		return emitWorkbenchInputError(out, "wb plan", wantJSON || *asJSON, errors.New("usage: dfs-flow wb plan --dir RUN_DIR [--planner PROFILE] [--json]"))
 	}
-	view, err := svc.ConfirmTask(ctx, *dir, *confirmSHA)
+	planCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	view, err := svc.RunPlan(planCtx, app.PlanRequest{
+		RunDir:          *dir,
+		OverridePlanner: *planner,
+		Source:          "cli",
+	}, nil)
+	return emitWorkbenchResult(out, "wb plan", *asJSON, view, view.RunDir != "", err, writeWorkbenchViewText)
+}
+
+func wbConfirmPlan(ctx context.Context, args []string, out io.Writer, svc *app.Service) error {
+	fs := flag.NewFlagSet("wb confirm-plan", flag.ContinueOnError)
+	dir := fs.String("dir", "", "run directory")
+	note := fs.String("note", "", "optional human note")
+	asJSON := fs.Bool("json", false, "emit JSON")
+	wantJSON, err := parseWorkbenchFlags(fs, args)
 	if err != nil {
-		return emitWorkbenchResult(out, "wb confirm", *asJSON, view, false, err, writeWorkbenchViewText)
+		return emitWorkbenchInputError(out, "wb confirm-plan", wantJSON || *asJSON, err)
 	}
-	if *runNow {
-		stepCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		stepView, stepErr := svc.ExecuteStep(stepCtx, app.StepRequest{RunDir: *dir, Source: "cli"}, nil)
-		return emitWorkbenchResult(out, "wb confirm", *asJSON, stepView, stepView.RunDir != "", stepErr, writeWorkbenchViewText)
+	if fs.NArg() != 0 || *dir == "" {
+		return emitWorkbenchInputError(out, "wb confirm-plan", wantJSON || *asJSON, errors.New("usage: dfs-flow wb confirm-plan --dir RUN_DIR [--note TEXT] [--json]"))
 	}
-	return emitWorkbenchResult(out, "wb confirm", *asJSON, view, false, nil, writeWorkbenchViewText)
+	view, err := svc.ConfirmPlan(ctx, app.ConfirmPlanRequest{
+		RunDir: *dir,
+		Note:   *note,
+		Source: "cli",
+	})
+	return emitWorkbenchResult(out, "wb confirm-plan", *asJSON, view, false, err, writeWorkbenchViewText)
+}
+
+func wbReturnPlan(ctx context.Context, args []string, out io.Writer, svc *app.Service) error {
+	fs := flag.NewFlagSet("wb return-plan", flag.ContinueOnError)
+	dir := fs.String("dir", "", "run directory")
+	reason := fs.String("reason", "", "return feedback for planner")
+	asJSON := fs.Bool("json", false, "emit JSON")
+	wantJSON, err := parseWorkbenchFlags(fs, args)
+	if err != nil {
+		return emitWorkbenchInputError(out, "wb return-plan", wantJSON || *asJSON, err)
+	}
+	if fs.NArg() != 0 || *dir == "" || strings.TrimSpace(*reason) == "" {
+		return emitWorkbenchInputError(out, "wb return-plan", wantJSON || *asJSON, errors.New("usage: dfs-flow wb return-plan --dir RUN_DIR --reason TEXT [--json]"))
+	}
+	view, err := svc.ReturnPlan(ctx, app.ReturnPlanRequest{
+		RunDir: *dir,
+		Reason: *reason,
+		Source: "cli",
+	})
+	return emitWorkbenchResult(out, "wb return-plan", *asJSON, view, false, err, writeWorkbenchViewText)
 }
 
 func wbStep(ctx context.Context, args []string, out io.Writer, svc *app.Service) error {
 	fs := flag.NewFlagSet("wb step", flag.ContinueOnError)
 	dir := fs.String("dir", "", "run directory")
-	builder := fs.String("builder", "", "optional builder check (claude|codex)")
+	builder := fs.String("builder", "", "optional override builder profile ID")
+	reviewer := fs.String("reviewer", "", "optional override reviewer profile ID")
+	skipReviewer := fs.Bool("skip-reviewer", false, "skip reviewer for this attempt")
 	asJSON := fs.Bool("json", false, "emit JSON")
 	wantJSON, err := parseWorkbenchFlags(fs, args)
 	if err != nil {
 		return emitWorkbenchInputError(out, "wb step", wantJSON || *asJSON, err)
 	}
 	if fs.NArg() != 0 || *dir == "" {
-		return emitWorkbenchInputError(out, "wb step", wantJSON || *asJSON, errors.New("usage: dfs-flow wb step --dir RUN_DIR [--builder claude|codex] [--json]"))
+		return emitWorkbenchInputError(out, "wb step", wantJSON || *asJSON, errors.New("usage: dfs-flow wb step --dir RUN_DIR [--builder PROFILE] [--reviewer PROFILE | --skip-reviewer] [--json]"))
 	}
 	stepCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	view, err := svc.ExecuteStep(stepCtx, app.StepRequest{RunDir: *dir, Builder: *builder, Source: "cli"}, nil)
+	view, err := svc.ExecuteStep(stepCtx, app.StepRequest{
+		RunDir:           *dir,
+		OverrideBuilder:  *builder,
+		OverrideReviewer: *reviewer,
+		SkipReviewer:     *skipReviewer,
+		Source:           "cli",
+	}, nil)
 	return emitWorkbenchResult(out, "wb step", *asJSON, view, view.RunDir != "", err, writeWorkbenchViewText)
 }
 
@@ -285,12 +367,11 @@ func wbReturn(ctx context.Context, args []string, out io.Writer, svc *app.Servic
 		return emitWorkbenchResult(out, "wb return", *asJSON, app.RunView{}, false, err, writeWorkbenchViewText)
 	}
 	var view app.RunView
-	if current.Stage == workflow.Intake && current.Gate == workflow.GateConfirmTask {
-		// 任务确认闸门退回的是任务本身（无候选可比），显式拒绝 --candidate 而不是静默忽略。
+	if current.Stage == workflow.Plan && current.Gate == workflow.GateConfirmPlan {
 		if *candidate != "" {
-			return emitWorkbenchInputError(out, "wb return", *asJSON, errors.New("任务确认闸门只退回任务，不接受 --candidate；确认任务后请用 wb return --candidate 退回候选，失败复核闸门还需 --stop"))
+			return emitWorkbenchInputError(out, "wb return", *asJSON, errors.New("方案确认闸门不接受 --candidate"))
 		}
-		view, err = svc.ReturnTask(ctx, *dir, *reason)
+		view, err = svc.ReturnPlan(ctx, app.ReturnPlanRequest{RunDir: *dir, Reason: *reason, Source: "cli"})
 	} else {
 		view, err = svc.ReturnCandidate(ctx, app.ReturnRequest{
 			RunDir:    *dir,
@@ -325,15 +406,11 @@ func wbUnlock(ctx context.Context, args []string, out io.Writer, svc *app.Servic
 	return emitWorkbenchResult(out, "wb unlock", *asJSON, res, res.RunDir != "", err, writeUnlockText)
 }
 
-// parseWorkbenchFlags 解析子命令参数并返回 JSON 意图。
-// 只有在 flag 解析真正会读取的位置上出现 --json 才算 JSON 意图：被其他 flag 当作值的 --json
-// （如 --builder --json）与写在 -- 终止符之后的 --json 都按位置参数处理，不触发 JSON 封套。
 func parseWorkbenchFlags(fs *flag.FlagSet, args []string) (bool, error) {
 	fs.SetOutput(io.Discard)
 	return jsonFlagIntent(fs, args), fs.Parse(args)
 }
 
-// jsonFlagIntent 按 flag 解析的停止点扫描后续 token，判断用户是否显式要求 JSON 输出。
 func jsonFlagIntent(fs *flag.FlagSet, args []string) bool {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -341,23 +418,20 @@ func jsonFlagIntent(fs *flag.FlagSet, args []string) bool {
 			return false
 		}
 		if len(arg) < 2 || arg[0] != '-' {
-			// 解析在此停止，之后的 token 全部是位置参数；末尾 --json 仍视为 JSON 意图。
 			return hasJSONFlag(args[i+1:])
 		}
 		name := strings.TrimLeft(arg, "-")
 		if strings.Contains(name, "=") {
-			// 自带取值，不消费下一个 token。
 			continue
 		}
 		def := fs.Lookup(name)
 		if def == nil {
-			// 未知 flag 会让解析失败，其后 token 仍按 JSON 意图扫描。
 			return hasJSONFlag(args[i+1:])
 		}
 		if bf, ok := def.Value.(interface{ IsBoolFlag() bool }); ok && bf.IsBoolFlag() {
 			continue
 		}
-		i++ // 跳过被该 flag 消费的取值。
+		i++
 	}
 	return false
 }
@@ -416,15 +490,31 @@ func emitWorkbenchResult[T any](out io.Writer, command string, asJSON bool, data
 }
 
 func writeWorkbenchViewText(out io.Writer, view app.RunView) error {
-	_, err := fmt.Fprintf(out, "模式：工作台 | 阶段：%s | 闸门：%s | 候选：%s | 轮次：%d/%d | 锁：%s | 停止原因：%s\n运行目录：%s\n任务摘要：%s\n",
-		view.Stage, view.Gate, view.Candidate, view.Progress.AttemptCount, view.Progress.AttemptLimit, view.Lock.Status, view.StopReason, view.RunDir, view.SpecSHA256)
+	_, err := fmt.Fprintf(out, "模式：工作台(v%d) | 阶段：%s | 闸门：%s | 候选：%s | 方案：%d | 轮次：%d/%d | 锁：%s | 停止原因：%s\n角色：planner=%s builder=%s reviewer=%s\n运行目录：%s\n任务摘要：%s\n",
+		view.SchemaVersion, view.Stage, view.Gate, view.Candidate, view.Progress.PlanRevision, view.Progress.AttemptCount, view.Progress.AttemptLimit, view.Lock.Status, view.StopReason,
+		view.Roles.Planner, view.Roles.Builder, view.Roles.Reviewer, view.RunDir, view.SpecSHA256)
 	return err
 }
 
 func writeRepoText(out io.Writer, info app.RepoInfo) error {
-	_, err := fmt.Fprintf(out, "仓库：%s\n分支：%s | HEAD：%s | 洁净：%v | go.mod：%v | 可编辑文件：%d\n",
+	_, err := fmt.Fprintf(out, "仓库：%s\n分支：%s | HEAD：%s | 洁净：%v | go.mod：%v | 已跟踪文件：%d\n",
 		info.Root, info.Branch, info.HeadSHA, info.Clean, info.HasGoMod, len(info.EditPaths))
 	return err
+}
+
+func writeAgentsText(out io.Writer, avail []app.AgentAvailability) error {
+	for _, a := range avail {
+		status := "missing"
+		detail := a.Error
+		if a.Available {
+			status = "ok"
+			detail = a.ResolvedPath
+		}
+		if _, err := fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\n", a.Profile.ID, a.Profile.Protocol, a.Profile.Driver, status, detail); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func writeDiffText(out io.Writer, diff app.DiffView) error {

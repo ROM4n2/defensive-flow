@@ -129,7 +129,8 @@ func TestArchitectureGuardrails(t *testing.T) {
 		violations = append(violations, "internal/trial directory must be deleted")
 	}
 
-	// 规则 6：根模块 go.mod 外部依赖必须符合 ADR-0006 白名单（仅允许 golang.org/x/*）。
+	// 规则 6：根模块 go.mod 外部依赖必须符合 ADR-0006/ADR-0007 白名单
+	// （仅允许 golang.org/x/* 与精确模块 github.com/coder/acp-go-sdk）。
 	goModData, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
 		t.Fatal(err)
@@ -166,13 +167,40 @@ func TestArchitectureGuardrails(t *testing.T) {
 		if mod == "" {
 			continue
 		}
-		if !strings.HasPrefix(mod, "golang.org/x/") {
-			violations = append(violations, "disallowed root go.mod dependency (ADR-0006 whitelist): "+mod)
+		if !isAllowedRootModule(mod) {
+			violations = append(violations, "disallowed root go.mod dependency (ADR-0006/ADR-0007 whitelist): "+mod)
 		}
 	}
 
 	if len(violations) > 0 {
 		t.Fatalf("architecture guardrail violations:\n- %s", strings.Join(violations, "\n- "))
+	}
+}
+
+func isAllowedRootModule(mod string) bool {
+	return strings.HasPrefix(mod, "golang.org/x/") || mod == "github.com/coder/acp-go-sdk"
+}
+
+func TestIsAllowedRootModule(t *testing.T) {
+	allowed := []string{
+		"golang.org/x/sys",
+		"golang.org/x/sync",
+		"github.com/coder/acp-go-sdk",
+	}
+	for _, mod := range allowed {
+		if !isAllowedRootModule(mod) {
+			t.Errorf("expected %q to be allowed", mod)
+		}
+	}
+	rejected := []string{
+		"github.com/coder/acp-go-sdk/subpkg",
+		"github.com/coder/acp-go-sdk-fork",
+		"github.com/example/other",
+	}
+	for _, mod := range rejected {
+		if isAllowedRootModule(mod) {
+			t.Errorf("expected %q to be rejected", mod)
+		}
 	}
 }
 

@@ -22,9 +22,9 @@ type auditRecordForTest struct {
 
 func newLockTestRun(t *testing.T) (*Service, string, string) {
 	t.Helper()
-	repo, out, task := makeRepoFixture(t, false)
-	svc := NewService(nil)
-	view, err := svc.Init(context.Background(), InitRequest{Repo: repo, OutDir: out, Builder: "codex", Task: &task})
+	repo, out, task := makeRepoFixture(t)
+	svc := NewService()
+	view, err := svc.Init(context.Background(), InitRequest{Repo: repo, OutDir: out, Task: &task})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestLockStatusProbeMatrixAndCanUnlockStale(t *testing.T) {
 		if view.Actions.CanUnlockStale != wantUnlock {
 			t.Fatalf("%s: CanUnlockStale = %v, want %v", name, view.Actions.CanUnlockStale, wantUnlock)
 		}
-		if view.Actions.CanConfirmTask || view.Actions.CanExecuteStep || view.Actions.CanConfirmDelivery {
+		if view.Actions.CanRunPlan || view.Actions.CanConfirmPlan || view.Actions.CanExecuteStep || view.Actions.CanConfirmDelivery {
 			t.Fatalf("%s: held lock must disable stage actions, got %+v", name, view.Actions)
 		}
 		return view
@@ -199,8 +199,9 @@ func TestAcquireRunLockSuggestedActionForStaleAndActive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_ = specSHA
 
-	_, err = svc.ConfirmTask(context.Background(), out, specSHA)
+	_, err = svc.RunPlan(context.Background(), PlanRequest{RunDir: out}, nil)
 	var appErrObj *AppError
 	if !errors.As(err, &appErrObj) || appErrObj.Code != "run_locked" || !appErrObj.Retryable {
 		t.Fatalf("expected retryable run_locked for stale lock, got %+v (%v)", appErrObj, err)
@@ -230,7 +231,7 @@ func TestAcquireRunLockSuggestedActionForStaleAndActive(t *testing.T) {
 		StartedAt: started,
 	})
 	probeAlive = true
-	_, err = svc.ConfirmTask(context.Background(), out, specSHA)
+	_, err = svc.RunPlan(context.Background(), PlanRequest{RunDir: out}, nil)
 	appErrObj = nil
 	if !errors.As(err, &appErrObj) || appErrObj.Code != "run_locked" || appErrObj.SuggestedAction != ActionRefresh {
 		t.Fatalf("active run_locked must suggest refresh, got %+v (%v)", appErrObj, err)

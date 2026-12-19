@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -14,8 +15,6 @@ import (
 	"github.com/ROM4n2/defensive-flow/internal/proc"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
-
-const fixedGo = "package p\nfunc F()int{return 2}\n"
 
 func must(t *testing.T, err error) {
 	t.Helper()
@@ -26,7 +25,9 @@ func must(t *testing.T, err error) {
 
 func put(t *testing.T, dir, rel, content string) {
 	t.Helper()
-	must(t, os.WriteFile(filepath.Join(dir, rel), []byte(content), 0o600))
+	full := filepath.Join(dir, rel)
+	must(t, os.MkdirAll(filepath.Dir(full), 0o700))
+	must(t, os.WriteFile(full, []byte(content), 0o600))
 }
 
 func gitTest(t *testing.T, dir string, args ...string) string {
@@ -44,7 +45,7 @@ func gitTest(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func fixtureRepo(t *testing.T) (repo, out string, task workflow.Task) {
+func fixtureRepo(t *testing.T, scope []string) (repo, out string, task workflow.Task) {
 	t.Helper()
 	root := t.TempDir()
 	t.Setenv("USERPROFILE", root)
@@ -55,34 +56,32 @@ func fixtureRepo(t *testing.T) (repo, out string, task workflow.Task) {
 	g("init", "-b", "main")
 	g("config", "user.email", "test@example.org")
 	g("config", "user.name", "Workspace")
-	put(t, repo, "go.mod", "module example.org/p\n\ngo 1.26\n")
+	put(t, repo, "README.md", "# Demo\n")
 	put(t, repo, ".gitignore", "junk\n")
-	put(t, repo, "p.go", "package p\nfunc F()int{return 0}\n")
-	put(t, repo, "p_test.go", "package p\nimport \"testing\"\nfunc TestF(t *testing.T){if F()!=2{t.Fatal(F())}}\n")
+	put(t, repo, "src/app.ts", "export const v = 0;\n")
+	put(t, repo, "src/old.ts", "export const old = true;\n")
+	put(t, repo, "docs/guide.md", "guide\n")
 	g("add", ".")
 	g("commit", "-m", "base")
 	base := g("rev-parse", "HEAD")
 
-	g("switch", "-c", "seed")
-	put(t, repo, "p.go", "package p\nfunc F()int{return 1}\n")
-	g("commit", "-am", "seed")
-	seed := g("rev-parse", "HEAD")
-	g("switch", "main")
-
 	out = filepath.Join(root, "out")
 	must(t, os.Mkdir(out, 0o700))
 	task = workflow.Task{
-		SchemaVersion: 1,
+		SchemaVersion: workflow.TaskSchemaVersion,
 		Revision:      "1",
-		Brief:         "fix",
+		Brief:         "multi-file edit",
 		Acceptance:    "pass",
-		ADR:           "adr",
-		Plan:          "plan",
 		BaseSHA:       base,
-		SeedSHA:       seed,
-		EditPath:      "p.go",
-		Package:       "example.org/p",
-		Test:          "TestF",
+		Scope:         scope,
+		Verify: workflow.VerifySpec{
+			Kind:    workflow.VerifyKindCommand,
+			Command: []string{"echo", "ok"},
+		},
+		Roles: workflow.RoleBindings{
+			Planner: "agy-acp",
+			Builder: "opencode-acp",
+		},
 	}
 	raw, err := json.MarshalIndent(task, "", "  ")
 	must(t, err)
@@ -90,99 +89,120 @@ func fixtureRepo(t *testing.T) (repo, out string, task workflow.Task) {
 	return repo, out, task
 }
 
-func TestInspectPrepareOpenCommitCheckout(t *testing.T) {
+func TestInspectGenericRepoWithoutGoMod(t *testing.T) {
 	mgr := NewGitManager(nil)
-	repo, out, task := fixtureRepo(t)
-	ctx := t.Context()
+	repo, _, task := fixtureRepo(t, nil)
 
-	head, err := mgr.InspectRepo(ctx, repo)
+	head, err := mgr.InspectRepo(t.Context(), repo)
 	must(t, err)
-	if !head.Clean || !head.HasGoMod || head.HeadSHA != task.BaseSHA || len(head.EditPaths) != 1 || head.EditPaths[0] != "p.go" {
-		t.Fatalf("unexpected head: %+v", head)
+	if !head.Clean || head.HasGoMod || head.HeadSHA != task.BaseSHA {
+		t.Fatalf("unexpected generic repo head: %+v", head)
 	}
-
-	sess, err := mgr.Prepare(ctx, repo, out, "ws-1", task)
-	must(t, err)
-	if sess.Parent() != task.SeedSHA {
-		t.Fatalf("expected parent %s, got %s", task.SeedSHA, sess.Parent())
-	}
-
-	// 无改动提交应返回 ErrNoEdit。
-	if _, err := sess.Commit(ctx, sess.Parent()); !errors.Is(err, ErrNoEdit) {
-		t.Fatalf("expected ErrNoEdit, got %v", err)
-	}
-
-	// 跨调用 Open 恢复会话并核对工作树身份。
-	reopened, err := mgr.Open(ctx, out, task.SeedSHA, 1)
-	must(t, err)
-	must(t, reopened.CheckSource(ctx))
-	must(t, reopened.CheckBuilder(ctx, task.SeedSHA))
-
-	// 独立 detached 检出与洁净校验。
-	k1 := workflow.Key{RunID: "ws-1", SpecSHA256: strings.Repeat("d", 64), Attempt: 1, Candidate: task.SeedSHA}
-	dir1, err := reopened.Checkout(ctx, k1)
-	must(t, err)
-	must(t, reopened.CheckClean(ctx, dir1, task.SeedSHA))
-	if _, err := reopened.Checkout(ctx, k1); err == nil {
-		t.Fatal("expected duplicate checkout to fail")
-	}
-
-	// 修改并提交单文件后，验证新提交和 round 2 检出。
-	put(t, reopened.BuilderDir(), "p.go", fixedGo)
-	cand2, err := reopened.Commit(ctx, task.SeedSHA)
-	must(t, err)
-	if cand2 == task.SeedSHA || gitTest(t, reopened.BuilderDir(), "rev-parse", "HEAD^") != task.SeedSHA {
-		t.Fatalf("unexpected candidate %s", cand2)
-	}
-	k2 := workflow.Key{RunID: "ws-1", SpecSHA256: strings.Repeat("d", 64), Attempt: 2, Candidate: cand2}
-	dir2, err := reopened.Checkout(ctx, k2)
-	must(t, err)
-	put(t, dir2, "junk", "dirty")
-	if err := reopened.CheckClean(ctx, dir2, cand2); err == nil {
-		t.Fatal("expected ignored file drift to fail CheckClean")
-	}
-	// 确认 workspace.local.json 可被规范解码。
-	raw, err := evidence.ReadRegular(out, "workspace.local.json")
-	must(t, err)
-	var meta gitSession
-	must(t, evidence.DecodeCanonical(raw, &meta))
-	if meta.RunID != "ws-1" || meta.RootDir != sess.Root() {
-		t.Fatalf("unexpected workspace.local.json: %+v", meta)
+	if !slices.Contains(head.EditPaths, "src/app.ts") || !slices.Contains(head.EditPaths, "README.md") {
+		t.Fatalf("expected non-Go files in EditPaths, got %+v", head.EditPaths)
 	}
 }
 
-func TestCommitRejectsUnsafeChangesAndGitEnv(t *testing.T) {
+func TestMultiFileCommitWithAndWithoutScope(t *testing.T) {
 	mgr := NewGitManager(nil)
 	ctx := t.Context()
 
-	for _, extra := range []string{"untracked", "junk", "p_test.go"} {
-		t.Run(extra, func(t *testing.T) {
-			repo, out, task := fixtureRepo(t)
-			sess, err := mgr.Prepare(ctx, repo, out, "unsafe", task)
-			must(t, err)
-			put(t, sess.BuilderDir(), "p.go", fixedGo)
-			put(t, sess.BuilderDir(), extra, "x")
-			if _, err := sess.Commit(ctx, sess.Parent()); err == nil {
-				t.Fatalf("expected commit with %s to fail", extra)
-			}
-		})
-	}
+	t.Run("no_scope_allows_add_modify_delete", func(t *testing.T) {
+		repo, out, task := fixtureRepo(t, nil)
+		sess, err := mgr.Prepare(ctx, repo, out, "mf-open", task)
+		must(t, err)
 
-	t.Run("forbidden_git_env", func(t *testing.T) {
-		repo, out, task := fixtureRepo(t)
-		t.Setenv("GIT_CONFIG_PARAMETERS", "'core.hooksPath=/tmp/bad'")
-		if _, err := mgr.Prepare(ctx, repo, out, "env", task); err == nil || !strings.Contains(err.Error(), "GIT_CONFIG") {
-			t.Fatalf("expected GIT_CONFIG rejection, got %v", err)
+		// 无改动应返回 ErrNoEdit。
+		if _, err := sess.Commit(ctx, sess.Parent(), "noop"); !errors.Is(err, ErrNoEdit) {
+			t.Fatalf("expected ErrNoEdit, got %v", err)
 		}
-		if _, err := mgr.InspectRepo(ctx, repo); err == nil || !strings.Contains(err.Error(), "GIT_CONFIG") {
-			t.Fatalf("expected InspectRepo GIT_CONFIG rejection, got %v", err)
+
+		// 同时修改、新增、删除多个文件。
+		put(t, sess.BuilderDir(), "src/app.ts", "export const v = 2;\n")
+		put(t, sess.BuilderDir(), "src/new.ts", "export const n = 1;\n")
+		put(t, sess.BuilderDir(), "docs/notes.md", "updated\n")
+		must(t, os.Remove(filepath.Join(sess.BuilderDir(), "src/old.ts")))
+
+		cand, err := sess.Commit(ctx, task.BaseSHA, "feat: multi file update")
+		must(t, err)
+		if cand == task.BaseSHA || gitTest(t, sess.BuilderDir(), "rev-parse", "HEAD^") != task.BaseSHA {
+			t.Fatalf("expected single-parent candidate commit, got %s", cand)
+		}
+
+		// 跨调用 Open 恢复会话并 detached 检出。
+		reopened, err := mgr.Open(ctx, out, cand, 1)
+		must(t, err)
+		k1 := workflow.Key{RunID: "mf-open", SpecSHA256: strings.Repeat("d", 64), Attempt: 1, Candidate: cand}
+		dir1, err := reopened.Checkout(ctx, k1)
+		must(t, err)
+		must(t, reopened.CheckClean(ctx, dir1, cand))
+		put(t, dir1, "junk", "dirty")
+		if err := reopened.CheckClean(ctx, dir1, cand); err == nil {
+			t.Fatal("expected dirty verify worktree to fail CheckClean")
+		}
+		// 确认 workspace.local.json 可规范解码。
+		raw, err := evidence.ReadRegular(out, "workspace.local.json")
+		must(t, err)
+		var meta gitSession
+		must(t, evidence.DecodeCanonical(raw, &meta))
+		if meta.RunID != "mf-open" || meta.RootDir != sess.Root() {
+			t.Fatalf("unexpected workspace.local.json: %+v", meta)
+		}
+	})
+
+	t.Run("scope_allows_matching_and_rejects_outside", func(t *testing.T) {
+		repo, out, task := fixtureRepo(t, []string{"src"})
+		sess, err := mgr.Prepare(ctx, repo, out, "mf-scope", task)
+		must(t, err)
+
+		// 仅改动 src/ 内文件 -> 成功。
+		put(t, sess.BuilderDir(), "src/app.ts", "export const v = 3;\n")
+		put(t, sess.BuilderDir(), "src/helper.ts", "export const h = 1;\n")
+		cand1, err := sess.Commit(ctx, task.BaseSHA, "feat: scoped update")
+		must(t, err)
+
+		// 越界修改 docs/guide.md -> 必须被拒绝并返回 ErrScopeViolation。
+		put(t, sess.BuilderDir(), "docs/guide.md", "unauthorized\n")
+		if _, err := sess.Commit(ctx, cand1, "bad commit"); !errors.Is(err, ErrScopeViolation) {
+			t.Fatalf("expected ErrScopeViolation, got %v", err)
+		}
+		if err != nil && !strings.Contains(err.Error(), "docs/guide.md") {
+			t.Fatalf("expected violating path in error, got %v", err)
+		}
+	})
+
+	t.Run("rejects_agent_self_commit_head_drift", func(t *testing.T) {
+		repo, out, task := fixtureRepo(t, nil)
+		sess, err := mgr.Prepare(ctx, repo, out, "mf-drift", task)
+		must(t, err)
+
+		put(t, sess.BuilderDir(), "src/app.ts", "export const v = 99;\n")
+		gitTest(t, sess.BuilderDir(), "config", "user.email", "agent@example.org")
+		gitTest(t, sess.BuilderDir(), "config", "user.name", "Agent")
+		gitTest(t, sess.BuilderDir(), "add", "src/app.ts")
+		gitTest(t, sess.BuilderDir(), "commit", "-m", "rogue self commit")
+
+		if _, err := sess.Commit(ctx, task.BaseSHA, "should fail"); err == nil {
+			t.Fatal("expected HEAD drift from agent self-commit to be rejected")
 		}
 	})
 }
 
+func TestCommitRejectsForbiddenGitEnv(t *testing.T) {
+	mgr := NewGitManager(nil)
+	repo, out, task := fixtureRepo(t, nil)
+	t.Setenv("GIT_CONFIG_PARAMETERS", "'core.hooksPath=/tmp/bad'")
+	if _, err := mgr.Prepare(t.Context(), repo, out, "env", task); err == nil || !strings.Contains(err.Error(), "GIT_CONFIG") {
+		t.Fatalf("expected GIT_CONFIG rejection, got %v", err)
+	}
+	if _, err := mgr.InspectRepo(t.Context(), repo); err == nil || !strings.Contains(err.Error(), "GIT_CONFIG") {
+		t.Fatalf("expected InspectRepo GIT_CONFIG rejection, got %v", err)
+	}
+}
+
 func TestEquivalentDirectorySpelling(t *testing.T) {
 	mgr := NewGitManager(nil)
-	repo, out, task := fixtureRepo(t)
+	repo, out, task := fixtureRepo(t, nil)
 	ctx := t.Context()
 	sess, err := mgr.Prepare(ctx, repo, out, "spell", task)
 	must(t, err)
@@ -190,9 +210,9 @@ func TestEquivalentDirectorySpelling(t *testing.T) {
 	origCommon := gs.Common
 	gs.Common += string(os.PathSeparator) + "."
 	alias := gs.Builder + string(os.PathSeparator) + "."
-	branch := "refs/heads/codex/trial-" + gs.RunID
-	must(t, gs.check(ctx, alias, gs.Parent(), branch, true))
-	if err := gs.check(ctx, alias, strings.Repeat("f", 40), branch, true); err == nil {
+	branch := "refs/heads/dfs/wb-" + gs.RunID
+	must(t, gs.check(ctx, alias, gs.Parent(), branch, true, false))
+	if err := gs.check(ctx, alias, strings.Repeat("f", 40), branch, true, false); err == nil {
 		t.Fatal("wrong HEAD must fail")
 	}
 	gs.Common = origCommon
@@ -224,7 +244,6 @@ func TestReadCommitDiffAllModes(t *testing.T) {
 	g("commit", "-m", "tip")
 	tip := g("rev-parse", "HEAD")
 
-	// 工作区脏改动不得泄漏。
 	put(t, repo, "a.go", "package p\nfunc Dirty() {}\n")
 	put(t, repo, "untracked.txt", "SECRET\n")
 
@@ -249,14 +268,12 @@ func TestReadCommitDiffAllModes(t *testing.T) {
 		t.Fatalf("unexpected filtered files: %+v", filtered.Files)
 	}
 
-	// 非法路径与选项注入防护。
 	for _, bad := range []string{"..", "../a.go", ".", "/etc/passwd", `a\b.go`, "a\nb.go"} {
 		if _, err := mgr.ReadCommitDiff(ctx, repo, base, tip, DiffOptions{FilterPath: bad}); err == nil {
 			t.Fatalf("expected bad path %q to fail", bad)
 		}
 	}
 
-	// UTF-8 多字节截断安全。
 	emojiIdx := strings.Index(full.Patch, "😀")
 	if emojiIdx < 0 {
 		t.Fatal("missing emoji in patch")

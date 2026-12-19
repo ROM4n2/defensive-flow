@@ -160,8 +160,8 @@ func loadWorkbench(runDir string) (loadedWorkbench, error) {
 	if err := decodeCanonical(data, &s); err != nil {
 		return zero, appErr("evidence", "run.json 格式或规范性校验失败", err.Error(), runFile, false)
 	}
-	if s.SchemaVersion != 3 || s.Mode != "workbench" {
-		return zero, appErr("evidence", "非工作台 v3 运行记录", fmt.Sprintf("schema=%d mode=%s", s.SchemaVersion, s.Mode), runFile, false)
+	if s.SchemaVersion != workflow.RunSchemaVersion || s.Mode != "workbench" {
+		return zero, appErr("evidence", "非工作台 v4 运行记录", fmt.Sprintf("schema=%d mode=%s", s.SchemaVersion, s.Mode), runFile, false)
 	}
 	taskBytes, err := readRegularFile(filepath.Join(runDir, "task.json"))
 	if err != nil {
@@ -193,67 +193,130 @@ func loadWorkbench(runDir string) (loadedWorkbench, error) {
 }
 
 func replayWorkbench(runDir string, s workbenchSnapshot, task workflow.Task) (workflow.Run, error) {
-	r, err := workflow.NewWorkbench(task, s.RunID, s.SpecSHA256, s.Builder)
+	r, err := workflow.NewWorkbench(task, s.RunID, s.SpecSHA256)
 	if err != nil {
 		return workflow.Run{}, err
 	}
-	if s.Stage == workflow.Intake {
-		if len(s.Events) == 1 && s.Events[0].Role == "lead" && s.Events[0].Decision == "returned" {
-			if err := r.ReturnTask(s.Events[0].Evidence); err != nil {
-				return workflow.Run{}, err
-			}
-		} else if s.StopReason != "" {
-			if err := r.StopWorkbench(s.StopReason); err != nil {
-				return workflow.Run{}, err
-			}
-		}
-		return r, nil
-	}
-	if err := r.ConfirmTask(); err != nil {
-		return workflow.Run{}, err
-	}
+	planIdx := 0
+	attIdx := 0
 	hashIdx := 0
-	for i, a := range s.Attempts {
-		k, err := r.BeginWorkbenchAttempt(a.Key.Candidate, a.Source)
-		if err != nil || a.Key != k {
-			return workflow.Run{}, fmt.Errorf("invalid attempt %d", i+1)
-		}
-		if a.Report == nil {
-			if s.StopReason == "" {
-				return workflow.Run{}, fmt.Errorf("unfinished verification")
-			}
-			continue
-		}
-		detail, hash, err := evidence.ReadDetail(runDir, k)
-		if err != nil {
-			return workflow.Run{}, err
-		}
-		if detail.Report != *a.Report || hashIdx >= len(s.Hashes) || s.Hashes[hashIdx] != hash {
-			return workflow.Run{}, fmt.Errorf("evidence report mismatch")
-		}
-		if err := r.ApplyWorkbenchReport(detail.Report); err != nil {
-			return workflow.Run{}, err
-		}
-		hashIdx++
 
-		// 若本轮之后记录了人工交付或人工退回事件，则在当前状态上精确重放。
-		if len(s.Events) > len(r.Events) {
-			nextEv := s.Events[len(r.Events)]
-			if nextEv.Role == "human" && nextEv.Decision == "delivered" && s.Stage == workflow.Complete && i == len(s.Attempts)-1 {
-				if err := r.ConfirmDelivery(nextEv.Candidate); err != nil {
+	for i, ev := range s.Events {
+		switch {
+		case ev.Role == string(workflow.RolePlanner) && ev.Decision == "planned":
+			if planIdx >= len(s.PlanRevisions) {
+				return workflow.Run{}, fmt.Errorf("missing plan revision for event %d", i)
+			}
+			rev := s.PlanRevisions[planIdx]
+			if rev.Artifact != ev.Evidence {
+				return workflow.Run{}, fmt.Errorf("plan revision artifact mismatch at %d", i)
+			}
+			if _, err := r.RecordPlan(rev.PlannerProfile, rev.Artifact); err != nil {
+				return workflow.Run{}, err
+			}
+			planIdx++
+		case ev.Role == "human" && ev.Decision == "plan_confirmed":
+			if err := r.ConfirmPlan(ev.Evidence); err != nil {
+				return workflow.Run{}, err
+			}
+		case ev.Role == "human" && ev.Decision == "plan_returned":
+			if err := r.ReturnPlan(ev.Evidence); err != nil {
+				return workflow.Run{}, err
+			}
+		case ev.Role == string(workflow.RoleBuilder) && ev.Decision == "submitted":
+			if attIdx >= len(s.Attempts) {
+				return workflow.Run{}, fmt.Errorf("missing attempt for event %d", i)
+			}
+			att := s.Attempts[attIdx]
+			k, err := r.BeginAttempt(ev.Candidate, att.BuilderProfile)
+			if err != nil || att.Key != k || att.BuilderProfile != ev.Evidence {
+				return workflow.Run{}, fmt.Errorf("invalid attempt %d: %w", attIdx+1, err)
+			}
+			// blocked 验收报告不生成 verifier 事件，直接在此处重放。
+			if att.Report != nil && att.Report.Outcome == "blocked" {
+				detail, hash, err := evidence.ReadDetail(runDir, k)
+				if err != nil || detail.Report != *att.Report || hashIdx >= len(s.Hashes) || s.Hashes[hashIdx] != hash {
+					return workflow.Run{}, fmt.Errorf("blocked verification evidence mismatch at attempt %d", attIdx+1)
+				}
+				if err := r.RecordVerification(detail.Report); err != nil {
 					return workflow.Run{}, err
 				}
-			} else if nextEv.Role == "human" && nextEv.Decision == "returned" {
-				stopAfter := i == len(s.Attempts)-1 && s.StopReason == "user_returned"
-				if err := r.ReturnCandidate(nextEv.Candidate, nextEv.Evidence, stopAfter); err != nil {
-					return workflow.Run{}, err
+				hashIdx++
+				attIdx++
+			}
+		case ev.Role == "verifier" && (ev.Decision == "accepted" || ev.Decision == "rejected"):
+			if attIdx >= len(s.Attempts) {
+				return workflow.Run{}, fmt.Errorf("missing attempt for verifier event %d", i)
+			}
+			att := s.Attempts[attIdx]
+			if att.Report == nil {
+				return workflow.Run{}, fmt.Errorf("missing verification report for attempt %d", attIdx+1)
+			}
+			detail, hash, err := evidence.ReadDetail(runDir, att.Key)
+			if err != nil {
+				return workflow.Run{}, err
+			}
+			if detail.Report != *att.Report || hashIdx >= len(s.Hashes) || s.Hashes[hashIdx] != hash {
+				return workflow.Run{}, fmt.Errorf("evidence report mismatch at attempt %d", attIdx+1)
+			}
+			// 根据后续事件或最终阶段精确恢复本轮生效的 Reviewer（支持动态覆盖或跳过）。
+			if ev.Decision == "accepted" {
+				hasNextReview := i+1 < len(s.Events) && s.Events[i+1].Role == string(workflow.RoleReviewer)
+				switch {
+				case hasNextReview && att.Review != nil:
+					if err := r.SetReviewer(att.Review.ReviewerProfile); err != nil {
+						return workflow.Run{}, err
+					}
+				case i+1 == len(s.Events) && s.Stage == workflow.Review:
+					if err := r.SetReviewer(s.Roles.Reviewer); err != nil {
+						return workflow.Run{}, err
+					}
+				default:
+					if err := r.SetReviewer(""); err != nil {
+						return workflow.Run{}, err
+					}
 				}
 			}
+			if err := r.RecordVerification(detail.Report); err != nil {
+				return workflow.Run{}, err
+			}
+			hashIdx++
+			// 若本轮被拒、跳过审查直接结束、或未进入 review 事件，则前进 attempt 游标。
+			if ev.Decision == "rejected" || !(i+1 < len(s.Events) && s.Events[i+1].Role == string(workflow.RoleReviewer)) {
+				attIdx++
+			}
+		case ev.Role == string(workflow.RoleReviewer) && (ev.Decision == "approved" || ev.Decision == "rejected"):
+			if attIdx >= len(s.Attempts) {
+				return workflow.Run{}, fmt.Errorf("missing attempt for reviewer event %d", i)
+			}
+			att := s.Attempts[attIdx]
+			if att.Review == nil {
+				return workflow.Run{}, fmt.Errorf("missing review report for attempt %d", attIdx+1)
+			}
+			if err := r.RecordReview(*att.Review); err != nil {
+				return workflow.Run{}, err
+			}
+			attIdx++
+		case ev.Role == "human" && ev.Decision == "delivered":
+			if err := r.ConfirmDelivery(ev.Candidate); err != nil {
+				return workflow.Run{}, err
+			}
+		case ev.Role == "human" && ev.Decision == "returned":
+			stopAfter := i == len(s.Events)-1 && s.StopReason == "user_returned"
+			if err := r.ReturnCandidate(ev.Candidate, ev.Evidence, stopAfter); err != nil {
+				return workflow.Run{}, err
+			}
+		default:
+			return workflow.Run{}, fmt.Errorf("unknown replay event %d: role=%q decision=%q", i, ev.Role, ev.Decision)
 		}
 	}
-	if hashIdx != len(s.Hashes) {
-		return workflow.Run{}, fmt.Errorf("result hash count mismatch")
+
+	if planIdx != len(s.PlanRevisions) || attIdx != len(s.Attempts) || hashIdx != len(s.Hashes) {
+		return workflow.Run{}, fmt.Errorf("snapshot counts mismatch after replay (plans=%d/%d attempts=%d/%d hashes=%d/%d)",
+			planIdx, len(s.PlanRevisions), attIdx, len(s.Attempts), hashIdx, len(s.Hashes))
 	}
+	// 恢复快照记录的 Roles（含动态 SetReviewer）。
+	r.Roles = s.Roles
 	if s.StopReason != "" && r.StopReason == "" {
 		if err := r.StopWorkbench(s.StopReason); err != nil {
 			return workflow.Run{}, err
@@ -272,8 +335,10 @@ func stageIndex(stage workflow.Stage) int {
 		return 2
 	case workflow.Verify:
 		return 3
-	case workflow.Complete:
+	case workflow.Review:
 		return 4
+	case workflow.Complete:
+		return 5
 	default:
 		return 0
 	}
@@ -283,14 +348,15 @@ func computeActions(r workflow.Run, lock LockInfo) ActionState {
 	actions := ActionState{
 		CanUnlockStale: lock.Held && lock.Status == LockStale,
 	}
-	if r.SchemaVersion != 3 || r.Mode != "workbench" || r.StopReason != "" || lock.Held {
+	if r.SchemaVersion != workflow.RunSchemaVersion || r.Mode != "workbench" || r.StopReason != "" || lock.Held {
 		return actions
 	}
-	actions.CanConfirmTask = r.Stage == workflow.Intake && r.Gate == workflow.GateConfirmTask
-	actions.CanReturnTask = r.Stage == workflow.Intake && r.Gate == workflow.GateConfirmTask
-	actions.CanExecuteStep = r.Stage == workflow.Build && (r.Gate == workflow.GateNone || r.Gate == workflow.GateReviewRejection) && len(r.Attempts) < AttemptLimit
-	actions.CanConfirmDelivery = r.Stage == workflow.Verify && r.Gate == workflow.GateReviewDelivery && r.Candidate != ""
-	actions.CanReturnCandidate = (r.Stage == workflow.Verify && r.Gate == workflow.GateReviewDelivery) || (r.Stage == workflow.Build && r.Gate == workflow.GateReviewRejection)
+	actions.CanRunPlan = (r.Stage == workflow.Intake || r.Stage == workflow.Plan) && r.Gate == workflow.GateNone
+	actions.CanConfirmPlan = r.Stage == workflow.Plan && r.Gate == workflow.GateConfirmPlan
+	actions.CanReturnPlan = r.Stage == workflow.Plan && r.Gate == workflow.GateConfirmPlan
+	actions.CanExecuteStep = r.Stage == workflow.Build && (r.Gate == workflow.GateNone || r.Gate == workflow.GateReviewRejection) && len(r.Attempts) < r.MaxAttempts
+	actions.CanConfirmDelivery = (r.Stage == workflow.Verify || r.Stage == workflow.Review) && r.Gate == workflow.GateReviewDelivery && r.Candidate != ""
+	actions.CanReturnCandidate = ((r.Stage == workflow.Verify || r.Stage == workflow.Review) && r.Gate == workflow.GateReviewDelivery) || (r.Stage == workflow.Build && r.Gate == workflow.GateReviewRejection)
 	return actions
 }
 
@@ -298,14 +364,15 @@ func buildAttemptViews(runDir string, run workflow.Run) []AttemptView {
 	views := make([]AttemptView, 0, len(run.Attempts))
 	for _, a := range run.Attempts {
 		av := AttemptView{
-			Attempt:   a.Key.Attempt,
-			Source:    a.Source,
-			Candidate: a.Key.Candidate,
-			Key:       a.Key,
-			Report:    a.Report,
+			Attempt:        a.Key.Attempt,
+			BuilderProfile: a.BuilderProfile,
+			Candidate:      a.Key.Candidate,
+			Key:            a.Key,
+			Report:         a.Report,
+			Review:         a.Review,
 		}
-		if a.Source != "" && a.Source != "seed" {
-			diag := filepath.Join(runDir, fmt.Sprintf("%s-%d.local.log", a.Source, a.Key.Attempt))
+		if a.BuilderProfile != "" {
+			diag := filepath.Join(runDir, fmt.Sprintf("%s-%d.local.log", a.BuilderProfile, a.Key.Attempt))
 			if info, err := os.Lstat(diag); err == nil && info.Mode().IsRegular() {
 				av.DiagnosticLog = diag
 			}
@@ -340,7 +407,7 @@ func buildRunView(runDir, runFile, repo string, readOnly bool, run workflow.Run,
 		Mode:          run.Mode,
 		Stage:         run.Stage,
 		Gate:          run.Gate,
-		Builder:       run.Builder,
+		Roles:         run.Roles,
 		RunID:         run.RunID,
 		SpecSHA256:    run.SpecSHA256,
 		BaseSHA:       run.BaseSHA,
@@ -348,6 +415,7 @@ func buildRunView(runDir, runFile, repo string, readOnly bool, run workflow.Run,
 		StopReason:    run.StopReason,
 		Task:          task,
 		Run:           run,
+		PlanRevisions: run.PlanRevisions,
 		Attempts:      buildAttemptViews(runDir, run),
 		Events:        run.Events,
 		ResultSHA256:  hashes,
@@ -358,9 +426,10 @@ func buildRunView(runDir, runFile, repo string, readOnly bool, run workflow.Run,
 		Actions:       computeActions(run, lock),
 		Progress: ProgressState{
 			StageIndex:   stageIndex(run.Stage),
-			StageTotal:   5,
+			StageTotal:   6,
+			PlanRevision: len(run.PlanRevisions),
 			AttemptCount: len(run.Attempts),
-			AttemptLimit: AttemptLimit,
+			AttemptLimit: run.MaxAttempts,
 		},
 	}
 }

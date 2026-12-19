@@ -1,10 +1,11 @@
 package bridge
 
 import (
-	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -15,14 +16,68 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-type desktopStubBuilder struct {
-	source string
-	fn     func(context.Context, string, workflow.Task, string) error
+func TestMain(m *testing.M) {
+	if os.Getenv("DFS_BRIDGE_FAKE_CODEX") == "" {
+		os.Exit(m.Run())
+	}
+	args := os.Args[1:]
+	if len(args) == 1 && args[0] == "--version" {
+		fmt.Println("codex-cli 1.0.0")
+		os.Exit(0)
+	}
+	if len(args) == 2 && args[0] == "login" && args[1] == "status" {
+		fmt.Println("logged in")
+		os.Exit(0)
+	}
+	if os.Getenv("DFS_BRIDGE_FAKE_CODEX") == "hang" {
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	}
+	data := make([]byte, 0, 4096)
+	buf := make([]byte, 1024)
+	for {
+		n, err := os.Stdin.Read(buf)
+		if n > 0 {
+			data = append(data, buf[:n]...)
+		}
+		if err != nil {
+			break
+		}
+	}
+	p := string(data)
+	switch {
+	case strings.Contains(p, "Planner"):
+		fmt.Println("# Plan\nUpdate p.go to return 2.")
+	case strings.Contains(p, "Reviewer"):
+		fmt.Println(`{"verdict":"approve","summary":"ok","issues":[]}`)
+	case strings.Contains(p, "Builder"):
+		_ = os.WriteFile("p.go", []byte("package desk\nfunc Value() int { return 2 }\n"), 0o600)
+		fmt.Println("edited")
+	}
+	os.Exit(0)
 }
 
-func (b *desktopStubBuilder) Source() string { return b.source }
-func (b *desktopStubBuilder) Edit(ctx context.Context, dir string, q workflow.Task, feedback string) error {
-	return b.fn(ctx, dir, q, feedback)
+func installBridgeFakeCodex(t *testing.T, mode string) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	binDir := t.TempDir()
+	if runtime.GOOS == "windows" {
+		shim := filepath.Join(binDir, "codex.cmd")
+		body := fmt.Sprintf("@echo off\r\nset DFS_BRIDGE_FAKE_CODEX=%s\r\n\"%s\" %%*\r\n", mode, exe)
+		if err := os.WriteFile(shim, []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		shim := filepath.Join(binDir, "codex")
+		body := fmt.Sprintf("#!/bin/sh\nDFS_BRIDGE_FAKE_CODEX=%s exec %q \"$@\"\n", mode, exe)
+		if err := os.WriteFile(shim, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func runGit(t *testing.T, dir string, args ...string) string {
@@ -67,59 +122,68 @@ func makeDesktopFixture(t *testing.T) (string, string, workflow.Task) {
 	baseSHA := runGit(t, repo, "rev-parse", "HEAD")
 
 	task := workflow.Task{
-		SchemaVersion: 1,
+		SchemaVersion: workflow.TaskSchemaVersion,
 		Revision:      "1",
 		Brief:         "return 2",
-		Acceptance:    "TestValue passes",
-		ADR:           "ADR-0004",
-		Plan:          "update p.go",
+		Acceptance:    "go test ./... passes",
 		BaseSHA:       baseSHA,
-		EditPath:      "p.go",
-		Package:       "example.org/desk",
-		Test:          "TestValue",
+		Scope:         []string{"p.go"},
+		Verify: workflow.VerifySpec{
+			Kind:    workflow.VerifyKindCommand,
+			Command: []string{"go", "test", "./..."},
+		},
+		Roles: workflow.RoleBindings{
+			Planner:  "codex-cli",
+			Builder:  "codex-cli",
+			Reviewer: "codex-cli",
+		},
+		MaxAttempts: 3,
 	}
 	return repo, filepath.Join(root, "run-out"), task
 }
 
 func TestWorkbenchServiceFullFlowAndEvents(t *testing.T) {
+	installBridgeFakeCodex(t, "ok")
 	repo, outDir, task := makeDesktopFixture(t)
 
 	var (
 		mu     sync.Mutex
 		events []string
 	)
-	svc := app.NewService(func(source string) (app.Builder, error) {
-		return &desktopStubBuilder{
-			source: source,
-			fn: func(_ context.Context, dir string, _ workflow.Task, _ string) error {
-				return os.WriteFile(filepath.Join(dir, "p.go"), []byte("package desk\nfunc Value() int { return 2 }\n"), 0o600)
-			},
-		}, nil
-	})
-	wb := NewWorkbenchService(svc)
+	wb := NewWorkbenchService(app.NewService())
 	wb.SetEmitter(func(name string, _ any) {
 		mu.Lock()
 		events = append(events, name)
 		mu.Unlock()
 	})
 
+	agentsRes := wb.ProbeAgents()
+	if agentsRes.Error != nil || len(agentsRes.Agents) < 4 {
+		t.Fatalf("unexpected ProbeAgents result: %+v", agentsRes)
+	}
+
 	repoRes := wb.InspectRepo(repo)
 	if repoRes.Error != nil || repoRes.Repo == nil || !repoRes.Repo.Clean || repoRes.Repo.HeadSHA != task.BaseSHA {
 		t.Fatalf("unexpected repo inspect result: %+v", repoRes)
 	}
 
-	initRes := wb.Init(app.InitRequest{Repo: repo, OutDir: outDir, Builder: "claude", Task: &task})
-	if initRes.Error != nil || initRes.View == nil || initRes.View.Gate != workflow.GateConfirmTask {
+	initRes := wb.Init(app.InitRequest{Repo: repo, OutDir: outDir, Task: &task})
+	if initRes.Error != nil || initRes.View == nil || initRes.View.SchemaVersion != 4 || initRes.View.Stage != workflow.Intake {
 		t.Fatalf("unexpected init result: %+v", initRes)
 	}
 
-	confirmRes := wb.ConfirmTask(outDir, initRes.View.SpecSHA256)
+	planRes := wb.RunPlan(app.PlanRequest{RunDir: outDir})
+	if planRes.Error != nil || planRes.View == nil || planRes.View.Stage != workflow.Plan || planRes.View.Gate != workflow.GateConfirmPlan {
+		t.Fatalf("unexpected plan result: %+v", planRes)
+	}
+
+	confirmRes := wb.ConfirmPlan(app.ConfirmPlanRequest{RunDir: outDir, Note: "approved"})
 	if confirmRes.Error != nil || confirmRes.View == nil || confirmRes.View.Stage != workflow.Build || !confirmRes.View.Actions.CanExecuteStep {
-		t.Fatalf("unexpected confirm result: %+v", confirmRes)
+		t.Fatalf("unexpected confirm plan result: %+v", confirmRes)
 	}
 
 	stepRes := wb.ExecuteStep(app.StepRequest{RunDir: outDir})
-	if stepRes.Error != nil || stepRes.View == nil || stepRes.View.Stage != workflow.Verify || stepRes.View.Gate != workflow.GateReviewDelivery {
+	if stepRes.Error != nil || stepRes.View == nil || stepRes.View.Stage != workflow.Review || stepRes.View.Gate != workflow.GateReviewDelivery {
 		t.Fatalf("unexpected step result: %+v", stepRes)
 	}
 
@@ -140,75 +204,9 @@ func TestWorkbenchServiceFullFlowAndEvents(t *testing.T) {
 	}
 }
 
-func TestWorkbenchServiceDoubleStartGuardAndCancelAll(t *testing.T) {
-	repo, outDir, task := makeDesktopFixture(t)
-	started := make(chan struct{})
-
-	svc := app.NewService(func(source string) (app.Builder, error) {
-		return &desktopStubBuilder{
-			source: source,
-			fn: func(ctx context.Context, _ string, _ workflow.Task, _ string) error {
-				close(started)
-				<-ctx.Done()
-				return ctx.Err()
-			},
-		}, nil
-	})
-	wb := NewWorkbenchService(svc)
-
-	initRes := wb.Init(app.InitRequest{Repo: repo, OutDir: outDir, Builder: "claude", Task: &task})
-	if initRes.Error != nil {
-		t.Fatalf("init failed: %+v", initRes.Error)
-	}
-	if res := wb.ConfirmTask(outDir, initRes.View.SpecSHA256); res.Error != nil {
-		t.Fatalf("confirm failed: %+v", res.Error)
-	}
-
-	done := make(chan RunResponse, 1)
-	go func() {
-		done <- wb.ExecuteStep(app.StepRequest{RunDir: outDir})
-	}()
-
-	defer wb.CancelAllAndWait(5 * time.Second)
-	select {
-	case <-started:
-	case res := <-done:
-		t.Fatalf("step exited before the builder started: %+v", res)
-	case <-time.After(10 * time.Second):
-		t.Fatal("step did not start the builder within 10s")
-	}
-	if !wb.HasActiveSteps() {
-		t.Fatal("expected active step while builder is running")
-	}
-
-	dup := wb.ExecuteStep(app.StepRequest{RunDir: outDir})
-	if dup.Error == nil || dup.Error.Code != "run_locked" || !dup.Error.Retryable {
-		t.Fatalf("expected run_locked on duplicate ExecuteStep, got %+v", dup)
-	}
-
-	if !wb.CancelAllAndWait(5 * time.Second) {
-		t.Fatal("expected CancelAllAndWait to finish within timeout")
-	}
-	var res RunResponse
-	select {
-	case res = <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("cancelled step did not return its result")
-	}
-	if res.Error == nil || res.Error.Code != "cancelled" {
-		t.Fatalf("expected cancelled error, got %+v", res)
-	}
-	if res.View == nil || res.View.StopReason != "cancelled" || res.View.Lock.Held {
-		t.Fatalf("expected unlocked cancelled view, got %+v", res.View)
-	}
-	if wb.HasActiveSteps() {
-		t.Fatal("expected no active steps after cancel")
-	}
-}
-
 func TestWorkbenchServiceDialogPickers(t *testing.T) {
 	base := t.TempDir()
-	wb := NewWorkbenchService(app.NewService(nil))
+	wb := NewWorkbenchService(app.NewService())
 	wb.SetPickers(
 		func(title string) (string, error) { return filepath.Join(base, title), nil },
 		func(title, _, _ string) (string, error) { return filepath.Join(base, title+".json"), nil },
@@ -226,18 +224,20 @@ func TestWorkbenchServiceDialogPickers(t *testing.T) {
 func TestWorkbenchServiceWailsBindingFQN(t *testing.T) {
 	_ = application.New(application.Options{Name: "test"})
 	bindings := application.NewBindings(nil, nil)
-	if err := bindings.Add(application.NewService(NewWorkbenchService(app.NewService(nil)))); err != nil {
+	if err := bindings.Add(application.NewService(NewWorkbenchService(app.NewService()))); err != nil {
 		t.Fatalf("bindings.Add failed: %v", err)
 	}
 	const prefix = "github.com/ROM4n2/defensive-flow/desktop/bridge.WorkbenchService."
 	methods := []string{
+		"ProbeAgents",
 		"Inspect",
 		"InspectRepo",
 		"PreviewSpecFile",
 		"ComputeTaskDigest",
 		"Init",
-		"ConfirmTask",
-		"ReturnTask",
+		"RunPlan",
+		"ConfirmPlan",
+		"ReturnPlan",
 		"ExecuteStep",
 		"CancelStep",
 		"ConfirmDelivery",

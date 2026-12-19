@@ -27,16 +27,20 @@ func setupVerifyFixture(t *testing.T) (outDir string, key workflow.Key, task wor
 	outDir = t.TempDir()
 	cand := strings.Repeat("a", 40)
 	task = workflow.Task{
-		SchemaVersion: 1,
+		SchemaVersion: workflow.TaskSchemaVersion,
 		Revision:      "1",
 		Brief:         "sort",
 		Acceptance:    "works",
-		ADR:           "adr",
-		Plan:          "plan",
 		BaseSHA:       strings.Repeat("1", 40),
-		EditPath:      "p.go",
-		Package:       "example.org/p",
-		Test:          "TestF",
+		Verify: workflow.VerifySpec{
+			Kind:    workflow.VerifyKindGoTest,
+			Package: "example.org/p",
+			Test:    "TestF",
+		},
+		Roles: workflow.RoleBindings{
+			Planner: "agy-acp",
+			Builder: "opencode-acp",
+		},
 	}
 	raw, err := json.MarshalIndent(task, "", "  ")
 	if err != nil {
@@ -134,12 +138,17 @@ func TestGoTestVerifierClassifications(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			outDir, key, task := setupVerifyFixture(t)
 			v := NewGoTestVerifier(fakeRunner{run: tc.run})
+			cleanCalls := 0
 			outcome, err := v.Verify(t.Context(), Request{
 				OutDir:      outDir,
 				WorktreeDir: filepath.Join(t.TempDir(), "verify-1"),
 				Key:         key,
 				Task:        task,
 				CheckClean: func(context.Context, string, string) error {
+					cleanCalls++
+					if cleanCalls == 1 {
+						return nil
+					}
 					return tc.cleanErr
 				},
 			})
