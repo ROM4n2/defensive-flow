@@ -1,28 +1,33 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { onProgressEvent, onUpdatedEvent, workbenchApi } from "./api";
-import { EvidencePanel } from "./EvidencePanel";
+import { DecisionCard } from "./DecisionCard";
+import { EvidencePanel, type LogStream, type PanelTab } from "./EvidencePanel";
 import { NewRunModal } from "./NewRunModal";
 import type {
+  AgentAvailability,
   AppError,
   AttemptView,
   Gate,
   LogChunk,
   ProgressEvent,
+  Role,
   RunView,
-  Stage
+  Stage,
+  SuggestedAction
 } from "./types";
 
 const STAGES: { id: Stage; label: string }[] = [
-  { id: "intake", label: "需求确认" },
-  { id: "plan", label: "架构计划" },
+  { id: "intake", label: "需求接入" },
+  { id: "plan", label: "架构规划" },
   { id: "build", label: "实现" },
   { id: "verify", label: "独立验收" },
+  { id: "review", label: "独立审查" },
   { id: "complete", label: "交付证据" }
 ];
 
 const GATE_LABELS: Record<Gate, string> = {
   "": "无等待闸门",
-  confirm_task: "待确认任务",
+  confirm_plan: "待确认方案",
   review_delivery: "待确认交付",
   review_rejection: "待复核退回 / 修复"
 };
@@ -30,8 +35,10 @@ const GATE_LABELS: Record<Gate, string> = {
 const STOP_LABELS: Record<string, string> = {
   user_returned: "人工退回并停止",
   cancelled: "已由用户中止",
-  attempt_limit: "已达最大轮次（2 轮）",
+  attempt_limit: "已达最大轮次",
   timeout: "执行超时",
+  idle_timeout: "空闲超时",
+  ceiling_timeout: "绝对上限超时",
   process: "进程异常退出",
   build_error: "构建失败",
   incomplete: "测试事件流不完整",
@@ -39,18 +46,33 @@ const STOP_LABELS: Record<string, string> = {
   drift: "工作树漂移或被修改",
   input: "输入校验失败",
   git: "Git 状态或提交校验失败",
-  executor: "执行器调用失败"
+  executor: "执行器调用失败",
+  protocol: "协议输出解析失败",
+  scope_violation: "越界修改（超出 scope）"
 };
 
-const MODE_LABELS: Record<string, string> = {
-  workbench: "工作台 v3",
-  trial: "试点 v2 · 只读",
-  simulation: "模拟 v1 · 只读"
+const ACTION_HINTS: Record<SuggestedAction, string> = {
+  none: "",
+  refresh: "建议：刷新磁盘状态后再操作",
+  run_plan: "建议：触发 Planner 生成或修订方案",
+  confirm_plan: "建议：审阅方案后确认放行或打回",
+  confirm_task: "建议：核对任务摘要后确认",
+  execute_step: "建议：执行或换手触发下一轮构建",
+  review_gate: "建议：核对验收与审查报告后决策",
+  inspect_diff: "建议：在右侧「候选 Diff」查看代码变更",
+  inspect_logs: "建议：在右侧「验收与日志」查看 stderr / diagnostic 日志",
+  unlock_stale: "建议：点击锁横幅中的「清理残留锁（Unlock）」",
+  fix_input: "建议：检查并修正输入参数或路径"
 };
 
 function shortSHA(sha?: string): string {
   if (!sha) return "—";
   return sha.length > 12 ? sha.slice(0, 12) : sha;
+}
+
+function formatAgentOption(item: AgentAvailability): string {
+  const proto = item.profile.protocol.toUpperCase();
+  return `${item.profile.label} [${proto}]${item.available ? "" : " · 不可用"}`;
 }
 
 export default function App() {
@@ -59,53 +81,89 @@ export default function App() {
   const [bannerError, setBannerError] = useState<AppError | null>(null);
   const [toast, setToast] = useState<string>("");
 
+  const [agents, setAgents] = useState<AgentAvailability[]>([]);
+  const [overridePlanner, setOverridePlanner] = useState("");
+  const [overrideBuilder, setOverrideBuilder] = useState("");
+  const [overrideReviewer, setOverrideReviewer] = useState("");
+  const [skipReviewer, setSkipReviewer] = useState(false);
+  const [planNote, setPlanNote] = useState("");
+
   const [showNewModal, setShowNewModal] = useState(false);
   const [returnModal, setReturnModal] = useState<{
-    kind: "task" | "candidate";
+    kind: "plan" | "candidate";
     allowContinue: boolean;
   } | null>(null);
   const [returnReason, setReturnReason] = useState("");
   const [returnStopAfter, setReturnStopAfter] = useState(false);
 
   const [stepRunning, setStepRunning] = useState(false);
+  const [runningLabel, setRunningLabel] = useState("受控执行进行中…");
   const [liveProgress, setLiveProgress] = useState<ProgressEvent | null>(null);
   const [busyAction, setBusyAction] = useState(false);
 
+  const [panelTab, setPanelTab] = useState<PanelTab>("evidence");
   const [selectedAttempt, setSelectedAttempt] = useState<number>(1);
-  const [logStream, setLogStream] = useState<"stdout" | "stderr">("stdout");
+  const [selectedPlanRevision, setSelectedPlanRevision] = useState<number>(1);
+  const [logStream, setLogStream] = useState<LogStream>("stdout");
   const [logContent, setLogContent] = useState("");
   const [logMeta, setLogMeta] = useState<LogChunk | null>(null);
   const [logFilter, setLogFilter] = useState("");
   const [logLoading, setLogLoading] = useState(false);
 
-  const loadRun = useCallback(async (path: string) => {
-    if (!path.trim()) return;
-    setBannerError(null);
-    setBusyAction(true);
-    try {
-      const res = await workbenchApi.inspect(path.trim());
-      if (res.error) {
-        setBannerError(res.error);
-        return;
-      }
-      if (res.view) {
-        setView(res.view);
-        setOpenInput(res.view.run_dir);
-        const count = res.view.attempts?.length ?? 0;
-        if (count > 0) {
-          setSelectedAttempt(count);
-        }
-      }
-    } finally {
-      setBusyAction(false);
+  const syncSelections = useCallback((next: RunView) => {
+    const attemptCount = next.attempts?.length ?? 0;
+    if (attemptCount > 0) {
+      setSelectedAttempt(next.attempts![attemptCount - 1].attempt);
     }
+    const planCount = next.plan_revisions?.length ?? 0;
+    if (planCount > 0) {
+      setSelectedPlanRevision(next.plan_revisions![planCount - 1].revision);
+    }
+    setOverridePlanner(next.roles?.planner ?? "");
+    setOverrideBuilder(next.roles?.builder ?? "");
+    setOverrideReviewer(next.roles?.reviewer ?? "");
+    setSkipReviewer(false);
   }, []);
 
+  const loadRun = useCallback(
+    async (path: string) => {
+      if (!path.trim()) return;
+      setBannerError(null);
+      setBusyAction(true);
+      try {
+        const res = await workbenchApi.inspect(path.trim());
+        if (res.error) {
+          setBannerError(res.error);
+          return;
+        }
+        if (res.view) {
+          setView(res.view);
+          setOpenInput(res.view.run_dir);
+          syncSelections(res.view);
+          if (res.view.gate === "confirm_plan") {
+            setPanelTab("plan");
+          } else if (res.view.stage === "review" && res.view.attempts?.some((a) => a.review)) {
+            setPanelTab("review");
+          }
+        }
+      } finally {
+        setBusyAction(false);
+      }
+    },
+    [syncSelections]
+  );
+
   const loadLogChunk = useCallback(
-    async (runDir: string, attempt: number, stream: "stdout" | "stderr", offset: number, append: boolean) => {
+    async (runDir: string, attempt: number, stream: LogStream, offset: number, append: boolean) => {
       setLogLoading(true);
       try {
-        const res = await workbenchApi.readEvidenceLog(runDir, attempt, stream, offset, 64 * 1024);
+        const res = await workbenchApi.readLog({
+          run_dir: runDir,
+          attempt,
+          stream,
+          offset,
+          limit: 64 * 1024
+        });
         if (res.error) {
           if (!append) {
             setLogContent("");
@@ -126,14 +184,24 @@ export default function App() {
   );
 
   useEffect(() => {
+    void workbenchApi.probeAgents().then((res) => {
+      if (!res.error && res.agents) {
+        setAgents(res.agents);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
     const offProgress = onProgressEvent((ev) => {
       setLiveProgress(ev);
     });
     const offUpdated = onUpdatedEvent((updated) => {
       setView((curr) => {
         if (!curr || curr.run_dir === updated.run_dir) {
-          const count = updated.attempts?.length ?? 0;
-          if (count > 0) setSelectedAttempt(count);
+          const ac = updated.attempts?.length ?? 0;
+          if (ac > 0) setSelectedAttempt(updated.attempts![ac - 1].attempt);
+          const pc = updated.plan_revisions?.length ?? 0;
+          if (pc > 0) setSelectedPlanRevision(updated.plan_revisions![pc - 1].revision);
           return updated;
         }
         return curr;
@@ -150,14 +218,47 @@ export default function App() {
     return view.attempts.find((a) => a.attempt === selectedAttempt) ?? view.attempts[view.attempts.length - 1];
   }, [view, selectedAttempt]);
 
+  const latestAttempt: AttemptView | undefined = useMemo(() => {
+    if (!view?.attempts || view.attempts.length === 0) return undefined;
+    return view.attempts[view.attempts.length - 1];
+  }, [view]);
+
+  const latestPlan = useMemo(() => {
+    if (!view?.plan_revisions || view.plan_revisions.length === 0) return undefined;
+    return view.plan_revisions[view.plan_revisions.length - 1];
+  }, [view]);
+
+  const profilesForRole = useCallback(
+    (role: Role) => agents.filter((a) => a.profile.roles.includes(role)),
+    [agents]
+  );
+
   useEffect(() => {
-    if (!view || !currentAttempt?.report) {
+    if (!view || !currentAttempt) {
+      setLogContent("");
+      setLogMeta(null);
+      return;
+    }
+    if (logStream === "diagnostic" && !currentAttempt.diagnostic_log) {
+      setLogContent("");
+      setLogMeta(null);
+      return;
+    }
+    if (logStream !== "diagnostic" && !currentAttempt.report) {
       setLogContent("");
       setLogMeta(null);
       return;
     }
     void loadLogChunk(view.run_dir, currentAttempt.attempt, logStream, 0, false);
-  }, [view?.run_dir, view?.updated_at, currentAttempt?.attempt, currentAttempt?.report?.evidence, logStream, loadLogChunk]);
+  }, [
+    view?.run_dir,
+    view?.updated_at,
+    currentAttempt?.attempt,
+    currentAttempt?.report?.evidence,
+    currentAttempt?.diagnostic_log,
+    logStream,
+    loadLogChunk
+  ]);
 
   const filteredLog = useMemo(() => {
     if (!logFilter.trim()) return logContent;
@@ -167,6 +268,10 @@ export default function App() {
       .filter((line) => line.toLowerCase().includes(needle))
       .join("\n");
   }, [logContent, logFilter]);
+
+  const handlePanelError = useCallback((err: AppError) => {
+    setBannerError(err);
+  }, []);
 
   const handlePickRunDir = async () => {
     const res = await workbenchApi.pickDirectory("选择运行目录（含 run.json）");
@@ -180,49 +285,97 @@ export default function App() {
     }
   };
 
-  const handleConfirmTask = async (runAfter: boolean) => {
-    if (!view || !view.spec_sha256) return;
+  const handleRunPlan = async () => {
+    if (!view) return;
+    const targetPlanner =
+      overridePlanner && overridePlanner !== view.roles.planner ? overridePlanner : undefined;
+    setBannerError(null);
+    setRunningLabel("只读 Planner 规划中…");
+    setLiveProgress({
+      run_dir: view.run_dir,
+      kind: "plan_started",
+      message: `正在调用 Planner（${overridePlanner || view.roles.planner}）生成方案…`,
+      timestamp: new Date().toISOString()
+    });
+    setStepRunning(true);
+    try {
+      const res = await workbenchApi.runPlan({
+        run_dir: view.run_dir,
+        override_planner: targetPlanner
+      });
+      if (res.view) {
+        setView(res.view);
+        syncSelections(res.view);
+      }
+      if (res.error) {
+        setBannerError(res.error);
+      } else {
+        setPanelTab("plan");
+        setToast("方案已生成，请在右侧审阅正文后决定确认或打回。");
+      }
+    } finally {
+      setStepRunning(false);
+      setLiveProgress(null);
+    }
+  };
+
+  const handleConfirmPlan = async () => {
+    if (!view) return;
     setBannerError(null);
     setBusyAction(true);
     try {
-      const res = await workbenchApi.confirmTask(view.run_dir, view.spec_sha256);
+      const res = await workbenchApi.confirmPlan({
+        run_dir: view.run_dir,
+        note: planNote.trim() || undefined
+      });
       if (res.error) {
         setBannerError(res.error);
         return;
       }
       if (res.view) {
         setView(res.view);
+        syncSelections(res.view);
+        setPlanNote("");
+        setToast("已确认方案并进入 build 阶段，可选择 Builder / Reviewer 执行本轮。");
       }
     } finally {
       setBusyAction(false);
     }
-    if (runAfter) {
-      await handleExecuteStep(view.run_dir);
-    }
   };
 
-  const handleExecuteStep = async (targetDir?: string) => {
-    const runDir = targetDir ?? view?.run_dir;
-    if (!runDir) return;
+  const handleExecuteStep = async () => {
+    if (!view) return;
+    const nextBuilder =
+      overrideBuilder && overrideBuilder !== view.roles.builder ? overrideBuilder : undefined;
+    const nextReviewer =
+      !skipReviewer && overrideReviewer && overrideReviewer !== (view.roles.reviewer ?? "")
+        ? overrideReviewer
+        : undefined;
     setBannerError(null);
+    setRunningLabel("受控单轮执行中…");
     setLiveProgress({
-      run_dir: runDir,
+      run_dir: view.run_dir,
       kind: "starting",
-      message: "正在启动受控单轮执行…",
+      message: `正在启动第 ${view.progress.attempt_count + 1} 轮（builder=${overrideBuilder || view.roles.builder}）…`,
       timestamp: new Date().toISOString()
     });
     setStepRunning(true);
     try {
-      const res = await workbenchApi.executeStep({ run_dir: runDir });
+      const res = await workbenchApi.executeStep({
+        run_dir: view.run_dir,
+        override_builder: nextBuilder,
+        override_reviewer: nextReviewer,
+        skip_reviewer: skipReviewer || undefined
+      });
       if (res.view) {
         setView(res.view);
-        const count = res.view.attempts?.length ?? 0;
-        if (count > 0) setSelectedAttempt(count);
+        syncSelections(res.view);
       }
       if (res.error) {
         setBannerError(res.error);
       } else {
-        setToast("本轮执行完成，请核对独立验收证据。");
+        setPanelTab(res.view?.attempts?.at(-1)?.review ? "review" : "evidence");
+        setToast("本轮执行完成，请核对独立验收证据、Diff 与审查报告。");
       }
     } finally {
       setStepRunning(false);
@@ -234,7 +387,7 @@ export default function App() {
     if (!view) return;
     const res = await workbenchApi.cancelStep(view.run_dir);
     if (res.cancelled) {
-      setToast("已发送中止信号，正在等待安全写盘并释放目录锁…");
+      setToast("已发送中止信号，正在等待进程树回收、状态落盘并释放锁…");
     }
   };
 
@@ -257,6 +410,26 @@ export default function App() {
     }
   };
 
+  const handleUnlockStale = async () => {
+    if (!view) return;
+    setBannerError(null);
+    setBusyAction(true);
+    try {
+      const res = await workbenchApi.unlock({ run_dir: view.run_dir });
+      if (res.error) {
+        setBannerError(res.error);
+        return;
+      }
+      if (res.unlock?.view) {
+        setView(res.unlock.view);
+        syncSelections(res.unlock.view);
+        setToast("已清理残留锁并刷新运行状态。");
+      }
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   const handleReturnSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!view || !returnModal) return;
@@ -264,8 +437,11 @@ export default function App() {
     setBusyAction(true);
     try {
       const res =
-        returnModal.kind === "task"
-          ? await workbenchApi.returnTask(view.run_dir, returnReason)
+        returnModal.kind === "plan"
+          ? await workbenchApi.returnPlan({
+              run_dir: view.run_dir,
+              reason: returnReason
+            })
           : await workbenchApi.returnCandidate({
               run_dir: view.run_dir,
               candidate: view.candidate,
@@ -278,10 +454,11 @@ export default function App() {
       }
       if (res.view) {
         setView(res.view);
+        syncSelections(res.view);
         setReturnModal(null);
         setReturnReason("");
         setReturnStopAfter(false);
-        setToast("已记录退回决定。");
+        setToast(returnModal.kind === "plan" ? "已打回方案，可重新规划。" : "已记录退回决定。");
       }
     } finally {
       setBusyAction(false);
@@ -298,6 +475,7 @@ export default function App() {
   };
 
   const activeError = bannerError ?? view?.last_error ?? null;
+  const actionHint = activeError?.suggested_action ? ACTION_HINTS[activeError.suggested_action] : "";
 
   return (
     <div className="app-shell">
@@ -307,7 +485,7 @@ export default function App() {
           {view && (
             <>
               <span className={`pill ${view.read_only ? "warn" : "primary"}`}>
-                {MODE_LABELS[view.mode] ?? `${view.mode} v${view.schema_version}`}
+                {view.mode} v{view.schema_version}
               </span>
               <span className="topbar-path" title={view.run_dir}>
                 {view.run_dir}
@@ -346,10 +524,7 @@ export default function App() {
           <div className="pipeline-steps">
             {STAGES.map((st, idx) => {
               const isCurrent = view.stage === st.id;
-              const isDone =
-                view.stage === "complete"
-                  ? true
-                  : idx < view.progress.stage_index;
+              const isDone = view.stage === "complete" ? true : idx < view.progress.stage_index;
               const cls = isCurrent
                 ? view.stop_reason
                   ? "stage-node stopped"
@@ -371,9 +546,12 @@ export default function App() {
 
           <div className="pipeline-meta">
             <span>
-              轮次 <strong>{view.progress.attempt_count}</strong> / {view.progress.attempt_limit}
+              方案 <strong>v{view.progress.plan_revision}</strong> · 轮次{" "}
+              <strong>{view.progress.attempt_count}</strong> / {view.progress.attempt_limit}
             </span>
-            {view.builder && <span className="pill">执行器：{view.builder}</span>}
+            <span className="pill mono">P: {view.roles.planner}</span>
+            <span className="pill mono">B: {view.roles.builder}</span>
+            <span className="pill mono">R: {view.roles.reviewer || "跳过"}</span>
             {view.gate && <span className="pill primary">{GATE_LABELS[view.gate]}</span>}
             {view.stop_reason && (
               <span className="pill danger">
@@ -409,10 +587,10 @@ export default function App() {
           <div className="banner-body">
             <div className="banner-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <span className="pulse-dot" />
-              <span>{liveProgress?.message ?? "受控单轮执行进行中…"}</span>
+              <span>{liveProgress?.message ?? runningLabel}</span>
             </div>
             <div className="banner-detail">
-              独立工作树执行中，同一目录已加排他锁，可随时在终端用 dfs-flow status 观察当前状态。
+              同一运行目录已加排他锁，可随时在终端用 dfs-flow wb inspect 观察当前状态。
             </div>
           </div>
           <button type="button" className="btn danger" onClick={handleCancelStep}>
@@ -422,18 +600,35 @@ export default function App() {
       )}
 
       {view?.lock.held && !stepRunning && (
-        <div className="banner warn">
+        <div className={`banner ${view.lock.status === "stale" ? "danger" : "warn"}`}>
           <div className="banner-body">
-            <div className="banner-title">当前运行目录正被另一进程占用（只读观察模式）</div>
+            <div className="banner-title">
+              {view.lock.status === "stale"
+                ? "检测到残留运行锁（持有进程已不存在，可安全清理）"
+                : "当前运行目录正被另一进程占用（只读观察模式）"}
+            </div>
             <div className="banner-detail">
-              PID={view.lock.pid ?? "未知"} | 来源={view.lock.source ?? "未知"} | 操作=
+              状态={view.lock.status} | PID={view.lock.pid ?? "未知"} | 主机=
+              {view.lock.host ?? "未知"} | 来源={view.lock.source ?? "未知"} | 操作=
               {view.lock.operation ?? "未知"}
               {view.lock.started_at ? ` | 开始=${view.lock.started_at}` : ""}
             </div>
           </div>
-          <button type="button" className="btn" onClick={() => loadRun(view.run_dir)}>
-            重新检查
-          </button>
+          <div className="btn-row" style={{ marginTop: 0 }}>
+            {view.actions.can_unlock_stale && (
+              <button
+                type="button"
+                className="btn danger"
+                disabled={busyAction}
+                onClick={handleUnlockStale}
+              >
+                清理残留锁（Unlock）
+              </button>
+            )}
+            <button type="button" className="btn" onClick={() => loadRun(view.run_dir)}>
+              重新检查
+            </button>
+          </div>
         </div>
       )}
 
@@ -444,6 +639,7 @@ export default function App() {
               [{activeError.code}] {activeError.message}
               {activeError.retryable ? "（可刷新后重试）" : "（原地停机，不自动重试）"}
             </div>
+            {actionHint && <div className="banner-detail">{actionHint}</div>}
             {activeError.detail && <div className="banner-detail">{activeError.detail}</div>}
             {activeError.log_path && (
               <div className="banner-detail">诊断 / 证据路径：{activeError.log_path}</div>
@@ -460,16 +656,16 @@ export default function App() {
       {!view ? (
         <main style={{ padding: "0 20px" }}>
           <div className="empty-state">
-            <h2>开始核对或发起一次受控编码流程</h2>
+            <h2>异构四角色多 Agent 编码工作台</h2>
             <p>
-              桌面工作台与 CLI 共用同一运行目录与核心状态机：先看清阶段与候选证据，再由你显式确认交付或退回修复；绝不自动合并代码，也不修改 Agent 全局配置。
+              桌面端与 <span className="mono">dfs-flow wb</span> 共用同一运行目录（<span className="mono">schema_version = 4</span>）与状态机：Planner 只读规划 → 人工拍板 → Builder 独立工作树编码（支持跨轮换手）→ 独立 Verifier 验收 → 可选 Reviewer 审查 → 人工确认交付。绝不自动合并代码，也不修改 Agent 全局配置。
             </p>
             <div className="input-inline" style={{ marginBottom: 14 }}>
               <input
                 className="input mono"
                 value={openInput}
                 onChange={(e) => setOpenInput(e.target.value)}
-                placeholder="输入已有运行目录或 run.json 路径（兼容 M1 v1/v2 与 M2 v3）"
+                placeholder="输入已有 v4 工作台运行目录或 run.json 路径"
               />
               <button type="button" className="btn" onClick={handlePickRunDir}>
                 选择目录
@@ -484,12 +680,8 @@ export default function App() {
               </button>
             </div>
             <div className="btn-row">
-              <button
-                type="button"
-                className="btn primary"
-                onClick={() => setShowNewModal(true)}
-              >
-                + 新建工作台运行（v3）
+              <button type="button" className="btn primary" onClick={() => setShowNewModal(true)}>
+                + 新建工作台运行（v4）
               </button>
             </div>
           </div>
@@ -497,183 +689,43 @@ export default function App() {
       ) : (
         <main className="workspace-grid">
           <div className="column">
-            {/* 人工决策闸门主卡 */}
-            {view.read_only ? (
-              <section className="card">
-                <div className="card-header">
-                  <h2 className="card-title">只读回放模式</h2>
-                  <span className="pill warn">历史记录</span>
-                </div>
-                <p className="hint" style={{ margin: 0 }}>
-                  当前打开的是 {MODE_LABELS[view.mode] ?? view.mode} 记录，已通过只读一致性校验，不能在桌面端修改或派发新轮次。
-                </p>
-              </section>
-            ) : view.stage === "complete" ? (
-              <section className="card complete">
-                <div className="card-header">
-                  <h2 className="card-title">已完成证据交付</h2>
-                  <span className="pill success">已交付（未自动合并）</span>
-                </div>
-                <div className="kv-grid">
-                  <div className="kv-label">通过候选 SHA</div>
-                  <div className="kv-value mono">{view.candidate}</div>
-                  <div className="kv-label">运行目录</div>
-                  <div className="kv-value mono">{view.run_dir}</div>
-                  <div className="kv-label">交付说明</div>
-                  <div className="kv-value">
-                    请人工核验工作树与提交内容后再自行决定是否合并或清理。
-                  </div>
-                </div>
-              </section>
-            ) : (
-              <section className="card highlight">
-                <div className="card-header">
-                  <h2 className="card-title">
-                    当前决策：{view.gate ? GATE_LABELS[view.gate] : view.stop_reason ? "运行已停止" : "等待执行"}
-                  </h2>
-                  <span className="pill primary">
-                    阶段：{STAGES.find((s) => s.id === view.stage)?.label ?? view.stage}
-                  </span>
-                </div>
+            <DecisionCard
+              view={view}
+              stages={STAGES}
+              gateLabels={GATE_LABELS}
+              stopLabels={STOP_LABELS}
+              latestPlan={latestPlan}
+              latestAttempt={latestAttempt}
+              profilesForRole={profilesForRole}
+              formatAgentOption={formatAgentOption}
+              overridePlanner={overridePlanner}
+              onChangeOverridePlanner={setOverridePlanner}
+              overrideBuilder={overrideBuilder}
+              onChangeOverrideBuilder={setOverrideBuilder}
+              overrideReviewer={overrideReviewer}
+              onChangeOverrideReviewer={setOverrideReviewer}
+              skipReviewer={skipReviewer}
+              onChangeSkipReviewer={setSkipReviewer}
+              planNote={planNote}
+              onChangePlanNote={setPlanNote}
+              busyAction={busyAction}
+              stepRunning={stepRunning}
+              onRunPlan={handleRunPlan}
+              onConfirmPlan={handleConfirmPlan}
+              onExecuteStep={handleExecuteStep}
+              onConfirmDelivery={handleConfirmDelivery}
+              onOpenPlanTab={() => setPanelTab("plan")}
+              onOpenDiffTab={() => setPanelTab("diff")}
+              onOpenReturnModal={(kind, allowContinue) => {
+                setReturnReason("");
+                setReturnStopAfter(kind === "candidate" ? !allowContinue : false);
+                setReturnModal({ kind, allowContinue });
+              }}
+            />
 
-                {view.gate === "confirm_task" && (
-                  <>
-                    <p className="hint" style={{ marginTop: 0 }}>
-                      请核对下方任务简述、基准 SHA、允许改动文件与验收用例，确认摘要无误后放行。
-                    </p>
-                    <div className="kv-grid">
-                      <div className="kv-label">任务 SHA-256</div>
-                      <div className="kv-value mono">{view.spec_sha256}</div>
-                    </div>
-                    <div className="btn-row">
-                      <button
-                        type="button"
-                        className="btn primary"
-                        disabled={!view.actions.can_confirm_task || busyAction || stepRunning}
-                        onClick={() => handleConfirmTask(true)}
-                      >
-                        确认并开始第 1 轮
-                      </button>
-                      <button
-                        type="button"
-                        className="btn"
-                        disabled={!view.actions.can_confirm_task || busyAction || stepRunning}
-                        onClick={() => handleConfirmTask(false)}
-                      >
-                        仅确认任务
-                      </button>
-                      <button
-                        type="button"
-                        className="btn danger-outline"
-                        disabled={!view.actions.can_return_task || busyAction || stepRunning}
-                        onClick={() => {
-                          setReturnReason("");
-                          setReturnModal({ kind: "task", allowContinue: false });
-                        }}
-                      >
-                        退回任务
-                      </button>
-                    </div>
-                  </>
-                )}
-
-                {view.stage === "build" && view.gate === "" && !view.stop_reason && (
-                  <>
-                    <p className="hint" style={{ marginTop: 0 }}>
-                      任务与计划已确认，可触发受控第 {view.progress.attempt_count + 1} 轮执行（独立工作树编辑、协调器提交并独立验收）。
-                    </p>
-                    <div className="btn-row">
-                      <button
-                        type="button"
-                        className="btn primary"
-                        disabled={!view.actions.can_execute_step || busyAction || stepRunning}
-                        onClick={() => handleExecuteStep()}
-                      >
-                        执行第 {view.progress.attempt_count + 1} 轮
-                      </button>
-                    </div>
-                  </>
-                )}
-
-                {view.gate === "review_delivery" && (
-                  <>
-                    <p className="hint" style={{ marginTop: 0 }}>
-                      独立 Verifier 已对候选 <span className="mono">{shortSHA(view.candidate)}</span> 验收通过。请核对右侧测试结果与日志后决定是否确认交付（不自动合并），或填写原因退回。
-                    </p>
-                    <div className="btn-row">
-                      <button
-                        type="button"
-                        className="btn success"
-                        disabled={!view.actions.can_confirm_delivery || busyAction || stepRunning}
-                        onClick={handleConfirmDelivery}
-                      >
-                        确认交付该候选
-                      </button>
-                      <button
-                        type="button"
-                        className="btn danger-outline"
-                        disabled={!view.actions.can_return_candidate || busyAction || stepRunning}
-                        onClick={() => {
-                          setReturnReason("");
-                          const canRetry = view.progress.attempt_count < view.progress.attempt_limit;
-                          setReturnStopAfter(!canRetry);
-                          setReturnModal({ kind: "candidate", allowContinue: canRetry });
-                        }}
-                      >
-                        退回该候选
-                      </button>
-                    </div>
-                  </>
-                )}
-
-                {view.gate === "review_rejection" && (
-                  <>
-                    <p className="hint" style={{ marginTop: 0 }}>
-                      第 {view.progress.attempt_count} 轮未交付（测试未通过或人工退回）。核对右侧失败用例与日志后，可直接触发第 {view.progress.attempt_count + 1} 轮修复，或人工停止。
-                    </p>
-                    {view.human_feedback && (
-                      <div className="kv-grid" style={{ marginBottom: 8 }}>
-                        <div className="kv-label">上次人工意见</div>
-                        <div className="kv-value">{view.human_feedback}</div>
-                      </div>
-                    )}
-                    <div className="btn-row">
-                      <button
-                        type="button"
-                        className="btn primary"
-                        disabled={!view.actions.can_execute_step || busyAction || stepRunning}
-                        onClick={() => handleExecuteStep()}
-                      >
-                        按反馈执行第 {view.progress.attempt_count + 1} 轮修复
-                      </button>
-                      <button
-                        type="button"
-                        className="btn danger-outline"
-                        disabled={!view.actions.can_return_candidate || busyAction || stepRunning}
-                        onClick={() => {
-                          setReturnReason("");
-                          setReturnStopAfter(true);
-                          setReturnModal({ kind: "candidate", allowContinue: false });
-                        }}
-                      >
-                        退回并停止
-                      </button>
-                    </div>
-                  </>
-                )}
-
-                {view.stop_reason && (
-                  <p className="hint" style={{ margin: 0 }}>
-                    本次运行已停止（原因：{STOP_LABELS[view.stop_reason] ?? view.stop_reason}）。现场工作树与证据文件均已保留，不自动清理或重试。
-                  </p>
-                )}
-              </section>
-            )}
-
-            {/* 任务与约束卡片 */}
             <section className="card">
               <div className="card-header">
-                <h2 className="card-title">任务与约束</h2>
+                <h2 className="card-title">任务与角色契约（v{view.schema_version}）</h2>
                 {view.run_id && <span className="pill mono">ID: {view.run_id.slice(0, 10)}</span>}
               </div>
               <div className="kv-grid">
@@ -681,10 +733,27 @@ export default function App() {
                 <div className="kv-value">{view.task?.brief ?? view.run_file}</div>
                 <div className="kv-label">验收标准</div>
                 <div className="kv-value">{view.task?.acceptance ?? "—"}</div>
-                <div className="kv-label">ADR 约束</div>
-                <div className="kv-value">{view.task?.adr ?? "—"}</div>
-                <div className="kv-label">实现计划</div>
-                <div className="kv-value">{view.task?.plan ?? "—"}</div>
+                <div className="kv-label">默认角色</div>
+                <div className="kv-value mono">
+                  P: {view.roles.planner} · B: {view.roles.builder} · R:{" "}
+                  {view.roles.reviewer || "跳过"}
+                </div>
+                <div className="kv-label">允许范围</div>
+                <div className="kv-value mono">
+                  {view.task?.scope && view.task.scope.length > 0
+                    ? view.task.scope.join(", ")
+                    : "未限制（全仓库）"}
+                </div>
+                {view.task && (
+                  <>
+                    <div className="kv-label">验收配置</div>
+                    <div className="kv-value mono">
+                      {view.task.verify.kind === "go-test"
+                        ? `go-test: ${view.task.verify.package} · ${view.task.verify.test}`
+                        : `command: ${(view.task.verify.command ?? []).join(" ")}`}
+                    </div>
+                  </>
+                )}
                 {view.repo && (
                   <>
                     <div className="kv-label">源仓库</div>
@@ -693,26 +762,15 @@ export default function App() {
                 )}
                 <div className="kv-label">基准 SHA</div>
                 <div className="kv-value mono">{view.base_sha || "—"}</div>
-                {view.task?.seed_sha && (
+                {view.spec_sha256 && (
                   <>
-                    <div className="kv-label">预置 A SHA</div>
-                    <div className="kv-value mono">{view.task.seed_sha}</div>
-                  </>
-                )}
-                {view.task && (
-                  <>
-                    <div className="kv-label">唯一可改文件</div>
-                    <div className="kv-value mono">{view.task.edit_path}</div>
-                    <div className="kv-label">目标包 / 用例</div>
-                    <div className="kv-value mono">
-                      {view.task.package} · {view.task.test}
-                    </div>
+                    <div className="kv-label">任务摘要</div>
+                    <div className="kv-value mono">{shortSHA(view.spec_sha256)}</div>
                   </>
                 )}
               </div>
             </section>
 
-            {/* 交接事件流 */}
             <section className="card">
               <div className="card-header">
                 <h2 className="card-title">交接与决策记录</h2>
@@ -746,9 +804,13 @@ export default function App() {
 
           <EvidencePanel
             view={view}
+            activeTab={panelTab}
+            onChangeTab={setPanelTab}
             currentAttempt={currentAttempt}
             selectedAttempt={selectedAttempt}
             onSelectAttempt={setSelectedAttempt}
+            selectedPlanRevision={selectedPlanRevision}
+            onSelectPlanRevision={setSelectedPlanRevision}
             logStream={logStream}
             onChangeLogStream={setLogStream}
             logFilter={logFilter}
@@ -759,9 +821,16 @@ export default function App() {
             logMeta={logMeta}
             onLoadMore={() => {
               if (currentAttempt && logMeta) {
-                void loadLogChunk(view.run_dir, currentAttempt.attempt, logStream, logMeta.next, true);
+                void loadLogChunk(
+                  view.run_dir,
+                  currentAttempt.attempt,
+                  logStream,
+                  logMeta.next,
+                  true
+                );
               }
             }}
+            onError={handlePanelError}
           />
         </main>
       )}
@@ -773,7 +842,9 @@ export default function App() {
             setShowNewModal(false);
             setView(created);
             setOpenInput(created.run_dir);
-            setToast("已初始化新工作台运行，请在左侧核对摘要后确认。");
+            syncSelections(created);
+            setPanelTab("plan");
+            setToast("已初始化新工作台运行（v4），可在左侧触发只读 Planner 生成方案。");
           }}
         />
       )}
@@ -783,7 +854,7 @@ export default function App() {
           <div className="modal-card compact">
             <div className="card-header">
               <h3 className="card-title">
-                {returnModal.kind === "task" ? "退回任务并停止" : "退回候选提交"}
+                {returnModal.kind === "plan" ? "打回方案修订" : "退回候选提交"}
               </h3>
               <button
                 type="button"
@@ -796,12 +867,20 @@ export default function App() {
             </div>
             <form onSubmit={handleReturnSubmit}>
               <div className="form-field">
-                <label className="form-label">退回原因（必填，将写入审计事件）</label>
+                <label className="form-label">
+                  {returnModal.kind === "plan"
+                    ? "打回意见（必填，将回传给下一次 Planner）"
+                    : "退回原因（必填，将写入审计事件）"}
+                </label>
                 <textarea
                   className="textarea"
                   value={returnReason}
                   onChange={(e) => setReturnReason(e.target.value)}
-                  placeholder="请简述退回原因（若继续下一轮修复，将限长脱敏后传给 Builder）"
+                  placeholder={
+                    returnModal.kind === "plan"
+                      ? "请指出方案需调整的地方"
+                      : "请简述退回原因（若继续下一轮修复，将限长传给 Builder）"
+                  }
                   required
                 />
               </div>
@@ -820,7 +899,7 @@ export default function App() {
                     checked={returnStopAfter}
                     onChange={(e) => setReturnStopAfter(e.target.checked)}
                   />
-                  <span>退回后直接停止运行（不进入第 2 轮修复）</span>
+                  <span>退回后直接停止运行（不再进入下一轮修复）</span>
                 </label>
               )}
               <div className="btn-row" style={{ justifyContent: "flex-end" }}>
