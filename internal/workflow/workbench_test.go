@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-var base, a, b, digest = strings.Repeat("1", 40), strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("d", 64)
+var base, a, b, c, digest = strings.Repeat("1", 40), strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40), strings.Repeat("d", 64)
 
 func requireOK(t *testing.T, err error) {
 	t.Helper()
@@ -25,256 +25,289 @@ func unchanged(t *testing.T, r *Run, f func() error) {
 	t.Helper()
 	before := snapshot(t, *r)
 	if f() == nil || snapshot(t, *r) != before {
-		t.Fatalf("未拒绝或状态被修改: %+v", r)
+		t.Fatalf("expected rejection with unchanged state, got: %+v", r)
 	}
 }
 
-func workbenchTaskFixture() Task {
+func v4TaskFixture() Task {
 	return Task{
-		SchemaVersion: 1,
+		SchemaVersion: TaskSchemaVersion,
 		Revision:      "1",
-		Brief:         "sort",
-		Acceptance:    "empty",
-		ADR:           "adr",
-		Plan:          "plan",
+		Brief:         "implement heterogeneous workbench",
+		Acceptance:    "all tests pass",
 		BaseSHA:       base,
-		EditPath:      "sort.go",
-		Package:       "example.org/sort",
-		Test:          "TestEmpty",
+		Scope:         []string{"internal/workflow", "internal/evidence"},
+		Verify: VerifySpec{
+			Kind:    VerifyKindCommand,
+			Command: []string{"go", "test", "./..."},
+		},
+		Roles: RoleBindings{
+			Planner:  "agy-acp",
+			Builder:  "opencode-acp",
+			Reviewer: "codex-cli",
+		},
+		MaxAttempts: 3,
 	}
 }
 
-func confirmedWorkbench(t *testing.T, builder string) Run {
+func confirmedPlanWorkbench(t *testing.T, task Task) Run {
 	t.Helper()
-	r, err := NewWorkbench(workbenchTaskFixture(), "wb-1", digest, builder)
+	r, err := NewWorkbench(task, "wb-1", digest)
 	requireOK(t, err)
-	requireOK(t, r.ConfirmTask())
+	_, err = r.RecordPlan("agy-acp", "plan/rev-1.md")
+	requireOK(t, err)
+	requireOK(t, r.ConfirmPlan("looks good"))
 	return r
 }
 
-func TestWorkbenchInitAndBuilderValidation(t *testing.T) {
-	task := workbenchTaskFixture()
-	for _, badBuilder := range []string{"", "seed", "CLAUDE", "bad name", "../x"} {
-		if _, err := NewWorkbench(task, "wb-1", digest, badBuilder); err == nil {
-			t.Fatalf("expected invalid builder %q to fail", badBuilder)
-		}
-	}
-	if _, err := NewWorkbench(task, "wb-1", digest[:63], "codex"); err == nil {
-		t.Fatal("expected short digest to fail")
+func TestWorkbenchV4TaskValidation(t *testing.T) {
+	task := v4TaskFixture()
+	requireOK(t, ValidateTask(task, "wb-1", digest))
+
+	// 默认 MaxAttempts 应回退为 3。
+	noMax := task
+	noMax.MaxAttempts = 0
+	requireOK(t, ValidateTask(noMax, "wb-1", digest))
+	if noMax.EffectiveMaxAttempts() != DefaultMaxAttempts {
+		t.Fatalf("expected default max attempts %d, got %d", DefaultMaxAttempts, noMax.EffectiveMaxAttempts())
 	}
 
-	// 允许规范自定义执行器标识（合法集合由上层 Registry 校验）。
-	custom, err := NewWorkbench(task, "wb-custom", digest, "acp-agent_1")
-	requireOK(t, err)
-	if custom.Builder != "acp-agent_1" {
-		t.Fatalf("unexpected custom builder: %+v", custom)
+	badTasks := []struct {
+		name string
+		edit func(*Task)
+	}{
+		{"wrong schema", func(t *Task) { t.SchemaVersion = 3 }},
+		{"bad base sha", func(t *Task) { t.BaseSHA = "1234" }},
+		{"uppercase base sha", func(t *Task) { t.BaseSHA = strings.Repeat("A", 40) }},
+		{"empty brief", func(t *Task) { t.Brief = "   " }},
+		{"empty acceptance", func(t *Task) { t.Acceptance = "" }},
+		{"empty revision", func(t *Task) { t.Revision = "" }},
+		{"empty planner", func(t *Task) { t.Roles.Planner = "" }},
+		{"bad builder id", func(t *Task) { t.Roles.Builder = "BAD ID" }},
+		{"bad reviewer id", func(t *Task) { t.Roles.Reviewer = "../evil" }},
+		{"max attempts negative", func(t *Task) { t.MaxAttempts = -1 }},
+		{"max attempts over limit", func(t *Task) { t.MaxAttempts = MaxAllowedAttempts + 1 }},
+		{"scope dotdot", func(t *Task) { t.Scope = []string{"../secret"} }},
+		{"scope nested dotdot", func(t *Task) { t.Scope = []string{"a/../b"} }},
+		{"scope dot", func(t *Task) { t.Scope = []string{"."} }},
+		{"scope abs unix", func(t *Task) { t.Scope = []string{"/etc/passwd"} }},
+		{"scope abs win", func(t *Task) { t.Scope = []string{"C:/Windows"} }},
+		{"scope backslash", func(t *Task) { t.Scope = []string{`internal\app`} }},
+		{"scope trailing slash", func(t *Task) { t.Scope = []string{"internal/"} }},
+		{"scope empty entry", func(t *Task) { t.Scope = []string{""} }},
+		{"scope duplicate", func(t *Task) { t.Scope = []string{"a/b", "a/b"} }},
+		{"command empty", func(t *Task) { t.Verify = VerifySpec{Kind: VerifyKindCommand} }},
+		{"command blank exe", func(t *Task) { t.Verify = VerifySpec{Kind: VerifyKindCommand, Command: []string{"  "}} }},
+		{"command with gotest pkg", func(t *Task) {
+			t.Verify = VerifySpec{Kind: VerifyKindCommand, Command: []string{"go", "test"}, Package: "example.org/p"}
+		}},
+		{"gotest missing pkg", func(t *Task) { t.Verify = VerifySpec{Kind: VerifyKindGoTest, Test: "TestA"} }},
+		{"gotest missing test", func(t *Task) { t.Verify = VerifySpec{Kind: VerifyKindGoTest, Package: "example.org/p"} }},
+		{"gotest with command", func(t *Task) {
+			t.Verify = VerifySpec{Kind: VerifyKindGoTest, Package: "example.org/p", Test: "TestA", Command: []string{"go"}}
+		}},
+		{"unknown verify kind", func(t *Task) { t.Verify = VerifySpec{Kind: "shell", Command: []string{"echo"}} }},
 	}
 
-	r, err := NewWorkbench(task, "wb-1", digest, "claude")
-	requireOK(t, err)
-	if r.SchemaVersion != 3 || r.Mode != "workbench" || r.Stage != Intake || r.Gate != GateConfirmTask || r.Builder != "claude" {
-		t.Fatalf("unexpected initial workbench run: %+v", r)
+	for _, tc := range badTasks {
+		t.Run(tc.name, func(t *testing.T) {
+			cand := task
+			tc.edit(&cand)
+			if err := ValidateTask(cand, "wb-1", digest); err == nil {
+				t.Fatalf("expected validation error for %s: %+v", tc.name, cand)
+			}
+		})
 	}
-
-	// 反序列化快照未经过 NewWorkbench 绑定 task，不能推进。
-	var loaded Run
-	requireOK(t, json.Unmarshal([]byte(snapshot(t, r)), &loaded))
-	unchanged(t, &loaded, loaded.ConfirmTask)
 }
 
-func TestWorkbenchConfirmAndReturnTask(t *testing.T) {
-	r, err := NewWorkbench(workbenchTaskFixture(), "wb-1", digest, "codex")
+func TestWorkbenchV4SixStageFullFlowWithReviewer(t *testing.T) {
+	task := v4TaskFixture()
+	r, err := NewWorkbench(task, "wb-1", digest)
 	requireOK(t, err)
 
-	unchanged(t, &r, func() error { _, err := r.BeginWorkbenchAttempt(a, "codex"); return err })
-
-	// ReturnTask 空原因报错且不修改状态。
-	unchanged(t, &r, func() error { return r.ReturnTask("   ") })
-
-	// 非空原因退回任务：记录 lead/returned 并停机。
-	ret := r
-	requireOK(t, ret.ReturnTask("需要补充边界条件"))
-	if ret.Stage != Intake || ret.Gate != GateNone || ret.StopReason != "user_returned" {
-		t.Fatalf("unexpected returned task state: %+v", ret)
+	if r.SchemaVersion != RunSchemaVersion || r.Stage != Intake || r.Gate != GateNone || r.MaxAttempts != 3 {
+		t.Fatalf("unexpected initial v4 run: %+v", r)
 	}
-	if len(ret.Events) != 1 || ret.Events[0] != (Event{Role: "lead", Decision: "returned", Evidence: "需要补充边界条件"}) {
-		t.Fatalf("unexpected return task events: %+v", ret.Events)
-	}
-	unchanged(t, &ret, ret.ConfirmTask)
 
-	// ConfirmTask 推进 intake -> plan -> build 并清空 gate。
-	requireOK(t, r.ConfirmTask())
-	if r.Stage != Build || r.Gate != GateNone || r.ADR != "adr" || r.Plan != "plan" {
-		t.Fatalf("unexpected confirmed task state: %+v", r)
-	}
-	if len(r.Events) != 2 || r.Events[0].Decision != "confirmed" || r.Events[1].Decision != "planned" {
-		t.Fatalf("unexpected confirmed events: %+v", r.Events)
-	}
-	unchanged(t, &r, r.ConfirmTask)
-	unchanged(t, &r, func() error { return r.ReturnTask("too late") })
-}
+	// 非法转移：intake 不能直接 ConfirmPlan / BeginAttempt / ConfirmDelivery。
+	unchanged(t, &r, func() error { return r.ConfirmPlan("") })
+	unchanged(t, &r, func() error { _, err := r.BeginAttempt(a, "opencode-acp"); return err })
+	unchanged(t, &r, func() error { return r.ConfirmDelivery(a) })
 
-func TestWorkbenchAcceptedWaitsForConfirmDelivery(t *testing.T) {
-	r := confirmedWorkbench(t, "codex")
-	k, err := r.BeginWorkbenchAttempt(a, "codex")
+	// intake -> plan (confirm_plan)
+	rev1, err := r.RecordPlan("agy-acp", "plan/rev-1.md")
 	requireOK(t, err)
-	if r.Stage != Verify || r.Gate != GateNone {
+	if rev1.Revision != 1 || r.Stage != Plan || r.Gate != GateConfirmPlan {
+		t.Fatalf("unexpected plan rev1 state: rev=%+v run=%+v", rev1, r)
+	}
+
+	// 退回方案并重规划（换 planner profile）
+	unchanged(t, &r, func() error { return r.ReturnPlan("   ") })
+	requireOK(t, r.ReturnPlan("split M2 contract more clearly"))
+	if r.Stage != Plan || r.Gate != GateNone || r.PlanRevisions[0].Feedback != "split M2 contract more clearly" {
+		t.Fatalf("unexpected state after ReturnPlan: %+v", r)
+	}
+	rev2, err := r.RecordPlan("codex-cli", "plan/rev-2.md")
+	requireOK(t, err)
+	if rev2.Revision != 2 || rev2.PlannerProfile != "codex-cli" || r.Gate != GateConfirmPlan {
+		t.Fatalf("unexpected plan rev2 state: rev=%+v run=%+v", rev2, r)
+	}
+
+	// ConfirmPlan -> build
+	requireOK(t, r.ConfirmPlan("approved rev 2"))
+	if r.Stage != Build || r.Gate != GateNone || !r.PlanRevisions[1].Confirmed {
+		t.Fatalf("unexpected state after ConfirmPlan: %+v", r)
+	}
+
+	// build -> verify -> review (approve, confirm_delivery) -> complete
+	k1, err := r.BeginAttempt(a, "opencode-acp")
+	requireOK(t, err)
+	if r.Stage != Verify || r.Gate != GateNone || r.Attempts[0].BuilderProfile != "opencode-acp" {
 		t.Fatalf("unexpected verify state: %+v", r)
 	}
-
-	report := Report{Key: k, Outcome: "accepted", Reason: "", Evidence: "attempts/1/result.json"}
-	// 副本试算不应污染原运行切片。
-	copyRun := r
-	before := snapshot(t, r)
-	requireOK(t, copyRun.ApplyWorkbenchReport(report))
-	if snapshot(t, r) != before {
-		t.Fatal("副本污染原状态")
+	requireOK(t, r.RecordVerification(Report{Key: k1, Outcome: "accepted", Evidence: "attempts/1/result.json"}))
+	if r.Stage != Review || r.Gate != GateNone {
+		t.Fatalf("expected Stage=Review when reviewer configured, got: %+v", r)
 	}
-	requireOK(t, r.ApplyWorkbenchReport(report))
+	// Review 阶段不能跳过审查直接 ConfirmDelivery。
+	unchanged(t, &r, func() error { return r.ConfirmDelivery(a) })
 
-	// 必须停在 verify 且 gate=review_delivery，不自动进入 complete。
-	if r.Stage != Verify || r.Gate != GateReviewDelivery || r.StopReason != "" {
-		t.Fatalf("expected review_delivery gate, got: %+v", r)
+	rep := ReviewReport{
+		Attempt:         1,
+		Candidate:       a,
+		ReviewerProfile: "codex-cli",
+		Verdict:         "approve",
+		Summary:         "clean and minimal diff",
+		Artifact:        "attempts/1/review.json",
+	}
+	// 错误候选/轮次被拒。
+	badRep := rep
+	badRep.Candidate = b
+	unchanged(t, &r, func() error { return r.RecordReview(badRep) })
+
+	requireOK(t, r.RecordReview(rep))
+	if r.Stage != Review || r.Gate != GateReviewDelivery {
+		t.Fatalf("expected Review/GateReviewDelivery after approve, got: %+v", r)
 	}
 
-	// 旧/错误/空候选 SHA 被拒绝且不改状态。
-	unchanged(t, &r, func() error { return r.ConfirmDelivery("") })
 	unchanged(t, &r, func() error { return r.ConfirmDelivery(b) })
-
-	// 匹配候选推进到 complete 并清空 gate。
 	requireOK(t, r.ConfirmDelivery(a))
-	if r.Stage != Complete || r.Gate != GateNone || r.StopReason != "" {
-		t.Fatalf("unexpected complete state: %+v", r)
+	if r.Stage != Complete || r.Gate != GateNone {
+		t.Fatalf("expected Complete, got: %+v", r)
 	}
 	unchanged(t, &r, func() error { return r.ConfirmDelivery(a) })
-	unchanged(t, &r, func() error { return r.ReturnCandidate(a, "late", true) })
 }
 
-func TestWorkbenchReturnCandidateFromDelivery(t *testing.T) {
-	// 第 1 轮验收通过后，人工退回：stopAfter=false 回退 build (gate=review_rejection)。
-	r := confirmedWorkbench(t, "claude")
-	k1, err := r.BeginWorkbenchAttempt(a, "claude")
+func TestWorkbenchV4SkipReviewerStraightToDelivery(t *testing.T) {
+	task := v4TaskFixture()
+	task.Roles.Reviewer = ""
+	r := confirmedPlanWorkbench(t, task)
+
+	k1, err := r.BeginAttempt(a, "opencode-acp")
 	requireOK(t, err)
-	requireOK(t, r.ApplyWorkbenchReport(Report{Key: k1, Outcome: "accepted", Evidence: "attempts/1/result.json"}))
+	requireOK(t, r.RecordVerification(Report{Key: k1, Outcome: "accepted", Evidence: "attempts/1/result.json"}))
 
-	// 校验候选 SHA 与非空原因。
-	unchanged(t, &r, func() error { return r.ReturnCandidate("", "fix edge", false) })
-	unchanged(t, &r, func() error { return r.ReturnCandidate(b, "fix edge", false) })
-	unchanged(t, &r, func() error { return r.ReturnCandidate(a, "   ", false) })
-
-	// 分支测试 stopAfter=true 直接停机 user_returned。
-	stopped := r
-	requireOK(t, stopped.ReturnCandidate(a, "放弃本方案", true))
-	if stopped.Stage != Build || stopped.Gate != GateNone || stopped.StopReason != "user_returned" {
-		t.Fatalf("expected immediate user_returned stop, got: %+v", stopped)
+	// 未配置 reviewer 时应跳过 review 直通 verify / review_delivery。
+	if r.Stage != Verify || r.Gate != GateReviewDelivery {
+		t.Fatalf("expected Verify/GateReviewDelivery when reviewer skipped, got: %+v", r)
 	}
-	unchanged(t, &stopped, func() error { _, err := stopped.BeginWorkbenchAttempt(b, "claude"); return err })
-
-	// 正常第 1 轮退回后继续第 2 轮。
-	requireOK(t, r.ReturnCandidate(a, "错误消息不够清晰", false))
-	if r.Stage != Build || r.Gate != GateReviewRejection || r.StopReason != "" {
-		t.Fatalf("expected build + review_rejection, got: %+v", r)
+	requireOK(t, r.ConfirmDelivery(a))
+	if r.Stage != Complete || r.Gate != GateNone {
+		t.Fatalf("expected Complete, got: %+v", r)
 	}
-	lastEv := r.Events[len(r.Events)-1]
-	if lastEv != (Event{Role: "human", Decision: "returned", Candidate: a, Evidence: "错误消息不够清晰"}) {
-		t.Fatalf("unexpected human/returned event: %+v", lastEv)
-	}
-
-	// 不能重复提交已退回的第 1 轮候选，也不能切换 Builder。
-	unchanged(t, &r, func() error { _, err := r.BeginWorkbenchAttempt(a, "claude"); return err })
-	unchanged(t, &r, func() error { _, err := r.BeginWorkbenchAttempt(b, "codex"); return err })
-
-	// 第 2 轮提交新候选并通过验收，此时即使 stopAfter=false 退回也会直接 user_returned（已达轮次上限）。
-	k2, err := r.BeginWorkbenchAttempt(b, "claude")
-	requireOK(t, err)
-	if r.Gate != GateNone {
-		t.Fatalf("expected gate cleared on round 2 submit, got: %+v", r)
-	}
-	requireOK(t, r.ApplyWorkbenchReport(Report{Key: k2, Outcome: "accepted", Evidence: "attempts/2/result.json"}))
-
-	// 旧候选 a 无法确认或退回第 2 轮候选 b。
-	unchanged(t, &r, func() error { return r.ConfirmDelivery(a) })
-	unchanged(t, &r, func() error { return r.ReturnCandidate(a, "stale", false) })
-
-	// 第 2 轮退回（即使 stopAfter=false）触发 user_returned 停机。
-	requireOK(t, r.ReturnCandidate(b, "仍需人工重做", false))
-	if r.Stage != Build || r.Gate != GateNone || r.StopReason != "user_returned" {
-		t.Fatalf("expected round 2 return to stop user_returned, got: %+v", r)
-	}
-	unchanged(t, &r, func() error { _, err := r.BeginWorkbenchAttempt(strings.Repeat("c", 40), "claude"); return err })
 }
 
-func TestWorkbenchRejectedBlockedAndCancelled(t *testing.T) {
-	// 第 1 轮 test_failed -> build (review_rejection)；从 review_rejection 选择停止退回 -> user_returned。
-	r := confirmedWorkbench(t, "codex")
-	k1, err := r.BeginWorkbenchAttempt(a, "codex")
+func TestWorkbenchV4HandoffAcrossAttemptsAndMaxAttempts(t *testing.T) {
+	task := v4TaskFixture()
+	task.MaxAttempts = 3
+	r := confirmedPlanWorkbench(t, task)
+
+	// 第 1 轮：opencode-acp 验收失败（command_failed）-> build / review_rejection
+	k1, err := r.BeginAttempt(a, "opencode-acp")
 	requireOK(t, err)
-	requireOK(t, r.ApplyWorkbenchReport(Report{Key: k1, Outcome: "rejected", Reason: "test_failed", Evidence: "attempts/1/result.json"}))
+	requireOK(t, r.RecordVerification(Report{Key: k1, Outcome: "rejected", Reason: "command_failed", Evidence: "attempts/1/result.json"}))
 	if r.Stage != Build || r.Gate != GateReviewRejection || r.StopReason != "" {
-		t.Fatalf("expected build + review_rejection after round 1 reject, got: %+v", r)
+		t.Fatalf("expected Build/GateReviewRejection after round 1 reject, got: %+v", r)
 	}
 
-	stopAtReject := r
-	unchanged(t, &stopAtReject, func() error { return stopAtReject.ReturnCandidate(a, "stop", false) })
-	requireOK(t, stopAtReject.ReturnCandidate(a, "第 1 轮失败后人选择停止", true))
-	if stopAtReject.StopReason != "user_returned" || stopAtReject.Gate != GateNone {
-		t.Fatalf("expected user_returned from review_rejection, got: %+v", stopAtReject)
-	}
+	// 不能重复提交旧候选 a。
+	unchanged(t, &r, func() error { _, err := r.BeginAttempt(a, "codex-cli"); return err })
 
-	// 第 2 轮仍 rejected/test_failed -> attempt_limit 停机。
-	k2, err := r.BeginWorkbenchAttempt(b, "codex")
+	// 第 2 轮：显式换手给 codex-cli -> verify 通过 -> review 打回 -> build / review_rejection
+	k2, err := r.BeginAttempt(b, "codex-cli")
 	requireOK(t, err)
-	requireOK(t, r.ApplyWorkbenchReport(Report{Key: k2, Outcome: "rejected", Reason: "test_failed", Evidence: "attempts/2/result.json"}))
+	if r.Attempts[1].BuilderProfile != "codex-cli" {
+		t.Fatalf("expected builder switch recorded, got: %+v", r.Attempts[1])
+	}
+	requireOK(t, r.RecordVerification(Report{Key: k2, Outcome: "accepted", Evidence: "attempts/2/result.json"}))
+	requireOK(t, r.RecordReview(ReviewReport{
+		Attempt:         2,
+		Candidate:       b,
+		ReviewerProfile: "agy-acp",
+		Verdict:         "reject",
+		Summary:         "missing boundary check",
+		Issues:          []ReviewIssue{{Severity: "high", File: "a.go", Message: "handle nil"}},
+	}))
+	if r.Stage != Build || r.Gate != GateReviewRejection || r.StopReason != "" {
+		t.Fatalf("expected Build/GateReviewRejection after review reject, got: %+v", r)
+	}
+
+	// 第 3 轮：换手给 agy-acp，仍被 review reject -> attempt_limit 停机。
+	k3, err := r.BeginAttempt(c, "agy-acp")
+	requireOK(t, err)
+	requireOK(t, r.RecordVerification(Report{Key: k3, Outcome: "accepted", Evidence: "attempts/3/result.json"}))
+	requireOK(t, r.RecordReview(ReviewReport{
+		Attempt:         3,
+		Candidate:       c,
+		ReviewerProfile: "codex-cli",
+		Verdict:         "reject",
+		Summary:         "still missing check",
+	}))
 	if r.Stage != Build || r.Gate != GateNone || r.StopReason != "attempt_limit" {
-		t.Fatalf("expected attempt_limit after round 2 reject, got: %+v", r)
+		t.Fatalf("expected attempt_limit after 3 attempts, got: %+v", r)
 	}
-	unchanged(t, &r, func() error { _, err := r.BeginWorkbenchAttempt(strings.Repeat("c", 40), "codex"); return err })
+	// 超出上限后禁止第 4 轮。
+	unchanged(t, &r, func() error { _, err := r.BeginAttempt(strings.Repeat("e", 40), "opencode-acp"); return err })
 
-	// blocked 与 StopWorkbench("cancelled") 原地停机并拒绝后续推进。
-	for _, reason := range []string{"timeout", "idle_timeout", "ceiling_timeout"} {
-		rBlocked := confirmedWorkbench(t, "codex")
-		kb, err := rBlocked.BeginWorkbenchAttempt(a, "codex")
-		requireOK(t, err)
-		unchanged(t, &rBlocked, func() error {
-			return rBlocked.ApplyWorkbenchReport(Report{Key: kb, Outcome: "blocked", Reason: "cancelled", Evidence: "attempts/1/result.json"})
-		})
-		requireOK(t, rBlocked.ApplyWorkbenchReport(Report{Key: kb, Outcome: "blocked", Reason: reason, Evidence: "attempts/1/result.json"}))
-		if rBlocked.Stage != Verify || rBlocked.Gate != GateNone || rBlocked.StopReason != reason {
-			t.Fatalf("unexpected blocked state for %s: %+v", reason, rBlocked)
+	// 核实每轮来源准确留痕。
+	wantBuilders := []string{"opencode-acp", "codex-cli", "agy-acp"}
+	for i, want := range wantBuilders {
+		if r.Attempts[i].BuilderProfile != want {
+			t.Fatalf("attempt %d builder = %q, want %q", i+1, r.Attempts[i].BuilderProfile, want)
 		}
-		unchanged(t, &rBlocked, func() error { return rBlocked.ConfirmDelivery(a) })
 	}
-
-	rCancel := confirmedWorkbench(t, "claude")
-	requireOK(t, rCancel.StopWorkbench("cancelled"))
-	if rCancel.StopReason != "cancelled" || rCancel.Gate != GateNone {
-		t.Fatalf("unexpected cancelled state: %+v", rCancel)
-	}
-	unchanged(t, &rCancel, func() error { return rCancel.StopWorkbench("git") })
-	unchanged(t, &rCancel, func() error { _, err := rCancel.BeginWorkbenchAttempt(a, "claude"); return err })
 }
 
-func TestWorkbenchSeedSHAFirstRound(t *testing.T) {
-	task := workbenchTaskFixture()
-	task.SeedSHA = a
-	r, err := NewWorkbench(task, "wb-seed", digest, "claude")
-	requireOK(t, err)
-	requireOK(t, r.ConfirmTask())
+func TestWorkbenchV4ReturnCandidateAndBlockedAndSetReviewer(t *testing.T) {
+	task := v4TaskFixture()
+	task.Roles.Reviewer = ""
+	r := confirmedPlanWorkbench(t, task)
 
-	// 第 1 轮配置了 SeedSHA 时必须以 seed 提交且 SHA 匹配。
-	unchanged(t, &r, func() error { _, err := r.BeginWorkbenchAttempt(a, "claude"); return err })
-	unchanged(t, &r, func() error { _, err := r.BeginWorkbenchAttempt(b, "seed"); return err })
-
-	k1, err := r.BeginWorkbenchAttempt(a, "seed")
+	// 支持在验证前动态覆盖 reviewer。
+	requireOK(t, r.SetReviewer("codex-cli"))
+	k1, err := r.BeginAttempt(a, "opencode-acp")
 	requireOK(t, err)
-	requireOK(t, r.ApplyWorkbenchReport(Report{Key: k1, Outcome: "rejected", Reason: "test_failed", Evidence: "attempts/1/result.json"}))
-
-	// 第 2 轮使用配置的 claude。
-	k2, err := r.BeginWorkbenchAttempt(b, "claude")
-	requireOK(t, err)
-	requireOK(t, r.ApplyWorkbenchReport(Report{Key: k2, Outcome: "accepted", Evidence: "attempts/2/result.json"}))
-	requireOK(t, r.ConfirmDelivery(b))
-	if r.Stage != Complete {
-		t.Fatalf("expected Complete, got %+v", r)
+	requireOK(t, r.RecordVerification(Report{Key: k1, Outcome: "accepted", Evidence: "attempts/1/result.json"}))
+	if r.Stage != Review || r.Gate != GateNone {
+		t.Fatalf("expected Stage=Review after SetReviewer, got: %+v", r)
 	}
+	requireOK(t, r.RecordReview(ReviewReport{
+		Attempt:         1,
+		Candidate:       a,
+		ReviewerProfile: "codex-cli",
+		Verdict:         "approve",
+		Summary:         "ok",
+	}))
+	requireOK(t, r.ReturnCandidate(a, "need clearer error message", false))
+	if r.Stage != Build || r.Gate != GateReviewRejection {
+		t.Fatalf("expected Build/GateReviewRejection after return, got: %+v", r)
+	}
+	// 第 2 轮 blocked 应停在 Verify 且保留故障原因。
+	k2, err := r.BeginAttempt(b, "opencode-acp")
+	requireOK(t, err)
+	requireOK(t, r.RecordVerification(Report{Key: k2, Outcome: "blocked", Reason: "idle_timeout", Evidence: "attempts/2/result.json"}))
+	if r.Stage != Verify || r.Gate != GateNone || r.StopReason != "idle_timeout" {
+		t.Fatalf("expected blocked idle_timeout, got: %+v", r)
+	}
+	unchanged(t, &r, func() error { return r.ConfirmDelivery(b) })
 }

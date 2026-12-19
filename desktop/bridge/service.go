@@ -29,6 +29,12 @@ type RepoResponse struct {
 	Error *app.AppError `json:"error,omitempty"`
 }
 
+// AgentsResponse 封装本机可用 AgentProfile 探测结果。
+type AgentsResponse struct {
+	Agents []app.AgentAvailability `json:"agents"`
+	Error  *app.AppError           `json:"error,omitempty"`
+}
+
 // SpecPreviewResponse 封装 task.json 预读结果与原始字节 SHA-256。
 type SpecPreviewResponse struct {
 	Task       *workflow.Task `json:"task,omitempty"`
@@ -89,7 +95,7 @@ type WorkbenchService struct {
 // NewWorkbenchService 创建面向 Wails 绑定与无头单测的桌面服务实例。
 func NewWorkbenchService(svc *app.Service) *WorkbenchService {
 	if svc == nil {
-		svc = app.NewService(nil)
+		svc = app.NewService()
 	}
 	return &WorkbenchService{
 		svc:    svc,
@@ -124,7 +130,12 @@ func (s *WorkbenchService) emitEvent(name string, payload any) {
 	}
 }
 
-// Inspect 只读加载并校验 v3（workbench）运行目录或 run.json。
+// ProbeAgents 探测本机已注册 AgentProfile 的可用性。
+func (s *WorkbenchService) ProbeAgents() AgentsResponse {
+	return AgentsResponse{Agents: s.svc.ProbeAgents(context.Background())}
+}
+
+// Inspect 只读加载并校验 v4（workbench）运行目录或 run.json。
 func (s *WorkbenchService) Inspect(runPath string) RunResponse {
 	view, err := s.svc.Inspect(runPath)
 	if err != nil {
@@ -133,7 +144,7 @@ func (s *WorkbenchService) Inspect(runPath string) RunResponse {
 	return RunResponse{View: &view}
 }
 
-// InspectRepo 只读探测本地 Git 仓库的 HEAD、洁净度与可编辑普通 Go 文件。
+// InspectRepo 只读探测任意本地 Git 仓库的 HEAD、洁净度与已跟踪常规文件。
 func (s *WorkbenchService) InspectRepo(repo string) RepoResponse {
 	info, err := s.svc.InspectRepo(context.Background(), repo)
 	if err != nil {
@@ -160,7 +171,7 @@ func (s *WorkbenchService) ComputeTaskDigest(task workflow.Task) DigestResponse 
 	return DigestResponse{SpecSHA256: digest}
 }
 
-// Init 初始化新的 v3 工作台运行目录。
+// Init 初始化新的 v4 工作台运行目录。
 func (s *WorkbenchService) Init(req app.InitRequest) RunResponse {
 	req.Source = "desktop"
 	view, err := s.svc.Init(context.Background(), req)
@@ -171,9 +182,52 @@ func (s *WorkbenchService) Init(req app.InitRequest) RunResponse {
 	return RunResponse{View: &view}
 }
 
-// ConfirmTask 核对 task.json SHA-256 后确认任务。
-func (s *WorkbenchService) ConfirmTask(runDir, confirmSHA string) RunResponse {
-	view, err := s.svc.ConfirmTask(context.Background(), runDir, confirmSHA)
+// RunPlan 触发只读 Planner 生成或修订方案。
+func (s *WorkbenchService) RunPlan(req app.PlanRequest) RunResponse {
+	key, err := normalizeRunKey(req.RunDir)
+	if err != nil {
+		return RunResponse{Error: newBridgeError("input", "运行目录路径无效", err.Error(), false)}
+	}
+	req.Source = "desktop"
+
+	ctx, cancel := context.WithCancelCause(context.Background())
+	entry := &activeStep{cancel: cancel, done: make(chan struct{})}
+	s.mu.Lock()
+	if _, busy := s.active[key]; busy {
+		s.mu.Unlock()
+		cancel(nil)
+		return RunResponse{Error: newBridgeError("run_locked", "当前桌面窗口已有运行中的步骤，请等待完成或先中止", key, true)}
+	}
+	s.active[key] = entry
+	s.mu.Unlock()
+	defer func() {
+		cancel(nil)
+		s.mu.Lock()
+		delete(s.active, key)
+		s.mu.Unlock()
+		close(entry.done)
+	}()
+
+	view, planErr := s.svc.RunPlan(ctx, req, func(ev app.ProgressEvent) {
+		s.emitEvent(eventWorkbenchProgress, ev)
+	})
+	if planErr != nil {
+		var viewPtr *app.RunView
+		if view.RunDir != "" {
+			v := view
+			viewPtr = &v
+			s.emitEvent(eventWorkbenchUpdated, view)
+		}
+		return RunResponse{View: viewPtr, Error: toAppError("executor", planErr)}
+	}
+	s.emitEvent(eventWorkbenchUpdated, view)
+	return RunResponse{View: &view}
+}
+
+// ConfirmPlan 人工拍板最新方案修订并推进至 build。
+func (s *WorkbenchService) ConfirmPlan(req app.ConfirmPlanRequest) RunResponse {
+	req.Source = "desktop"
+	view, err := s.svc.ConfirmPlan(context.Background(), req)
 	if err != nil {
 		return RunResponse{Error: toAppError("stale_gate", err)}
 	}
@@ -181,9 +235,10 @@ func (s *WorkbenchService) ConfirmTask(runDir, confirmSHA string) RunResponse {
 	return RunResponse{View: &view}
 }
 
-// ReturnTask 在任务确认闸门记录原因并停止。
-func (s *WorkbenchService) ReturnTask(runDir, reason string) RunResponse {
-	view, err := s.svc.ReturnTask(context.Background(), runDir, reason)
+// ReturnPlan 人工打回最新方案修订并附意见。
+func (s *WorkbenchService) ReturnPlan(req app.ReturnPlanRequest) RunResponse {
+	req.Source = "desktop"
+	view, err := s.svc.ReturnPlan(context.Background(), req)
 	if err != nil {
 		return RunResponse{Error: toAppError("input", err)}
 	}

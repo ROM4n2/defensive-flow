@@ -23,26 +23,23 @@ import (
 
 // Service 封装工作台全部读写用例，CLI 与桌面端共同调用。
 type Service struct {
-	workspaces     workspace.Manager
-	executors      *executor.Registry
-	verifiers      verifier.Verifier
-	proc           proc.Runner
-	builderFactory BuilderFactory
-	now            func() time.Time
-	hostname       func() (string, error)
-	processAlive   func(pid int) (alive bool, known bool)
-	// diffTimeout 限制只读候选 Diff 查询时长，零值回退为 defaultDiffTimeout。
-	diffTimeout time.Duration
-	// beforeLockRemove 仅用于测试注入解锁删除前的竞态窗口，生产路径为 nil。
+	workspaces       workspace.Manager
+	profiles         *executor.ProfileRegistry
+	invoker          executor.Invoker
+	verifiers        verifier.Verifier
+	proc             proc.Runner
+	starter          proc.Starter
+	now              func() time.Time
+	hostname         func() (string, error)
+	processAlive     func(pid int) (alive bool, known bool)
+	diffTimeout      time.Duration
 	beforeLockRemove func()
 	beforeLockUnlink func()
 }
 
-// NewService 创建共享应用服务；factory 为 nil 时默认使用内置执行器注册表。
-func NewService(factory BuilderFactory) *Service {
-	s := NewServiceWithDeps(Dependencies{})
-	s.builderFactory = factory
-	return s
+// NewService 使用默认生产适配器创建共享应用服务。
+func NewService() *Service {
+	return NewServiceWithDeps(Dependencies{})
 }
 
 // NewServiceWithDeps 使用显式注入的 Ports 创建应用服务，未提供的字段回退为默认生产实现。
@@ -51,28 +48,43 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 	if runner == nil {
 		runner = proc.NewOSRunner()
 	}
+	starter := deps.Starter
+	if starter == nil {
+		starter = proc.NewOSStarter()
+	}
 	ws := deps.Workspaces
 	if ws == nil {
 		ws = workspace.NewGitManager(runner)
 	}
-	execReg := deps.Executors
-	if execReg == nil {
-		execReg = executor.DefaultRegistry(runner)
+	profiles := deps.Profiles
+	if profiles == nil {
+		profiles = executor.DefaultProfileRegistry()
+	}
+	inv := deps.Invoker
+	if inv == nil {
+		inv = executor.NewRoleRouter(runner, starter)
 	}
 	ver := deps.Verifiers
 	if ver == nil {
-		ver = verifier.NewGoTestVerifier(runner)
+		ver = verifier.NewRouter(runner)
 	}
 	return &Service{
 		workspaces:   ws,
-		executors:    execReg,
+		profiles:     profiles,
+		invoker:      inv,
 		verifiers:    ver,
 		proc:         runner,
+		starter:      starter,
 		now:          func() time.Time { return time.Now().UTC() },
 		hostname:     os.Hostname,
 		processAlive: isProcessAlive,
 		diffTimeout:  defaultDiffTimeout,
 	}
+}
+
+// ProbeAgents 只读探测已注册 AgentProfile 在本机 PATH 上的可用性。
+func (s *Service) ProbeAgents(ctx context.Context) []AgentAvailability {
+	return s.profiles.Probe(ctx)
 }
 
 // PreviewSpecFile 只读解析外部 task.json 并返回任务结构与原始字节 SHA-256 摘要。
@@ -95,10 +107,13 @@ func (s *Service) PreviewSpecFile(specPath string) (workflow.Task, string, error
 // ComputeTaskDigest 计算表单任务规范化 JSON 的 SHA-256 摘要并校验字段完整性。
 func (s *Service) ComputeTaskDigest(task workflow.Task) (string, error) {
 	if task.SchemaVersion == 0 {
-		task.SchemaVersion = 1
+		task.SchemaVersion = workflow.TaskSchemaVersion
 	}
 	if strings.TrimSpace(task.Revision) == "" {
 		task.Revision = "1"
+	}
+	if task.Verify.Kind == "" {
+		task.Verify.Kind = workflow.VerifyKindCommand
 	}
 	data, err := json.MarshalIndent(task, "", "  ")
 	if err != nil {
@@ -111,7 +126,7 @@ func (s *Service) ComputeTaskDigest(task workflow.Task) (string, error) {
 	return digest, nil
 }
 
-// Inspect 只读载入并校验唯一的 v3（workbench）运行记录。
+// Inspect 只读载入并校验 v4（workbench）运行记录。
 func (s *Service) Inspect(runPath string) (RunView, error) {
 	runDir, runFile, err := resolveRunPaths(runPath)
 	if err != nil {
@@ -128,7 +143,7 @@ func (s *Service) Inspect(runPath string) (RunView, error) {
 	if err := json.Unmarshal(raw, &head); err != nil {
 		return RunView{}, appErr("evidence", "运行记录 JSON 解析失败", err.Error(), runFile, false)
 	}
-	if head.SchemaVersion != 3 || head.Mode != "workbench" {
+	if head.SchemaVersion != workflow.RunSchemaVersion || head.Mode != "workbench" {
 		return RunView{}, appErr("input", "不支持的运行记录版本或模式", fmt.Sprintf("schema=%d mode=%s", head.SchemaVersion, head.Mode), runFile, false)
 	}
 	lock := s.inspectLockFile(runDir)
@@ -140,7 +155,7 @@ func (s *Service) Inspect(runPath string) (RunView, error) {
 	return buildRunView(runDir, runFile, loaded.snap.Repo, false, loaded.snap.Run, &t, loaded.snap.Hashes, loaded.snap.LastError, loaded.snap.HumanFeedback, loaded.snap.UpdatedAt, lock), nil
 }
 
-// InspectRepo 只读探测本地 Git 仓库的当前 HEAD、洁净状态与可编辑普通 Go 文件。
+// InspectRepo 只读探测任意本地 Git 仓库的当前 HEAD、洁净状态与已跟踪常规文件。
 func (s *Service) InspectRepo(ctx context.Context, repo string) (RepoInfo, error) {
 	info, err := s.workspaces.InspectRepo(ctx, repo)
 	if err != nil {
@@ -149,7 +164,18 @@ func (s *Service) InspectRepo(ctx context.Context, repo string) (RepoInfo, error
 	return info, nil
 }
 
-// Init 初始化新的 v3 工作台运行目录，停在 intake / confirm_task 等待人工确认。
+func (s *Service) validateRoleProfile(id string, role workflow.Role) (executor.AgentProfile, error) {
+	prof, err := s.profiles.Get(id)
+	if err != nil {
+		return executor.AgentProfile{}, appErr("input", fmt.Sprintf("未知 %s AgentProfile", role), id, "", false)
+	}
+	if !prof.SupportsRole(role) {
+		return executor.AgentProfile{}, appErr("input", fmt.Sprintf("AgentProfile 不支持角色 %s", role), id, "", false)
+	}
+	return prof, nil
+}
+
+// Init 初始化新的 schema_version = 4 工作台运行目录，停在 intake（等待 Planner）。
 func (s *Service) Init(ctx context.Context, req InitRequest) (RunView, error) {
 	if strings.TrimSpace(req.Repo) == "" || strings.TrimSpace(req.OutDir) == "" {
 		return RunView{}, appErr("input", "必须指定源仓库与输出目录", "", "", false)
@@ -157,9 +183,6 @@ func (s *Service) Init(ctx context.Context, req InitRequest) (RunView, error) {
 	repoInfo, err := s.workspaces.InspectRepo(ctx, req.Repo)
 	if err != nil {
 		return RunView{}, appErr("git", "源仓库不可用", err.Error(), "", false)
-	}
-	if !repoInfo.HasGoMod {
-		return RunView{}, appErr("input", "源仓库根目录缺少 tracked go.mod", repoInfo.Root, "", false)
 	}
 
 	var taskBytes []byte
@@ -172,13 +195,16 @@ func (s *Service) Init(ctx context.Context, req InitRequest) (RunView, error) {
 	case req.Task != nil:
 		t := *req.Task
 		if t.SchemaVersion == 0 {
-			t.SchemaVersion = 1
+			t.SchemaVersion = workflow.TaskSchemaVersion
 		}
 		if strings.TrimSpace(t.Revision) == "" {
 			t.Revision = "1"
 		}
 		if strings.TrimSpace(t.BaseSHA) == "" {
 			t.BaseSHA = repoInfo.HeadSHA
+		}
+		if t.Verify.Kind == "" {
+			t.Verify.Kind = workflow.VerifyKindCommand
 		}
 		taskBytes, err = json.MarshalIndent(t, "", "  ")
 		if err != nil {
@@ -193,13 +219,20 @@ func (s *Service) Init(ctx context.Context, req InitRequest) (RunView, error) {
 	if err != nil {
 		return RunView{}, appErr("input", "任务格式校验失败", err.Error(), "", false)
 	}
-	if s.builderFactory == nil {
-		if _, err := s.executors.Get(req.Builder); err != nil {
-			return RunView{}, appErr("input", "未知执行器", req.Builder, "", false)
+	if _, err := s.validateRoleProfile(task.Roles.Planner, workflow.RolePlanner); err != nil {
+		return RunView{}, err
+	}
+	if _, err := s.validateRoleProfile(task.Roles.Builder, workflow.RoleBuilder); err != nil {
+		return RunView{}, err
+	}
+	if task.Roles.Reviewer != "" {
+		if _, err := s.validateRoleProfile(task.Roles.Reviewer, workflow.RoleReviewer); err != nil {
+			return RunView{}, err
 		}
 	}
+
 	runID := rand.Text()
-	run, err := workflow.NewWorkbench(task, runID, digest, req.Builder)
+	run, err := workflow.NewWorkbench(task, runID, digest)
 	if err != nil {
 		return RunView{}, appErr("input", "初始化工作台状态机失败", err.Error(), "", false)
 	}
@@ -229,13 +262,121 @@ func (s *Service) Init(ctx context.Context, req InitRequest) (RunView, error) {
 	return s.Inspect(outDir)
 }
 
-// ConfirmTask 核对 task.json 摘要后将任务从 confirm_task 推进至 build。
-func (s *Service) ConfirmTask(_ context.Context, runDir, confirmSHA string) (RunView, error) {
-	resolvedDir, _, err := resolveRunPaths(runDir)
+// RunPlan 调用只读 Planner 生成或修订方案，落盘 plan/rev-<n>.md 并停在 plan / confirm_plan 闸门。
+func (s *Service) RunPlan(ctx context.Context, req PlanRequest, sink EventSink) (view RunView, err error) {
+	resolvedDir, _, err := resolveRunPaths(req.RunDir)
 	if err != nil {
 		return RunView{}, err
 	}
-	unlock, err := s.acquireRunLock(resolvedDir, "app", "confirm_task")
+	sourceTag := req.Source
+	if sourceTag == "" {
+		sourceTag = "app"
+	}
+	unlock, err := s.acquireRunLock(resolvedDir, sourceTag, "plan")
+	if err != nil {
+		return s.stepFailureView(resolvedDir, RunView{}, err)
+	}
+	defer func() {
+		unlock()
+		if err != nil {
+			view, err = s.stepFailureView(resolvedDir, view, err)
+		}
+	}()
+
+	loaded, err := loadWorkbench(resolvedDir)
+	if err != nil {
+		return RunView{}, err
+	}
+	snap := loaded.snap
+	if snap.StopReason != "" || (snap.Stage != workflow.Intake && snap.Stage != workflow.Plan) || snap.Gate != workflow.GateNone {
+		return RunView{}, appErr("stale_gate", "当前阶段或闸门不支持执行规划，请刷新视图", fmt.Sprintf("stage=%s gate=%s", snap.Stage, snap.Gate), "", true)
+	}
+	plannerID := snap.Roles.Planner
+	if strings.TrimSpace(req.OverridePlanner) != "" {
+		plannerID = strings.TrimSpace(req.OverridePlanner)
+	}
+	prof, err := s.validateRoleProfile(plannerID, workflow.RolePlanner)
+	if err != nil {
+		return RunView{}, err
+	}
+
+	revNum := len(snap.PlanRevisions) + 1
+	planDir := filepath.Join(resolvedDir, "plan")
+	if err := os.MkdirAll(planDir, 0o700); err != nil {
+		return RunView{}, appErr("evidence", "创建 plan 目录失败", err.Error(), planDir, false)
+	}
+	artifactRel := fmt.Sprintf("plan/rev-%d.md", revNum)
+	diagPath := filepath.Join(planDir, fmt.Sprintf("rev-%d-%s.local.log", revNum, plannerID))
+	diagFile, err := os.OpenFile(diagPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return RunView{}, appErr("evidence", "创建规划诊断日志失败", err.Error(), diagPath, false)
+	}
+
+	prevFeedback := ""
+	if len(snap.PlanRevisions) > 0 {
+		prevFeedback = snap.PlanRevisions[len(snap.PlanRevisions)-1].Feedback
+	}
+	if sink != nil {
+		sink(ProgressEvent{
+			RunDir: resolvedDir, Kind: "plan_started",
+			Message: fmt.Sprintf("开始第 %d 版规划（%s）", revNum, plannerID),
+			Stage:   snap.Stage, Gate: snap.Gate, Timestamp: s.now(),
+		})
+	}
+
+	res, invErr := s.invoker.Invoke(ctx, executor.InvokeRequest{
+		Role:          workflow.RolePlanner,
+		Profile:       prof,
+		WorkDir:       snap.Repo,
+		Permission:    executor.PermReadOnly,
+		Prompt:        buildPlannerPrompt(loaded.task, prevFeedback),
+		DiagnosticLog: diagFile,
+	})
+	_ = errors.Join(diagFile.Sync(), diagFile.Close())
+	if invErr != nil {
+		code := classifyStepErr(ctx, invErr, "executor")
+		aErr := appErr(code, "Planner 执行失败", invErr.Error(), diagPath, true)
+		s.persistLastErrorDetached(ctx, resolvedDir, &snap, aErr)
+		return RunView{}, aErr
+	}
+	planText := strings.TrimSpace(res.Text)
+	if planText == "" {
+		aErr := appErr("protocol", "Planner 返回空方案文本", "", diagPath, true)
+		s.persistLastErrorDetached(ctx, resolvedDir, &snap, aErr)
+		return RunView{}, aErr
+	}
+	if err := os.WriteFile(filepath.Join(resolvedDir, filepath.FromSlash(artifactRel)), []byte(planText+"\n"), 0o600); err != nil {
+		return RunView{}, appErr("evidence", "写入方案文件失败", err.Error(), artifactRel, false)
+	}
+	if _, err := snap.RecordPlan(plannerID, artifactRel); err != nil {
+		return RunView{}, appErr("stale_gate", "登记方案修订失败", err.Error(), "", true)
+	}
+	snap.LastError = nil
+	snap.UpdatedAt = s.now()
+	if err := writeAtomicJSON(filepath.Join(resolvedDir, "run.json"), snap); err != nil {
+		return RunView{}, appErr("evidence", "保存 run.json 失败", err.Error(), resolvedDir, false)
+	}
+	if sink != nil {
+		sink(ProgressEvent{
+			RunDir: resolvedDir, Kind: "plan_finished",
+			Message: fmt.Sprintf("第 %d 版方案已就绪，等待确认", revNum),
+			Stage:   snap.Stage, Gate: snap.Gate, Timestamp: s.now(),
+		})
+	}
+	return s.inspectUnlocked(loadedWithSnap(resolvedDir, snap, loaded.task))
+}
+
+// ConfirmPlan 人工拍板最新方案修订并推进 plan -> build。
+func (s *Service) ConfirmPlan(_ context.Context, req ConfirmPlanRequest) (RunView, error) {
+	resolvedDir, _, err := resolveRunPaths(req.RunDir)
+	if err != nil {
+		return RunView{}, err
+	}
+	sourceTag := req.Source
+	if sourceTag == "" {
+		sourceTag = "app"
+	}
+	unlock, err := s.acquireRunLock(resolvedDir, sourceTag, "confirm_plan")
 	if err != nil {
 		return RunView{}, err
 	}
@@ -245,15 +386,16 @@ func (s *Service) ConfirmTask(_ context.Context, runDir, confirmSHA string) (Run
 	if err != nil {
 		return RunView{}, err
 	}
-	if loaded.snap.StopReason != "" || loaded.snap.Stage != workflow.Intake || loaded.snap.Gate != workflow.GateConfirmTask {
-		return RunView{}, appErr("stale_gate", "当前阶段或闸门不支持确认任务，请刷新视图", fmt.Sprintf("stage=%s gate=%s", loaded.snap.Stage, loaded.snap.Gate), "", true)
+	if loaded.snap.StopReason != "" || loaded.snap.Stage != workflow.Plan || loaded.snap.Gate != workflow.GateConfirmPlan {
+		return RunView{}, appErr("stale_gate", "当前不在方案确认闸门，请刷新视图", fmt.Sprintf("stage=%s gate=%s", loaded.snap.Stage, loaded.snap.Gate), "", true)
 	}
-	if strings.TrimSpace(confirmSHA) != loaded.snap.SpecSHA256 {
-		return RunView{}, appErr("stale_gate", "任务确认摘要与磁盘 task.json 不一致", fmt.Sprintf("want=%s got=%s", loaded.snap.SpecSHA256, confirmSHA), "", true)
+	if err := loaded.snap.ConfirmPlan(req.Note); err != nil {
+		return RunView{}, appErr("stale_gate", "确认方案失败", err.Error(), "", true)
 	}
-	if err := loaded.snap.ConfirmTask(); err != nil {
-		return RunView{}, appErr("stale_gate", "任务确认状态迁移失败", err.Error(), "", true)
+	if strings.TrimSpace(req.Note) != "" {
+		loaded.snap.HumanFeedback = sanitizeFeedback(req.Note)
 	}
+	loaded.snap.LastError = nil
 	loaded.snap.UpdatedAt = s.now()
 	if err := writeAtomicJSON(filepath.Join(resolvedDir, "run.json"), loaded.snap); err != nil {
 		return RunView{}, appErr("evidence", "保存 run.json 失败", err.Error(), resolvedDir, false)
@@ -261,13 +403,17 @@ func (s *Service) ConfirmTask(_ context.Context, runDir, confirmSHA string) (Run
 	return s.inspectUnlocked(loaded)
 }
 
-// ReturnTask 在任务确认闸门填写原因并退回停止。
-func (s *Service) ReturnTask(_ context.Context, runDir, reason string) (RunView, error) {
-	resolvedDir, _, err := resolveRunPaths(runDir)
+// ReturnPlan 人工打回最新方案并附意见，停回 plan / none 待重新规划。
+func (s *Service) ReturnPlan(_ context.Context, req ReturnPlanRequest) (RunView, error) {
+	resolvedDir, _, err := resolveRunPaths(req.RunDir)
 	if err != nil {
 		return RunView{}, err
 	}
-	unlock, err := s.acquireRunLock(resolvedDir, "app", "return_task")
+	sourceTag := req.Source
+	if sourceTag == "" {
+		sourceTag = "app"
+	}
+	unlock, err := s.acquireRunLock(resolvedDir, sourceTag, "return_plan")
 	if err != nil {
 		return RunView{}, err
 	}
@@ -277,12 +423,13 @@ func (s *Service) ReturnTask(_ context.Context, runDir, reason string) (RunView,
 	if err != nil {
 		return RunView{}, err
 	}
-	if loaded.snap.StopReason != "" || loaded.snap.Stage != workflow.Intake || loaded.snap.Gate != workflow.GateConfirmTask {
-		return RunView{}, appErr("stale_gate", "当前不在任务确认闸门，请刷新后重试", "", "", true)
+	if loaded.snap.StopReason != "" || loaded.snap.Stage != workflow.Plan || loaded.snap.Gate != workflow.GateConfirmPlan {
+		return RunView{}, appErr("stale_gate", "当前不在方案确认闸门，请刷新视图", "", "", true)
 	}
-	if err := loaded.snap.ReturnTask(reason); err != nil {
-		return RunView{}, appErr("input", "退回任务失败", err.Error(), "", false)
+	if err := loaded.snap.ReturnPlan(req.Reason); err != nil {
+		return RunView{}, appErr("input", "打回方案失败", err.Error(), "", false)
 	}
+	loaded.snap.LastError = nil
 	loaded.snap.UpdatedAt = s.now()
 	if err := writeAtomicJSON(filepath.Join(resolvedDir, "run.json"), loaded.snap); err != nil {
 		return RunView{}, appErr("evidence", "保存 run.json 失败", err.Error(), resolvedDir, false)
@@ -291,18 +438,20 @@ func (s *Service) ReturnTask(_ context.Context, runDir, reason string) (RunView,
 }
 
 type stepContext struct {
-	runDir        string
-	snap          workbenchSnapshot
-	task          workflow.Task
-	attemptNum    int
-	attemptSource string
-	parentSHA     string
-	feedback      string
-	emit          func(kind, message string, stage workflow.Stage, gate workflow.Gate)
+	runDir           string
+	snap             workbenchSnapshot
+	task             workflow.Task
+	attemptNum       int
+	builderProfile   executor.AgentProfile
+	reviewerProfile  *executor.AgentProfile
+	parentSHA        string
+	feedback         string
+	planMarkdown     string
+	emit             func(kind, message string, stage workflow.Stage, gate workflow.Gate)
 }
 
-// ExecuteStep 在 build 阶段执行受控单轮 Builder + Verifier，并在取消时使用独立收尾上下文原子落盘与解锁。
-// 失败返回前在解锁后补一次只读 Inspect，让 CLI 与桌面桥接共享同一失败视图策略。
+// ExecuteStep 在 build 阶段执行受控单轮 Builder -> Commit -> Verify -> (可选 Review)。
+// 允许通过 OverrideBuilder / OverrideReviewer / SkipReviewer 显式换手。
 func (s *Service) ExecuteStep(ctx context.Context, req StepRequest, sink EventSink) (view RunView, err error) {
 	resolvedDir, _, err := resolveRunPaths(req.RunDir)
 	if err != nil {
@@ -335,16 +484,10 @@ func (s *Service) ExecuteStep(ctx context.Context, req StepRequest, sink EventSi
 	sess, err := s.prepareStepWorkspace(ctx, sc)
 	if err != nil {
 		code := classifyStepErr(ctx, err, "git")
-		msg := "工作树检查失败，已原地停机"
-		if code == "cancelled" {
-			msg = "准备或恢复工作树时被取消"
-		} else if code == "timeout" {
-			msg = "准备或恢复工作树超时"
-		}
-		return s.finalizeStepFailure(ctx, sc, code, msg, err.Error(), "")
+		return s.finalizeStepFailure(ctx, sc, code, stepFailureMessage(code, "工作树准备", "工作树检查失败，已原地停机"), err.Error(), "")
 	}
 
-	sc.emit("step_started", fmt.Sprintf("开始执行第 %d 轮（%s）", sc.attemptNum, sc.attemptSource), sc.snap.Stage, sc.snap.Gate)
+	sc.emit("step_started", fmt.Sprintf("开始第 %d 轮（builder=%s）", sc.attemptNum, sc.builderProfile.ID), sc.snap.Stage, sc.snap.Gate)
 
 	key := workflow.Key{RunID: sc.snap.RunID, SpecSHA256: sc.snap.SpecSHA256, Attempt: sc.attemptNum}
 	candidate, diagLog, stopCode, err := s.runBuilderAndCommit(ctx, sess, sc, key)
@@ -353,55 +496,93 @@ func (s *Service) ExecuteStep(ctx context.Context, req StepRequest, sink EventSi
 		if err != nil {
 			detail = err.Error()
 		}
-		return s.finalizeStepFailure(ctx, sc, stopCode, stepFailureMessage(stopCode, "本轮执行", "本轮执行失败，已原地停机"), detail, diagLog)
+		return s.finalizeStepFailure(ctx, sc, stopCode, stepFailureMessage(stopCode, "Builder 执行", "本轮构建失败，已原地停机"), detail, diagLog)
 	}
 	key.Candidate = candidate
 
-	outcome, stopCode, err := s.runIndependentVerify(ctx, sess, sc, key)
+	treeDir, outcome, stopCode, err := s.runIndependentVerify(ctx, sess, sc, key)
 	if err != nil || stopCode != "" {
 		detail := ""
 		if err != nil {
 			detail = err.Error()
 		}
-		return s.finalizeStepFailure(ctx, sc, stopCode, stepFailureMessage(stopCode, "本轮验收", "本轮验收失败，已原地停机"), detail, diagLog)
+		return s.finalizeStepFailure(ctx, sc, stopCode, stepFailureMessage(stopCode, "独立验收", "本轮验收失败，已原地停机"), detail, diagLog)
 	}
 
-	return s.commitStepOutcome(ctx, sc, key, outcome, diagLog)
+	return s.commitStepOutcome(ctx, sc, key, treeDir, outcome, diagLog)
 }
 
 func (s *Service) prepareStepContext(resolvedDir string, loaded loadedWorkbench, req StepRequest, sink EventSink) (*stepContext, error) {
 	snap := loaded.snap
 	task := loaded.task
-	if snap.StopReason != "" || snap.Stage != workflow.Build || (snap.Gate != workflow.GateNone && snap.Gate != workflow.GateReviewRejection) || len(snap.Attempts) >= AttemptLimit {
-		return nil, appErr("stale_gate", "当前阶段不允许执行新一轮步骤，请刷新视图", fmt.Sprintf("stage=%s gate=%s stop=%s attempts=%d", snap.Stage, snap.Gate, snap.StopReason, len(snap.Attempts)), "", true)
+	if snap.StopReason != "" || snap.Stage != workflow.Build || (snap.Gate != workflow.GateNone && snap.Gate != workflow.GateReviewRejection) || len(snap.Attempts) >= snap.MaxAttempts {
+		return nil, appErr("stale_gate", "当前阶段不允许执行新一轮步骤，请刷新视图",
+			fmt.Sprintf("stage=%s gate=%s stop=%s attempts=%d/%d", snap.Stage, snap.Gate, snap.StopReason, len(snap.Attempts), snap.MaxAttempts), "", true)
 	}
-	if req.Builder != "" && req.Builder != snap.Builder {
-		return nil, appErr("input", "运行中途不能切换执行器", fmt.Sprintf("configured=%s requested=%s", snap.Builder, req.Builder), "", false)
+	builderID := snap.Roles.Builder
+	if strings.TrimSpace(req.OverrideBuilder) != "" {
+		builderID = strings.TrimSpace(req.OverrideBuilder)
 	}
+	builderProf, err := s.validateRoleProfile(builderID, workflow.RoleBuilder)
+	if err != nil {
+		return nil, err
+	}
+
+	var reviewerProf *executor.AgentProfile
+	if !req.SkipReviewer {
+		reviewerID := snap.Roles.Reviewer
+		if strings.TrimSpace(req.OverrideReviewer) != "" {
+			reviewerID = strings.TrimSpace(req.OverrideReviewer)
+		}
+		if reviewerID != "" {
+			rp, err := s.validateRoleProfile(reviewerID, workflow.RoleReviewer)
+			if err != nil {
+				return nil, err
+			}
+			reviewerProf = &rp
+		}
+	}
+
 	attemptNum := len(snap.Attempts) + 1
-	attemptSource := snap.Builder
 	parentSHA := task.BaseSHA
-	if attemptNum == 1 && task.SeedSHA != "" {
-		attemptSource = "seed"
-		parentSHA = task.SeedSHA
-	} else if attemptNum > 1 {
+	if attemptNum > 1 {
 		parentSHA = snap.Candidate
 	}
+	planMarkdown := ""
+	if len(snap.PlanRevisions) > 0 {
+		latest := snap.PlanRevisions[len(snap.PlanRevisions)-1]
+		if raw, rerr := readRegularFile(filepath.Join(resolvedDir, filepath.FromSlash(latest.Artifact))); rerr == nil {
+			planMarkdown = string(raw)
+		}
+	}
+
 	feedback := ""
 	if attemptNum > 1 {
 		var parts []string
-		if prev := snap.Attempts[attemptNum-2]; prev.Report != nil && prev.Report.Outcome == "rejected" {
+		prev := snap.Attempts[attemptNum-2]
+		if prev.Report != nil && prev.Report.Outcome == "rejected" {
 			summary, sumErr := evidence.FailureSummary(resolvedDir, *prev.Report)
 			if sumErr != nil {
 				return nil, appErr("evidence", "读取上一轮失败摘要失败", sumErr.Error(), resolvedDir, false)
 			}
 			parts = append(parts, summary)
 		}
+		if prev.Review != nil && prev.Review.Verdict == "reject" {
+			var revParts []string
+			revParts = append(revParts, "review_rejected: "+prev.Review.Summary)
+			for _, iss := range prev.Review.Issues {
+				revParts = append(revParts, fmt.Sprintf("[%s %s] %s", iss.Severity, iss.File, iss.Message))
+			}
+			parts = append(parts, strings.Join(revParts, "; "))
+		}
 		if snap.HumanFeedback != "" {
 			parts = append(parts, "human_feedback: "+sanitizeFeedback(snap.HumanFeedback))
 		}
 		feedback = sanitizeFeedback(strings.Join(parts, " | "))
+	} else if snap.HumanFeedback != "" {
+		feedback = sanitizeFeedback("plan_note: " + snap.HumanFeedback)
 	}
+
 	emit := func(kind, message string, stage workflow.Stage, gate workflow.Gate) {
 		if sink != nil {
 			sink(ProgressEvent{
@@ -416,14 +597,16 @@ func (s *Service) prepareStepContext(resolvedDir string, loaded loadedWorkbench,
 		}
 	}
 	return &stepContext{
-		runDir:        resolvedDir,
-		snap:          snap,
-		task:          task,
-		attemptNum:    attemptNum,
-		attemptSource: attemptSource,
-		parentSHA:     parentSHA,
-		feedback:      feedback,
-		emit:          emit,
+		runDir:          resolvedDir,
+		snap:            snap,
+		task:            task,
+		attemptNum:      attemptNum,
+		builderProfile:  builderProf,
+		reviewerProfile: reviewerProf,
+		parentSHA:       parentSHA,
+		feedback:        feedback,
+		planMarkdown:    planMarkdown,
+		emit:            emit,
 	}, nil
 }
 
@@ -436,12 +619,6 @@ func (s *Service) prepareStepWorkspace(ctx context.Context, sc *stepContext) (wo
 }
 
 func (s *Service) runBuilderAndCommit(ctx context.Context, sess workspace.Session, sc *stepContext, key workflow.Key) (string, string, string, error) {
-	if sc.attemptSource == "seed" {
-		if sc.attemptNum != 1 || sc.task.SeedSHA == "" || sess.Parent() != sc.task.SeedSHA {
-			return "", "", "git", fmt.Errorf("expected seed candidate for round 1")
-		}
-		return sess.Parent(), "", "", nil
-	}
 	if err := sess.CheckSource(ctx); err != nil {
 		return "", "", classifyStepErr(ctx, err, "git"), err
 	}
@@ -449,77 +626,59 @@ func (s *Service) runBuilderAndCommit(ctx context.Context, sess workspace.Sessio
 		return "", "", classifyStepErr(ctx, err, "git"), err
 	}
 
-	var diagPath string
-	if s.builderFactory != nil {
-		b, err := s.builderFactory(sc.attemptSource)
-		if err != nil {
-			return "", "", "executor", err
+	diagPath := filepath.Join(sc.runDir, fmt.Sprintf("%s-%d.local.log", sc.builderProfile.ID, key.Attempt))
+	logFile, err := evidence.CreateExclusive(diagPath)
+	if err != nil {
+		return "", "", "evidence", err
+	}
+	invRes, editErr := s.invoker.Invoke(ctx, executor.InvokeRequest{
+		Role:          workflow.RoleBuilder,
+		Profile:       sc.builderProfile,
+		WorkDir:       sess.BuilderDir(),
+		Permission:    executor.PermWorktreeWrite,
+		Prompt:        buildBuilderPrompt(sc.task, sc.planMarkdown, sc.feedback),
+		AllowedScope:  sc.task.Scope,
+		DiagnosticLog: logFile,
+	})
+	if closeErr := errors.Join(logFile.Sync(), logFile.Close()); closeErr != nil {
+		return "", diagPath, "evidence", errors.Join(closeErr, editErr)
+	}
+	if code := classifyStepErr(ctx, editErr, ""); code != "" {
+		if editErr == nil {
+			editErr = ctx.Err()
 		}
-		if b == nil || b.Source() != sc.attemptSource {
-			return "", "", "executor", fmt.Errorf("missing or mismatched builder")
-		}
-		editErr := b.Edit(ctx, sess.BuilderDir(), sc.task, sc.feedback)
-		if code := classifyStepErr(ctx, editErr, ""); code != "" {
-			if editErr == nil {
-				editErr = ctx.Err()
-			}
-			return "", "", code, editErr
-		}
-		if editErr != nil {
-			return "", "", "executor", editErr
-		}
-	} else {
-		execImpl, err := s.executors.Get(sc.attemptSource)
-		if err != nil {
-			return "", "", "executor", err
-		}
-		diagPath = filepath.Join(sc.runDir, fmt.Sprintf("%s-%d.local.log", sc.attemptSource, key.Attempt))
-		logFile, err := evidence.CreateExclusive(diagPath)
-		if err != nil {
-			return "", "", "evidence", err
-		}
-		outcome, editErr := execImpl.Execute(ctx, executor.Request{
-			WorkDir:       sess.BuilderDir(),
-			Task:          sc.task,
-			Feedback:      sc.feedback,
-			DiagnosticLog: logFile,
-		})
-		if closeErr := errors.Join(logFile.Sync(), logFile.Close()); closeErr != nil {
-			return "", diagPath, "evidence", errors.Join(closeErr, editErr)
-		}
-		if code := classifyStepErr(ctx, editErr, ""); code != "" {
-			if editErr == nil {
-				editErr = ctx.Err()
-			}
-			return "", diagPath, code, editErr
-		}
-		if outcome.Version != "" {
-			if err := evidence.WriteCanonicalJSON(filepath.Join(sc.runDir, fmt.Sprintf("%s-%d.json", sc.attemptSource, key.Attempt)), outcome.Version); err != nil {
-				return "", diagPath, "evidence", errors.Join(err, editErr)
-			}
-		}
-		if editErr != nil {
-			return "", diagPath, "executor", editErr
-		}
+		return "", diagPath, code, editErr
+	}
+	if invRes.Version != "" {
+		metaPath := filepath.Join(sc.runDir, fmt.Sprintf("%s-%d.json", sc.builderProfile.ID, key.Attempt))
+		_ = evidence.WriteCanonicalJSON(metaPath, invRes.Version)
+	}
+	if editErr != nil {
+		return "", diagPath, "executor", editErr
 	}
 
-	candidate, err := sess.Commit(ctx, sess.Parent())
+	commitMsg := fmt.Sprintf("dfs: wb %s attempt %d (%s)", sc.snap.RunID, key.Attempt, sc.builderProfile.ID)
+	candidate, err := sess.Commit(ctx, sess.Parent(), commitMsg)
 	if err != nil {
-		if errors.Is(err, workspace.ErrNoEdit) {
+		switch {
+		case errors.Is(err, workspace.ErrNoEdit):
 			return "", diagPath, "executor", err
+		case errors.Is(err, workspace.ErrScopeViolation):
+			return "", diagPath, "scope_violation", err
+		default:
+			return "", diagPath, classifyStepErr(ctx, err, "git"), err
 		}
-		return "", diagPath, classifyStepErr(ctx, err, "git"), err
 	}
 	return candidate, diagPath, "", nil
 }
 
-func (s *Service) runIndependentVerify(ctx context.Context, sess workspace.Session, sc *stepContext, key workflow.Key) (verifier.Outcome, string, error) {
+func (s *Service) runIndependentVerify(ctx context.Context, sess workspace.Session, sc *stepContext, key workflow.Key) (string, verifier.Outcome, string, error) {
 	treeDir, err := sess.Checkout(ctx, key)
 	if err != nil {
-		return verifier.Outcome{}, classifyStepErr(ctx, err, "evidence"), err
+		return "", verifier.Outcome{}, classifyStepErr(ctx, err, "evidence"), err
 	}
 	if ctx.Err() != nil {
-		return verifier.Outcome{}, classifyStepErr(ctx, ctx.Err(), "cancelled"), ctx.Err()
+		return "", verifier.Outcome{}, classifyStepErr(ctx, ctx.Err(), "cancelled"), ctx.Err()
 	}
 	outcome, err := s.verifiers.Verify(ctx, verifier.Request{
 		OutDir:      sc.runDir,
@@ -534,24 +693,37 @@ func (s *Service) runIndependentVerify(ctx context.Context, sess workspace.Sessi
 		},
 	})
 	if err != nil {
-		return verifier.Outcome{}, classifyStepErr(ctx, err, "evidence"), err
+		return "", verifier.Outcome{}, classifyStepErr(ctx, err, "evidence"), err
 	}
 	if ctx.Err() != nil {
-		return verifier.Outcome{}, classifyStepErr(ctx, ctx.Err(), "cancelled"), ctx.Err()
+		return "", verifier.Outcome{}, classifyStepErr(ctx, ctx.Err(), "cancelled"), ctx.Err()
 	}
-	checked, hash, err := evidence.ReadResultDetail(sc.runDir, key, sc.task.Package, sc.task.Test)
+	checked, hash, err := evidence.ReadResultDetailForVerify(sc.runDir, key, sc.task.Verify)
 	if err != nil || checked.Report != outcome.Report {
-		return verifier.Outcome{}, "evidence", errors.Join(err, fmt.Errorf("report changed"))
+		return "", verifier.Outcome{}, "evidence", errors.Join(err, fmt.Errorf("report changed"))
 	}
-	return verifier.Outcome{Report: checked.Report, ResultHash: hash}, "", nil
+	return treeDir, verifier.Outcome{Report: checked.Report, ResultHash: hash}, "", nil
 }
 
-func (s *Service) commitStepOutcome(ctx context.Context, sc *stepContext, key workflow.Key, outcome verifier.Outcome, diagLog string) (RunView, error) {
-	if _, err := sc.snap.BeginWorkbenchAttempt(key.Candidate, sc.attemptSource); err != nil {
+func (s *Service) commitStepOutcome(ctx context.Context, sc *stepContext, key workflow.Key, treeDir string, outcome verifier.Outcome, diagLog string) (RunView, error) {
+	if _, err := sc.snap.BeginAttempt(key.Candidate, sc.builderProfile.ID); err != nil {
 		return s.finalizeStepFailure(ctx, sc, "git", "登记候选提交失败", err.Error(), diagLog)
 	}
-	if err := sc.snap.ApplyWorkbenchReport(outcome.Report); err != nil {
-		return s.finalizeStepFailure(ctx, sc, "evidence", "登记验收报告失败", err.Error(), diagLog)
+	origReviewer := sc.snap.Roles.Reviewer
+	effectiveReviewer := ""
+	if sc.reviewerProfile != nil {
+		effectiveReviewer = sc.reviewerProfile.ID
+	}
+	if err := sc.snap.SetReviewer(effectiveReviewer); err != nil {
+		return s.finalizeStepFailure(ctx, sc, "input", "设置 Reviewer 失败", err.Error(), diagLog)
+	}
+	verErr := sc.snap.RecordVerification(outcome.Report)
+	// 恢复运行级默认 Reviewer 绑定，使单轮 --skip-reviewer / --reviewer 不永久篡改后续轮次配置。
+	if sc.snap.Stage != workflow.Review || origReviewer != "" {
+		sc.snap.Roles.Reviewer = origReviewer
+	}
+	if verErr != nil {
+		return s.finalizeStepFailure(ctx, sc, "evidence", "登记验收报告失败", verErr.Error(), diagLog)
 	}
 	sc.snap.Hashes = append(sc.snap.Hashes, outcome.ResultHash)
 	sc.snap.UpdatedAt = s.now()
@@ -570,18 +742,71 @@ func (s *Service) commitStepOutcome(ctx context.Context, sc *stepContext, key wo
 		return view, aErr
 	}
 
+	// 若验收通过且配置了 Reviewer，则继续调用只读 Reviewer 审查 diff。
+	if outcome.Report.Outcome == "accepted" && sc.reviewerProfile != nil {
+		sc.emit("review_started", fmt.Sprintf("开始第 %d 轮审查（reviewer=%s）", sc.attemptNum, sc.reviewerProfile.ID), sc.snap.Stage, sc.snap.Gate)
+		diffRes, err := s.workspaces.ReadCommitDiff(ctx, sc.snap.Repo, sc.task.BaseSHA, key.Candidate, workspace.DiffOptions{})
+		if err != nil {
+			code := classifyStepErr(ctx, err, "git")
+			return s.finalizeStepFailure(ctx, sc, code, stepFailureMessage(code, "读取 Diff", "读取候选 Diff 失败"), err.Error(), diagLog)
+		}
+		revDiagPath := filepath.Join(sc.runDir, "attempts", fmt.Sprintf("%d", sc.attemptNum), fmt.Sprintf("review-%s.local.log", sc.reviewerProfile.ID))
+		revLog, err := evidence.CreateExclusive(revDiagPath)
+		if err != nil {
+			return s.finalizeStepFailure(ctx, sc, "evidence", "创建审查诊断日志失败", err.Error(), revDiagPath)
+		}
+		revRes, revErr := s.invoker.Invoke(ctx, executor.InvokeRequest{
+			Role:          workflow.RoleReviewer,
+			Profile:       *sc.reviewerProfile,
+			WorkDir:       treeDir,
+			Permission:    executor.PermReadOnly,
+			Prompt:        buildReviewerPrompt(sc.task, key.Candidate, outcome.Report.Evidence, diffRes.Patch),
+			DiagnosticLog: revLog,
+			BaseSHA:       sc.task.BaseSHA,
+			CandidateSHA:  key.Candidate,
+		})
+		_ = errors.Join(revLog.Sync(), revLog.Close())
+		if revErr != nil {
+			code := classifyStepErr(ctx, revErr, "executor")
+			return s.finalizeStepFailure(ctx, sc, code, stepFailureMessage(code, "Reviewer 执行", "审查执行失败，已原地停机"), revErr.Error(), revDiagPath)
+		}
+		revReport, parseErr := executor.ParseReviewOutput(revRes.Text, sc.attemptNum, key.Candidate, sc.reviewerProfile.ID)
+		if parseErr != nil {
+			return s.finalizeStepFailure(ctx, sc, "protocol", "Reviewer 结论 JSON 解析失败（协议故障）", parseErr.Error(), revDiagPath)
+		}
+		revRel := fmt.Sprintf("attempts/%d/review.json", sc.attemptNum)
+		revReport.Artifact = revRel
+		if err := evidence.WriteCanonicalJSON(filepath.Join(sc.runDir, filepath.FromSlash(revRel)), revReport); err != nil {
+			return s.finalizeStepFailure(ctx, sc, "evidence", "保存审查报告失败", err.Error(), revDiagPath)
+		}
+		if err := sc.snap.RecordReview(revReport); err != nil {
+			return s.finalizeStepFailure(ctx, sc, "evidence", "登记审查报告失败", err.Error(), revDiagPath)
+		}
+		sc.snap.Roles.Reviewer = origReviewer
+	}
+
 	sc.snap.LastError = nil
+	sc.snap.UpdatedAt = s.now()
 	if err := writeAtomicJSON(filepath.Join(sc.runDir, "run.json"), sc.snap); err != nil {
 		return RunView{}, appErr("evidence", "保存 run.json 失败", err.Error(), sc.runDir, false)
 	}
-	sc.emit("attempt_finished", fmt.Sprintf("第 %d 轮完成：%s", sc.attemptNum, outcome.Report.Outcome), sc.snap.Stage, sc.snap.Gate)
+	sc.emit("attempt_finished", fmt.Sprintf("第 %d 轮完成：%s", sc.attemptNum, sc.snap.Stage), sc.snap.Stage, sc.snap.Gate)
 	return s.inspectUnlocked(loadedWithSnap(sc.runDir, sc.snap, sc.task))
+}
+
+func (s *Service) persistLastErrorDetached(ctx context.Context, runDir string, snap *workbenchSnapshot, aErr *AppError) {
+	finalizeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_ = finalizeCtx
+	snap.LastError = aErr
+	snap.UpdatedAt = s.now()
+	_ = writeAtomicJSON(filepath.Join(runDir, "run.json"), *snap)
 }
 
 func (s *Service) finalizeStepFailure(ctx context.Context, sc *stepContext, stopCode, msg, detail, logPath string) (RunView, error) {
 	finalizeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	_ = finalizeCtx // 明确绑定脱离已取消上下文的收尾生命周期。
+	_ = finalizeCtx
 
 	if stopCode == "" {
 		stopCode = "executor"
@@ -604,13 +829,15 @@ func (s *Service) finalizeStepFailure(ctx context.Context, sc *stepContext, stop
 func stepFailureMessage(stopCode, phase, defaultMsg string) string {
 	switch stopCode {
 	case "cancelled":
-		return "执行已被用户中止"
+		return phase + "已被用户中止"
 	case "idle_timeout":
 		return phase + "因无输出空闲超时，已原地停机"
 	case "ceiling_timeout":
 		return phase + "超出绝对运行上限，已原地停机"
 	case "timeout":
 		return phase + "超时，已原地停机"
+	case "scope_violation":
+		return phase + "超出允许修改范围（Scope），已原地停机"
 	default:
 		return defaultMsg
 	}
@@ -631,11 +858,9 @@ func classifyStepErr(ctx context.Context, err error, fallback string) string {
 	}
 }
 
-// stepFailureView 在失败返回前补一次只读 Inspect，让失败封套携带解锁后的最新运行状态，
-// 使 CLI 与桌面桥接共享同一策略；只接受工作台记录，不可读或非法记录时保留原视图。
 func (s *Service) stepFailureView(runDir string, view RunView, err error) (RunView, error) {
 	snap, inspectErr := s.Inspect(runDir)
-	if inspectErr != nil || snap.SchemaVersion != 3 || snap.Mode != "workbench" {
+	if inspectErr != nil || snap.SchemaVersion != workflow.RunSchemaVersion || snap.Mode != "workbench" {
 		return view, err
 	}
 	return snap, err
@@ -657,7 +882,7 @@ func (s *Service) ConfirmDelivery(_ context.Context, runDir, candidateSHA string
 	if err != nil {
 		return RunView{}, err
 	}
-	if loaded.snap.StopReason != "" || loaded.snap.Stage != workflow.Verify || loaded.snap.Gate != workflow.GateReviewDelivery {
+	if loaded.snap.StopReason != "" || (loaded.snap.Stage != workflow.Verify && loaded.snap.Stage != workflow.Review) || loaded.snap.Gate != workflow.GateReviewDelivery {
 		return RunView{}, appErr("stale_gate", "当前不在交付确认闸门，请刷新视图", "", "", true)
 	}
 	if strings.TrimSpace(candidateSHA) == "" || candidateSHA != loaded.snap.Candidate {
@@ -673,7 +898,7 @@ func (s *Service) ConfirmDelivery(_ context.Context, runDir, candidateSHA string
 	return s.inspectUnlocked(loaded)
 }
 
-// ReturnCandidate 在验收通过或失败复核闸门人工退回候选，并保存受限退回原因供下一轮使用。
+// ReturnCandidate 在交付闸门或失败复核闸门人工退回候选，并保存受限退回原因供下一轮使用。
 func (s *Service) ReturnCandidate(_ context.Context, req ReturnRequest) (RunView, error) {
 	resolvedDir, _, err := resolveRunPaths(req.RunDir)
 	if err != nil {
@@ -701,7 +926,7 @@ func (s *Service) ReturnCandidate(_ context.Context, req ReturnRequest) (RunView
 		return RunView{}, appErr("input", "退回候选必须填写非空原因", "", "", false)
 	}
 	switch {
-	case snap.Stage == workflow.Verify && snap.Gate == workflow.GateReviewDelivery:
+	case (snap.Stage == workflow.Verify || snap.Stage == workflow.Review) && snap.Gate == workflow.GateReviewDelivery:
 		if strings.TrimSpace(req.Candidate) == "" || req.Candidate != snap.Candidate {
 			return RunView{}, appErr("stale_candidate", "候选 SHA 与当前待交付候选不一致", fmt.Sprintf("want=%s got=%s", snap.Candidate, req.Candidate), "", true)
 		}
@@ -724,7 +949,7 @@ func (s *Service) ReturnCandidate(_ context.Context, req ReturnRequest) (RunView
 	return s.inspectUnlocked(loadedWithSnap(resolvedDir, snap, loaded.task))
 }
 
-// ReadEvidenceLog 保留旧调用入口并转发到 ReadLog；旧约定要求显式轮次（>=1，0 不再表示最新）。
+// ReadEvidenceLog 保留旧调用入口并转发到 ReadLog。
 func (s *Service) ReadEvidenceLog(runDir string, attempt int, stream string, offset, limit int64) (LogChunk, error) {
 	if attempt < 1 {
 		return LogChunk{}, appErr("input", "无效轮次编号", fmt.Sprintf("attempt=%d", attempt), "", false)

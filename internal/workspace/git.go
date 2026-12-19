@@ -55,6 +55,7 @@ type gitSession struct {
 func (s *gitSession) Root() string       { return s.RootDir }
 func (s *gitSession) BuilderDir() string { return s.Builder }
 func (s *gitSession) Parent() string     { return s.parent }
+func (s *gitSession) branchRef() string  { return "refs/heads/dfs/wb-" + s.RunID }
 
 func (m *GitManager) gitBytes(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	bin, err := proc.CachedLookPath("git")
@@ -169,7 +170,7 @@ func checkGitEnv() error {
 	return nil
 }
 
-// InspectRepo 只读探测目标仓库的 HEAD、洁净度与已跟踪普通非测试 .go 文件列表。
+// InspectRepo 只读探测任意 Git 仓库的 HEAD、洁净度与已跟踪常规文件列表。
 func (m *GitManager) InspectRepo(ctx context.Context, repo string) (RepoHead, error) {
 	if err := checkGitEnv(); err != nil {
 		return RepoHead{}, err
@@ -199,7 +200,7 @@ func (m *GitManager) InspectRepo(ctx context.Context, repo string) (RepoHead, er
 	if err != nil || !shaPattern.MatchString(headSHA) {
 		return RepoHead{}, fmt.Errorf("invalid repository HEAD: %w", err)
 	}
-	status, err := m.git(ctx, top, "status", "--porcelain=v1", "-z", "--ignored", "--untracked-files=all", "--ignore-submodules=none")
+	status, err := m.git(ctx, top, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none")
 	if err != nil {
 		return RepoHead{}, err
 	}
@@ -214,14 +215,13 @@ func (m *GitManager) InspectRepo(ctx context.Context, repo string) (RepoHead, er
 			continue
 		}
 		meta, path, ok := strings.Cut(entry, "\t")
-		if !ok || !strings.HasPrefix(meta, "100644 blob ") {
+		if !ok || (!strings.HasPrefix(meta, "100644 blob ") && !strings.HasPrefix(meta, "100755 blob ")) {
 			continue
 		}
 		if path == "go.mod" {
 			hasGoMod = true
-			continue
 		}
-		if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") && fs.ValidPath(path) && !strings.ContainsAny(path, "\\:\n\r\t") {
+		if fs.ValidPath(path) && !strings.ContainsAny(path, "\\:\n\r\t") {
 			editPaths = append(editPaths, path)
 		}
 	}
@@ -241,10 +241,13 @@ func (m *GitManager) Prepare(ctx context.Context, repo, outDir, runID string, ta
 	if err := checkGitEnv(); err != nil {
 		return nil, err
 	}
-	if !idPattern.MatchString(runID) || !shaPattern.MatchString(task.BaseSHA) ||
-		!fs.ValidPath(task.EditPath) || strings.ContainsAny(task.EditPath, "\\:\n\r\t") ||
-		!strings.HasSuffix(task.EditPath, ".go") || strings.HasSuffix(task.EditPath, "_test.go") {
+	if !idPattern.MatchString(runID) || !shaPattern.MatchString(task.BaseSHA) {
 		return nil, fmt.Errorf("invalid workspace input")
+	}
+	for _, p := range task.Scope {
+		if err := workflow.ValidateScopePath(p); err != nil {
+			return nil, fmt.Errorf("invalid workspace scope: %w", err)
+		}
 	}
 	source, err := canonical(repo)
 	if err != nil {
@@ -269,7 +272,7 @@ func (m *GitManager) Prepare(ctx context.Context, repo, outDir, runID string, ta
 	if err != nil {
 		return nil, err
 	}
-	root := filepath.Join(home, ".codex", "worktrees", "trial-"+runID)
+	root := filepath.Join(home, ".dfs-flow", "worktrees", "wb-"+runID)
 	if overlap(root, out) || overlap(source, out) || overlap(source, root) {
 		return nil, fmt.Errorf("overlapping paths")
 	}
@@ -297,20 +300,6 @@ func (m *GitManager) Prepare(ctx context.Context, repo, outDir, runID string, ta
 	if err := s.CheckSource(ctx); err != nil {
 		return nil, err
 	}
-	tree, err := m.git(ctx, source, "ls-tree", task.BaseSHA, "--", task.EditPath, "go.mod")
-	if err != nil {
-		return nil, err
-	}
-	lines := strings.Split(tree, "\n")
-	if len(lines) != 2 || !strings.HasPrefix(lines[0], "100644 blob ") || !strings.HasPrefix(lines[1], "100644 blob ") {
-		return nil, fmt.Errorf("expected tracked regular Go file and go.mod")
-	}
-	if task.SeedSHA != "" {
-		if err := s.validateCandidate(ctx, task.BaseSHA, task.SeedSHA); err != nil {
-			return nil, err
-		}
-		s.parent = task.SeedSHA
-	}
 	trees, err := m.git(ctx, source, "worktree", "list", "--porcelain", "-z")
 	if err != nil {
 		return nil, err
@@ -326,10 +315,10 @@ func (m *GitManager) Prepare(ctx context.Context, repo, outDir, runID string, ta
 	if err := os.Mkdir(root, 0o700); err != nil {
 		return nil, err
 	}
-	if _, err := m.git(ctx, source, "worktree", "add", "-b", "codex/trial-"+runID, s.Builder, s.parent); err != nil {
+	if _, err := m.git(ctx, source, "worktree", "add", "-b", "dfs/wb-"+runID, s.Builder, s.parent); err != nil {
 		return nil, err
 	}
-	if err := s.check(ctx, s.Builder, s.parent, "refs/heads/codex/trial-"+runID, true); err != nil {
+	if err := s.check(ctx, s.Builder, s.parent, s.branchRef(), true, false); err != nil {
 		return nil, err
 	}
 	if err := evidence.WriteCanonicalJSON(filepath.Join(out, "workspace.local.json"), s); err != nil {
@@ -374,18 +363,15 @@ func (m *GitManager) Open(ctx context.Context, outDir, parentSHA string, nextRou
 	if err := s.CheckBuilder(ctx, s.parent); err != nil {
 		return nil, err
 	}
-	if parentSHA != s.Task.BaseSHA {
-		if err := m.expect(ctx, s.Source, "M\x00"+s.Task.EditPath+"\x00", "diff", "--no-ext-diff", "--no-renames", "--name-status", "-z", s.Task.BaseSHA, parentSHA); err != nil {
-			return nil, err
-		}
-		if err := m.expect(ctx, s.Source, "", "diff", "--summary", s.Task.BaseSHA, parentSHA); err != nil {
+	if parentSHA != s.Task.BaseSHA && len(s.Task.Scope) > 0 {
+		if err := s.checkDiffScope(ctx, s.Task.BaseSHA, parentSHA); err != nil {
 			return nil, err
 		}
 	}
 	return &s, nil
 }
 
-func (s *gitSession) check(ctx context.Context, dir, head, branch string, clean bool) error {
+func (s *gitSession) check(ctx context.Context, dir, head, branch string, clean, checkIgnored bool) error {
 	info, err := s.manager.git(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel", "HEAD", "--symbolic-full-name", "HEAD")
 	if err != nil {
 		return err
@@ -407,15 +393,89 @@ func (s *gitSession) check(ctx context.Context, dir, head, branch string, clean 
 	if !clean {
 		return nil
 	}
-	return s.manager.expect(ctx, dir, "", "status", "--porcelain=v1", "-z", "--ignored", "--untracked-files=all", "--ignore-submodules=none")
+	args := []string{"status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none"}
+	if checkIgnored {
+		args = append(args, "--ignored")
+	}
+	return s.manager.expect(ctx, dir, "", args...)
 }
 
 func (s *gitSession) CheckSource(ctx context.Context) error {
-	return s.check(ctx, s.Source, s.Task.BaseSHA, s.Branch, true)
+	return s.check(ctx, s.Source, s.Task.BaseSHA, s.Branch, true, false)
 }
 
 func (s *gitSession) CheckBuilder(ctx context.Context, parent string) error {
-	return s.check(ctx, s.Builder, parent, "refs/heads/codex/trial-"+s.RunID, true)
+	return s.check(ctx, s.Builder, parent, s.branchRef(), true, false)
+}
+
+func pathInScope(path string, scope []string) bool {
+	if len(scope) == 0 {
+		return true
+	}
+	norm := strings.ReplaceAll(path, `\`, "/")
+	for _, prefix := range scope {
+		if norm == prefix || strings.HasPrefix(norm, prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func parseStatusPaths(statusRaw []byte) ([]string, error) {
+	tokens := splitNullTokens(statusRaw)
+	if len(tokens) == 0 {
+		return nil, nil
+	}
+	seen := map[string]bool{}
+	var paths []string
+	add := func(p string) {
+		if p != "" && !seen[p] {
+			seen[p] = true
+			paths = append(paths, p)
+		}
+	}
+	for i := 0; i < len(tokens); {
+		tok := tokens[i]
+		if len(tok) < 4 || tok[2] != ' ' {
+			return nil, fmt.Errorf("unexpected git status entry: %q", tok)
+		}
+		x, y := tok[0], tok[1]
+		p := tok[3:]
+		add(p)
+		if x == 'R' || x == 'C' || y == 'R' || y == 'C' {
+			if i+1 >= len(tokens) {
+				return nil, fmt.Errorf("truncated rename/copy git status entry: %q", tok)
+			}
+			add(tokens[i+1])
+			i += 2
+			continue
+		}
+		i++
+	}
+	slices.Sort(paths)
+	return paths, nil
+}
+
+func (s *gitSession) checkDiffScope(ctx context.Context, baseSHA, tipSHA string) error {
+	if len(s.Task.Scope) == 0 {
+		return nil
+	}
+	nsRaw, err := s.manager.gitBytes(ctx, s.Source, "diff", "--no-ext-diff", "--no-renames", "--name-status", "-z", baseSHA, tipSHA)
+	if err != nil {
+		return err
+	}
+	tokens := splitNullTokens(nsRaw)
+	var violations []string
+	for i := 0; i+1 < len(tokens); i += 2 {
+		p := tokens[i+1]
+		if !pathInScope(p, s.Task.Scope) {
+			violations = append(violations, p)
+		}
+	}
+	if len(violations) > 0 {
+		return fmt.Errorf("%w: %s", ErrScopeViolation, strings.Join(violations, ", "))
+	}
+	return nil
 }
 
 func (s *gitSession) validateCandidate(ctx context.Context, parent, child string) error {
@@ -425,21 +485,13 @@ func (s *gitSession) validateCandidate(ctx context.Context, parent, child string
 	if err := s.manager.expect(ctx, s.Source, child+" "+parent, "rev-list", "--parents", "-1", child); err != nil {
 		return err
 	}
-	for _, base := range []string{parent, s.Task.BaseSHA} {
-		if err := s.manager.expect(ctx, s.Source, "M\x00"+s.Task.EditPath+"\x00", "diff", "--no-ext-diff", "--no-renames", "--name-status", "-z", base, child); err != nil {
-			return err
-		}
-		if err := s.manager.expect(ctx, s.Source, "", "diff", "--summary", base, child); err != nil {
-			return err
-		}
-		if base == s.Task.BaseSHA {
-			break
-		}
+	if err := s.checkDiffScope(ctx, parent, child); err != nil {
+		return err
 	}
-	return nil
+	return s.checkDiffScope(ctx, s.Task.BaseSHA, child)
 }
 
-func (s *gitSession) Commit(ctx context.Context, parent string) (string, error) {
+func (s *gitSession) Commit(ctx context.Context, parent, message string) (string, error) {
 	if parent != s.parent {
 		return "", fmt.Errorf("wrong parent")
 	}
@@ -447,35 +499,62 @@ func (s *gitSession) Commit(ctx context.Context, parent string) (string, error) 
 		return "", err
 	}
 	d := s.Builder
-	branch := "refs/heads/codex/trial-" + s.RunID
-	if err := s.check(ctx, d, parent, branch, false); err != nil {
+	branch := s.branchRef()
+	if err := s.check(ctx, d, parent, branch, false, false); err != nil {
 		return "", err
 	}
-	status, err := s.manager.git(ctx, d, "status", "--porcelain=v1", "-z", "--ignored", "--untracked-files=all")
+	statusRaw, err := s.manager.gitBytes(ctx, d, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	if err != nil {
 		return "", err
 	}
-	if status == "" {
+	changedPaths, err := parseStatusPaths(statusRaw)
+	if err != nil {
+		return "", err
+	}
+	if len(changedPaths) == 0 {
 		return "", ErrNoEdit
 	}
-	if status != " M "+s.Task.EditPath+"\x00" {
-		return "", errors.New("unexpected builder worktree changes")
+	var violations []string
+	for _, p := range changedPaths {
+		if !pathInScope(p, s.Task.Scope) {
+			violations = append(violations, p)
+		}
 	}
-	info, err := os.Lstat(filepath.Join(d, s.Task.EditPath))
-	if err != nil || !info.Mode().IsRegular() {
-		return "", fmt.Errorf("not regular file")
+	if len(violations) > 0 {
+		return "", fmt.Errorf("%w: %s", ErrScopeViolation, strings.Join(violations, ", "))
 	}
-	if _, err := s.manager.git(ctx, d, "add", "--", s.Task.EditPath); err != nil {
+	for _, p := range changedPaths {
+		info, err := os.Lstat(filepath.Join(d, filepath.FromSlash(p)))
+		if errors.Is(err, os.ErrNotExist) {
+			// 已删除的文件合法。
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("stat %s: %w", p, err)
+		}
+		if !info.Mode().IsRegular() {
+			return "", fmt.Errorf("changed path is not a regular file: %s", p)
+		}
+	}
+	if _, err := s.manager.git(ctx, d, "add", "-A", "--", "."); err != nil {
 		return "", err
 	}
-	if err := s.manager.expect(ctx, d, "", "diff", "--cached", "--summary", parent); err != nil {
+	staged, err := s.manager.gitBytes(ctx, d, "diff", "--cached", "--name-status", "-z", parent)
+	if err != nil {
 		return "", err
+	}
+	if len(splitNullTokens(staged)) == 0 {
+		return "", ErrNoEdit
 	}
 	tree, err := s.manager.git(ctx, d, "write-tree")
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.manager.git(ctx, d, "commit", "-m", "fix: trial "+s.RunID); err != nil {
+	commitMsg := strings.TrimSpace(message)
+	if commitMsg == "" {
+		commitMsg = "dfs: wb " + s.RunID
+	}
+	if _, err := s.manager.git(ctx, d, "commit", "-m", commitMsg); err != nil {
 		return "", err
 	}
 	child, err := s.manager.git(ctx, d, "rev-parse", "HEAD")
@@ -488,7 +567,7 @@ func (s *gitSession) Commit(ctx context.Context, parent string) (string, error) 
 	if err := s.validateCandidate(ctx, parent, child); err != nil {
 		return "", err
 	}
-	if err := s.check(ctx, d, child, branch, true); err != nil {
+	if err := s.check(ctx, d, child, branch, true, false); err != nil {
 		return "", err
 	}
 	if err := s.CheckSource(ctx); err != nil {
@@ -523,5 +602,5 @@ func (s *gitSession) CheckClean(ctx context.Context, dir, head string) error {
 	if filepath.Dir(dir) != s.RootDir || !shaPattern.MatchString(head) {
 		return fmt.Errorf("invalid checkout")
 	}
-	return s.check(ctx, dir, head, "HEAD", true)
+	return s.check(ctx, dir, head, "HEAD", true, true)
 }

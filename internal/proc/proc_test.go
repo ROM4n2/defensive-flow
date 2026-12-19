@@ -64,6 +64,25 @@ func runHelperProcess() {
 		time.Sleep(30 * time.Second)
 	case "grandchild_sleep":
 		time.Sleep(30 * time.Second)
+	case "stdio_echo":
+		buf, err := os.ReadFile(os.Stdin.Name())
+		if err != nil {
+			// On Windows/pipes os.Stdin.Name() may not be reopenable; read via stdin directly.
+			data := make([]byte, 0, 128)
+			tmp := make([]byte, 64)
+			for {
+				n, rerr := os.Stdin.Read(tmp)
+				if n > 0 {
+					data = append(data, tmp[:n]...)
+				}
+				if rerr != nil {
+					break
+				}
+			}
+			buf = data
+		}
+		fmt.Fprintf(os.Stdout, "echo:%s", string(buf))
+		fmt.Fprint(os.Stderr, "stderr-ok")
 	default:
 		fmt.Fprintf(os.Stderr, "unknown helper mode: %q\n", mode)
 		os.Exit(99)

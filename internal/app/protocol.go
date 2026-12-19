@@ -9,6 +9,8 @@ type SuggestedAction string
 const (
 	ActionNone        SuggestedAction = "none"
 	ActionRefresh     SuggestedAction = "refresh"
+	ActionRunPlan     SuggestedAction = "run_plan"
+	ActionConfirmPlan SuggestedAction = "confirm_plan"
 	ActionConfirmTask SuggestedAction = "confirm_task"
 	ActionExecuteStep SuggestedAction = "execute_step"
 	ActionReviewGate  SuggestedAction = "review_gate"
@@ -67,7 +69,7 @@ func DefaultSuggestedAction(code string) SuggestedAction {
 		return ActionFixInput
 	case "git", "drift", "run_locked", "lock_active", "stale_candidate", "stale_gate":
 		return ActionRefresh
-	case "executor", "timeout", "idle_timeout", "ceiling_timeout", "process", "build_error", "incomplete", "evidence":
+	case "executor", "protocol", "timeout", "idle_timeout", "ceiling_timeout", "process", "build_error", "incomplete", "evidence", "scope_violation":
 		return ActionInspectLogs
 	case "attempt_limit":
 		return ActionReviewGate

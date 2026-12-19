@@ -23,9 +23,11 @@ func GoTestArgv() []string {
 // Detail 是校验通过后的完整验收证据明细。
 type Detail struct {
 	Key          workflow.Key    `json:"key"`
+	Kind         string          `json:"kind"`
 	Report       workflow.Report `json:"report"`
-	Package      string          `json:"package"`
-	Test         string          `json:"test"`
+	Package      string          `json:"package,omitempty"`
+	Test         string          `json:"test,omitempty"`
+	Argv         []string        `json:"argv,omitempty"`
 	TargetStatus string          `json:"target_status,omitempty"`
 	Failures     []string        `json:"failures,omitempty"`
 	ExitCode     *int            `json:"exit_code"`
@@ -40,11 +42,12 @@ type Detail struct {
 	StderrBytes  int64           `json:"stderr_bytes"`
 }
 
-// Result 是 attempts/<N>/result.json 的规范落盘结构。
+// Result 是 attempts/<N>/result.json 的规范落盘结构（支持 command 与 go-test 双模式）。
 type Result struct {
 	Key         workflow.Key `json:"key"`
-	Package     string       `json:"package"`
-	Test        string       `json:"test"`
+	Kind        string       `json:"kind,omitempty"`
+	Package     string       `json:"package,omitempty"`
+	Test        string       `json:"test,omitempty"`
 	Argv        []string     `json:"argv"`
 	Tree        string       `json:"worktree"`
 	Before      string       `json:"before_sha"`
@@ -62,13 +65,30 @@ type Result struct {
 	ErrHash     string       `json:"stderr_sha256"`
 }
 
-// Assess 基于执行故障、洁净状态与 stdout 事件流推导证据裁定。
+// EffectiveKind 返回结果对应的验收模式（空值默认为 go-test 以兼容无 Kind 字段测试夹具）。
+func (r Result) EffectiveKind() string {
+	if r.Kind != "" {
+		return r.Kind
+	}
+	if r.Package != "" || r.Test != "" {
+		return workflow.VerifyKindGoTest
+	}
+	return workflow.VerifyKindCommand
+}
+
+// Assess 基于执行故障、洁净状态、模式与 stdout 推导证据裁定。
 func (r Result) Assess(out []byte) Assessment {
 	if r.Fault != "" {
 		return Assessment{Outcome: "blocked", Reason: r.Fault}
 	}
 	if r.Code == nil || !r.CleanAfter || r.After != r.Before {
 		return Assessment{Outcome: "blocked", Reason: "drift"}
+	}
+	if r.EffectiveKind() == workflow.VerifyKindCommand {
+		if *r.Code == 0 {
+			return Assessment{Outcome: "accepted"}
+		}
+		return Assessment{Outcome: "rejected", Reason: "command_failed"}
 	}
 	return AssessGoTestJSON(out, r.Package, r.Test, *r.Code)
 }
@@ -141,11 +161,20 @@ func ReadDetail(root string, k workflow.Key) (Detail, string, error) {
 	if err != nil {
 		return Detail{}, "", err
 	}
-	return ReadResultDetail(root, k, task.Package, task.Test)
+	return ReadResultDetailForVerify(root, k, task.Verify)
 }
 
-// ReadResultDetail 校验指定 attempt 的 result.json、日志摘要与裁定一致性。
+// ReadResultDetail 兼容 go-test 模式的参数签名。
 func ReadResultDetail(root string, k workflow.Key, pkg, test string) (Detail, string, error) {
+	return ReadResultDetailForVerify(root, k, workflow.VerifySpec{
+		Kind:    workflow.VerifyKindGoTest,
+		Package: pkg,
+		Test:    test,
+	})
+}
+
+// ReadResultDetailForVerify 校验指定 attempt 的 result.json、日志摘要与裁定一致性。
+func ReadResultDetailForVerify(root string, k workflow.Key, spec workflow.VerifySpec) (Detail, string, error) {
 	var zero Detail
 	if k.Attempt < 1 {
 		return zero, "", fmt.Errorf("evidence mismatch")
@@ -169,17 +198,32 @@ func ReadResultDetail(root string, k workflow.Key, pkg, test string) (Detail, st
 	if err = DecodeCanonical(data, &r); err != nil {
 		return zero, "", err
 	}
+	kind := spec.Kind
+	if kind == "" {
+		kind = workflow.VerifyKindCommand
+	}
 	if k != r.Key ||
+		r.EffectiveKind() != kind ||
 		r.Tree != fmt.Sprintf("verify-%d", k.Attempt) ||
-		!slices.Equal(r.Argv, GoTestArgv()) ||
 		!r.CleanBefore ||
 		r.Before != k.Candidate ||
 		r.Start.IsZero() ||
 		r.End.Before(r.Start) ||
 		r.Stdout != "stdout.log" ||
-		r.Stderr != "stderr.log" ||
-		(pkg != "" && (pkg != r.Package || test != r.Test)) {
+		r.Stderr != "stderr.log" {
 		return zero, "", fmt.Errorf("evidence mismatch")
+	}
+	switch kind {
+	case workflow.VerifyKindGoTest:
+		if !slices.Equal(r.Argv, GoTestArgv()) || (spec.Package != "" && (spec.Package != r.Package || spec.Test != r.Test)) {
+			return zero, "", fmt.Errorf("evidence mismatch")
+		}
+	case workflow.VerifyKindCommand:
+		if len(r.Argv) == 0 || (len(spec.Command) > 0 && !slices.Equal(r.Argv, spec.Command)) {
+			return zero, "", fmt.Errorf("evidence mismatch")
+		}
+	default:
+		return zero, "", fmt.Errorf("unsupported verify kind: %q", kind)
 	}
 	out, err := ReadRegular(dir, r.Stdout)
 	if err != nil {
@@ -195,9 +239,11 @@ func ReadResultDetail(root string, k workflow.Key, pkg, test string) (Detail, st
 	report := workflow.Report{Key: k, Outcome: r.Assessment.Outcome, Reason: r.Assessment.Reason, Evidence: path}
 	detail := Detail{
 		Key:          k,
+		Kind:         kind,
 		Report:       report,
 		Package:      r.Package,
 		Test:         r.Test,
+		Argv:         slices.Clone(r.Argv),
 		TargetStatus: r.Assessment.Target,
 		Failures:     slices.Clone(r.Assessment.Failures),
 		ExitCode:     r.Code,
@@ -214,7 +260,7 @@ func ReadResultDetail(root string, k workflow.Key, pkg, test string) (Detail, st
 	return detail, Sum(data), nil
 }
 
-// FailureSummary 提取失败用例名和证据相对路径，不转发原始测试输出文本。
+// FailureSummary 提取失败摘要和证据相对路径，不转发原始测试输出文本。
 func FailureSummary(root string, p workflow.Report) (string, error) {
 	data, err := ReadRegular(root, p.Evidence)
 	if err != nil {
@@ -223,6 +269,13 @@ func FailureSummary(root string, p workflow.Report) (string, error) {
 	var r Result
 	if err = DecodeCanonical(data, &r); err != nil {
 		return "", err
+	}
+	if r.Assessment.Reason == "command_failed" {
+		codeStr := "unknown"
+		if r.Code != nil {
+			codeStr = fmt.Sprintf("%d", *r.Code)
+		}
+		return fmt.Sprintf("command_failed: exit %s (%s)", codeStr, p.Evidence), nil
 	}
 	msg := "test_failed: "
 	for _, name := range r.Assessment.Failures {

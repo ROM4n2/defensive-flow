@@ -18,7 +18,7 @@ func TestRunLockRecoveryDoesNotDeleteReplacement(t *testing.T) {
 	svc, dir, _ := newLockTestRun(t)
 	dead := func(_ int) (bool, bool) { return false, true }
 	svc.processAlive = dead
-	first := NewService(nil)
+	first := NewService()
 	first.processAlive = dead
 	writeLockRecord(t, dir, lockRecord{PID: 4321, Host: svc.currentHost(), LockID: "stale"})
 	checked, resume, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
@@ -146,7 +146,7 @@ func TestRunLockGuardChild(t *testing.T) {
 	if dir == "" {
 		return
 	}
-	release, err := NewService(nil).acquireRunLock(dir, "test", "child")
+	release, err := NewService().acquireRunLock(dir, "test", "child")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-// Package app 提供 CLI 与桌面端共享的工作台应用服务、文件锁、原子持久化与视图模型。
+// Package app 提供 CLI 与桌面端共享的异构多 Agent 工作台应用服务、文件锁、原子持久化与视图模型。
 package app
 
 import (
@@ -15,12 +15,10 @@ import (
 )
 
 const (
-	// MaxFeedbackBytes 限制传给 Builder 的人工退回原因长度，避免超长或噪声注入。
+	// MaxFeedbackBytes 限制传给 Agent 的人工退回原因长度，避免超长或噪声注入。
 	MaxFeedbackBytes = 800
 	// MaxLogChunkBytes 限制单次读取证据日志的最大字节数（64 KiB）。
 	MaxLogChunkBytes = 64 * 1024
-	// AttemptLimit 与 workflow.Run 的最大轮次上限保持一致。
-	AttemptLimit = 2
 )
 
 // AppError 表示面向 CLI 与桌面端的统一结构化错误。
@@ -67,8 +65,9 @@ type LockInfo struct {
 
 // ActionState 由服务端唯一计算，前端与 CLI 只读消费，严禁客户端自行推导状态机规则。
 type ActionState struct {
-	CanConfirmTask     bool `json:"can_confirm_task"`
-	CanReturnTask      bool `json:"can_return_task"`
+	CanRunPlan         bool `json:"can_run_plan"`
+	CanConfirmPlan     bool `json:"can_confirm_plan"`
+	CanReturnPlan      bool `json:"can_return_plan"`
 	CanExecuteStep     bool `json:"can_execute_step"`
 	CanConfirmDelivery bool `json:"can_confirm_delivery"`
 	CanReturnCandidate bool `json:"can_return_candidate"`
@@ -79,72 +78,101 @@ type ActionState struct {
 type ProgressState struct {
 	StageIndex   int `json:"stage_index"`
 	StageTotal   int `json:"stage_total"`
+	PlanRevision int `json:"plan_revision"`
 	AttemptCount int `json:"attempt_count"`
 	AttemptLimit int `json:"attempt_limit"`
 }
 
-// AttemptView 聚合单轮尝试的候选、验收结论、证据明细与诊断日志路径。
+// AttemptView 聚合单轮尝试的 Builder 来源、候选、验收结论、审查报告、证据明细与诊断日志路径。
 type AttemptView struct {
-	Attempt       int                   `json:"attempt"`
-	Source        string                `json:"source"`
-	Candidate     string                `json:"candidate"`
-	Key           workflow.Key          `json:"key"`
-	Report        *workflow.Report      `json:"report,omitempty"`
-	Detail        *evidence.Detail      `json:"detail,omitempty"`
-	DiagnosticLog string                `json:"diagnostic_log,omitempty"`
-	FailureReason string                `json:"failure_reason,omitempty"`
+	Attempt        int                    `json:"attempt"`
+	BuilderProfile string                 `json:"builder_profile"`
+	Candidate      string                 `json:"candidate"`
+	Key            workflow.Key           `json:"key"`
+	Report         *workflow.Report       `json:"report,omitempty"`
+	Review         *workflow.ReviewReport `json:"review,omitempty"`
+	Detail         *evidence.Detail       `json:"detail,omitempty"`
+	DiagnosticLog  string                 `json:"diagnostic_log,omitempty"`
+	FailureReason  string                 `json:"failure_reason,omitempty"`
 }
 
-// RunView 是面向 CLI status 与桌面端工作台视图的统一只读快照模型。
+// RunView 是面向 CLI inspect 与桌面端工作台视图的统一只读快照模型。
 type RunView struct {
-	RunDir        string           `json:"run_dir"`
-	RunFile       string           `json:"run_file"`
-	Repo          string           `json:"repo,omitempty"`
-	ReadOnly      bool             `json:"read_only"`
-	SchemaVersion int              `json:"schema_version"`
-	Mode          string           `json:"mode"`
-	Stage         workflow.Stage   `json:"stage"`
-	Gate          workflow.Gate    `json:"gate,omitempty"`
-	Builder       string           `json:"builder,omitempty"`
-	RunID         string           `json:"run_id,omitempty"`
-	SpecSHA256    string           `json:"spec_sha256,omitempty"`
-	BaseSHA       string           `json:"base_sha,omitempty"`
-	Candidate     string           `json:"candidate,omitempty"`
-	StopReason    string           `json:"stop_reason,omitempty"`
-	Task          *workflow.Task   `json:"task,omitempty"`
-	Run           workflow.Run     `json:"run"`
-	Attempts      []AttemptView    `json:"attempts,omitempty"`
-	Events        []workflow.Event `json:"events,omitempty"`
-	ResultSHA256  []string         `json:"result_sha256,omitempty"`
-	LastError     *AppError        `json:"last_error,omitempty"`
-	HumanFeedback string           `json:"human_feedback,omitempty"`
-	UpdatedAt     time.Time        `json:"updated_at,omitzero"`
-	Lock          LockInfo         `json:"lock"`
-	Actions       ActionState      `json:"actions"`
-	Progress      ProgressState    `json:"progress"`
+	RunDir        string                  `json:"run_dir"`
+	RunFile       string                  `json:"run_file"`
+	Repo          string                  `json:"repo,omitempty"`
+	ReadOnly      bool                    `json:"read_only"`
+	SchemaVersion int                     `json:"schema_version"`
+	Mode          string                  `json:"mode"`
+	Stage         workflow.Stage          `json:"stage"`
+	Gate          workflow.Gate           `json:"gate,omitempty"`
+	Roles         workflow.RoleBindings   `json:"roles"`
+	RunID         string                  `json:"run_id,omitempty"`
+	SpecSHA256    string                  `json:"spec_sha256,omitempty"`
+	BaseSHA       string                  `json:"base_sha,omitempty"`
+	Candidate     string                  `json:"candidate,omitempty"`
+	StopReason    string                  `json:"stop_reason,omitempty"`
+	Task          *workflow.Task          `json:"task,omitempty"`
+	Run           workflow.Run            `json:"run"`
+	PlanRevisions []workflow.PlanRevision `json:"plan_revisions,omitempty"`
+	Attempts      []AttemptView           `json:"attempts,omitempty"`
+	Events        []workflow.Event        `json:"events,omitempty"`
+	ResultSHA256  []string                `json:"result_sha256,omitempty"`
+	LastError     *AppError               `json:"last_error,omitempty"`
+	HumanFeedback string                  `json:"human_feedback,omitempty"`
+	UpdatedAt     time.Time               `json:"updated_at,omitzero"`
+	Lock          LockInfo                `json:"lock"`
+	Actions       ActionState             `json:"actions"`
+	Progress      ProgressState           `json:"progress"`
 }
 
 // RepoInfo 表示本地 Git 仓库的只读探测结果。
 type RepoInfo = workspace.RepoHead
 
-// InitRequest 定义初始化 schema_version=3 工作台运行目录的输入参数。
+// AgentProfile 与 AgentAvailability 对入口层重导出，避免 CLI/桌面端穿透引用 internal/executor。
+type AgentProfile = executor.AgentProfile
+type AgentAvailability = executor.AgentAvailability
+
+// InitRequest 定义初始化 schema_version = 4 工作台运行目录的输入参数。
 type InitRequest struct {
 	Repo     string         `json:"repo"`
 	OutDir   string         `json:"out_dir"`
-	Builder  string         `json:"builder"`
 	Source   string         `json:"source,omitempty"`
 	Task     *workflow.Task `json:"task,omitempty"`
 	SpecPath string         `json:"spec_path,omitempty"`
 }
 
-// StepRequest 定义在 build 阶段执行单轮受控 Builder + Verifier 的输入参数。
-type StepRequest struct {
-	RunDir  string `json:"run_dir"`
-	Builder string `json:"builder,omitempty"`
-	Source  string `json:"source,omitempty"`
+// PlanRequest 定义触发 Planner 生成或重规划方案的输入参数。
+type PlanRequest struct {
+	RunDir          string `json:"run_dir"`
+	OverridePlanner string `json:"override_planner,omitempty"`
+	Source          string `json:"source,omitempty"`
 }
 
-// ReturnRequest 定义在验收通过或失败复核闸门人工退回候选的输入参数。
+// ConfirmPlanRequest 定义人工拍板方案的输入参数。
+type ConfirmPlanRequest struct {
+	RunDir string `json:"run_dir"`
+	Note   string `json:"note,omitempty"`
+	Source string `json:"source,omitempty"`
+}
+
+// ReturnPlanRequest 定义人工打回方案的输入参数。
+type ReturnPlanRequest struct {
+	RunDir string `json:"run_dir"`
+	Reason string `json:"reason"`
+	Source string `json:"source,omitempty"`
+}
+
+// StepRequest 定义在 build 阶段执行单轮 Builder -> Commit -> Verify -> (可选 Review) 的输入参数。
+type StepRequest struct {
+	RunDir           string `json:"run_dir"`
+	OverrideBuilder  string `json:"override_builder,omitempty"`
+	OverrideReviewer string `json:"override_reviewer,omitempty"`
+	SkipReviewer     bool   `json:"skip_reviewer,omitempty"`
+	Source           string `json:"source,omitempty"`
+}
+
+// ReturnRequest 定义在交付或失败复核闸门人工退回候选的输入参数。
 type ReturnRequest struct {
 	RunDir    string `json:"run_dir"`
 	Candidate string `json:"candidate,omitempty"`
@@ -232,21 +260,14 @@ type ProgressEvent struct {
 // EventSink 接收执行过程中的状态通知，可为 nil。
 type EventSink func(ProgressEvent)
 
-// Builder 是面向入口层测试与扩展的简化执行器接口，避免调用方穿透依赖 internal/executor。
-type Builder interface {
-	Source() string
-	Edit(ctx context.Context, dir string, task workflow.Task, feedback string) error
-}
-
-// BuilderFactory 根据执行器名称构造对应的受控 Builder 实例。
-type BuilderFactory func(source string) (Builder, error)
-
 // Dependencies 定义 app.Service 可注入的底层插槽依赖。
 type Dependencies struct {
 	Workspaces workspace.Manager
-	Executors  *executor.Registry
+	Profiles   *executor.ProfileRegistry
+	Invoker    executor.Invoker
 	Verifiers  verifier.Verifier
 	Proc       proc.Runner
+	Starter    proc.Starter
 }
 
 type workbenchSnapshot struct {

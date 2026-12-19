@@ -17,7 +17,10 @@ const (
 // ErrNoEdit 表示 Builder 退出后工作树没有任何变更可提交。
 var ErrNoEdit = errors.New("builder returned no edit")
 
-// RepoHead 表示对本地 Git 仓库当前 HEAD、洁净状态与可编辑普通 Go 文件的只读探测结果。
+// ErrScopeViolation 表示 Builder 改动了超出 Task.Scope 允许前缀的文件路径。
+var ErrScopeViolation = errors.New("builder changes violate task scope")
+
+// RepoHead 表示对本地 Git 仓库当前 HEAD、洁净状态与已跟踪普通文件的只读探测结果。
 type RepoHead struct {
 	Root      string   `json:"root"`
 	Branch    string   `json:"branch"`
@@ -58,7 +61,7 @@ type Session interface {
 	Root() string
 	BuilderDir() string
 	Parent() string
-	Commit(ctx context.Context, parent string) (string, error)
+	Commit(ctx context.Context, parent, message string) (string, error)
 	Checkout(ctx context.Context, k workflow.Key) (string, error)
 	CheckSource(ctx context.Context) error
 	CheckBuilder(ctx context.Context, parent string) error

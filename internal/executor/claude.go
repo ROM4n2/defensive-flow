@@ -5,9 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -17,28 +17,23 @@ import (
 
 const defaultExecutorCeiling = 10 * time.Minute
 
-// Claude 是无状态 Claude Code 执行器适配器，可安全并发调用。
+// Claude 是角色感知的无状态 Claude Code CLI 适配器，支持 Planner/Builder/Reviewer。
 type Claude struct {
-	binary string
 	runner proc.Runner
 }
 
-// NewClaude 创建使用默认二进制解析与指定 proc.Runner 的 Claude 适配器。
+// NewClaude 创建基于指定 proc.Runner 的 Claude 适配器。
 func NewClaude(runner proc.Runner) *Claude {
-	return NewClaudeWithBinary("", runner)
-}
-
-// NewClaudeWithBinary 创建指定可执行文件路径的 Claude 适配器（主要供测试使用）。
-func NewClaudeWithBinary(binary string, runner proc.Runner) *Claude {
 	if runner == nil {
 		runner = proc.NewOSRunner()
 	}
-	return &Claude{binary: binary, runner: runner}
+	return &Claude{runner: runner}
 }
 
-func (*Claude) Name() string { return "claude" }
-
-func claudeBinary() (string, error) {
+func claudeBinary(cmd string) (string, error) {
+	if cmd != "" && cmd != "claude" {
+		return resolveCommandPath(cmd)
+	}
 	if runtime.GOOS != "windows" {
 		return proc.CachedLookPath("claude")
 	}
@@ -46,7 +41,6 @@ func claudeBinary() (string, error) {
 	if err == nil {
 		return path, nil
 	}
-	// Windows npm 的 PATH 入口通常是脚本；直接启动安装目录中的原生程序。
 	dir, derr := os.UserConfigDir()
 	if derr != nil || !filepath.IsAbs(dir) {
 		return "", err
@@ -54,33 +48,29 @@ func claudeBinary() (string, error) {
 	return proc.CachedLookPath(filepath.Join(dir, "npm", "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe"))
 }
 
-// 权限表达式只能包含普通的相对文件名，不能插入通配符或其他规则。
-var claudePermissionPath = regexp.MustCompile(`^([a-zA-Z0-9_][a-zA-Z0-9_.-]*/)*[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.go$`)
-
-func claudeArgs(path string) ([]string, error) {
-	if !claudePermissionPath.MatchString(path) || strings.HasSuffix(path, "_test.go") {
-		return nil, fmt.Errorf("unsupported Claude edit path")
-	}
-	test := strings.TrimSuffix(path, ".go") + "_test.go"
-	return []string{
+func claudeRoleArgs(req InvokeRequest) []string {
+	args := []string{
 		"-p", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands",
-		"--permission-mode", "dontAsk",
-		"--tools", "Read,Edit",
-		"--allowedTools", "Read(./" + path + ")", "Read(./" + test + ")", "Edit(./" + path + ")",
-	}, nil
+	}
+	if req.effectivePermission() == PermWorktreeWrite {
+		args = append(args, "--permission-mode", "acceptEdits", "--tools", "Read,Edit,Write,Grep,Glob")
+	} else {
+		args = append(args, "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob")
+	}
+	if req.Profile.Model != "" {
+		args = append(args, "--model", req.Profile.Model)
+	}
+	return args
 }
 
-func (c *Claude) Execute(ctx context.Context, req Request) (Outcome, error) {
-	args, err := claudeArgs(req.Task.EditPath)
+func (c *Claude) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, error) {
+	bin, err := claudeBinary(req.Profile.Command)
 	if err != nil {
-		return Outcome{}, err
+		return InvokeResult{}, err
 	}
-	bin := c.binary
-	if bin == "" {
-		bin, err = claudeBinary()
-		if err != nil {
-			return Outcome{}, err
-		}
+	ceiling := req.CeilingTimeout
+	if ceiling <= 0 {
+		ceiling = defaultExecutorCeiling
 	}
 
 	var versionOut bytes.Buffer
@@ -88,58 +78,63 @@ func (c *Claude) Execute(ctx context.Context, req Request) (Outcome, error) {
 		Path:           bin,
 		Args:           []string{"--version"},
 		Dir:            req.WorkDir,
+		Env:            mergeProfileEnv(req.Profile.Env),
 		Stdout:         &versionOut,
-		CeilingTimeout: defaultExecutorCeiling,
+		CeilingTimeout: ceiling,
 		GracePeriod:    2 * time.Second,
 	})
 	if err != nil || res.ExitCode != 0 {
-		return Outcome{}, fmtExecErr("claude version", res, err)
+		return InvokeResult{}, fmtExecErr("claude version", res, err)
 	}
 	version := strings.TrimSpace(versionOut.String())
 	if !strings.HasSuffix(version, " (Claude Code)") || len(version) > 120 || strings.ContainsAny(version, "\r\n") {
-		return Outcome{}, fmt.Errorf("unexpected Claude Code version")
+		return InvokeResult{}, fmt.Errorf("unexpected Claude Code version: %q", version)
 	}
-	outcome := Outcome{Version: version}
+	out := InvokeResult{Version: version}
 
 	var authOut bytes.Buffer
 	res, err = c.runner.Run(ctx, proc.Spec{
 		Path:           bin,
 		Args:           []string{"auth", "status"},
 		Dir:            req.WorkDir,
+		Env:            mergeProfileEnv(req.Profile.Env),
 		Stdout:         &authOut,
-		CeilingTimeout: defaultExecutorCeiling,
+		CeilingTimeout: ceiling,
 		GracePeriod:    2 * time.Second,
 	})
 	if err != nil || res.ExitCode != 0 {
-		return outcome, fmtExecErr("claude auth status", res, err)
+		return out, fmtExecErr("claude auth status", res, err)
 	}
 	var auth struct {
 		LoggedIn bool `json:"loggedIn"`
 	}
 	if json.Unmarshal(authOut.Bytes(), &auth) != nil || !auth.LoggedIn {
-		return outcome, fmt.Errorf("claude auth: not logged in or invalid status")
+		return out, fmt.Errorf("claude auth: not logged in or invalid status")
 	}
 
-	data, err := json.Marshal(req.Task)
-	if err != nil {
-		return outcome, err
+	var outBuf bytes.Buffer
+	var stdout io.Writer = &outBuf
+	if req.DiagnosticLog != nil {
+		stdout = io.MultiWriter(&outBuf, req.DiagnosticLog)
 	}
-	prompt := fmt.Sprintf("请读取 %s 及同名 _test.go（若存在），直接用 Edit 修改 %s。不得访问其他文件、执行命令、运行测试或提交。独立验收器负责测试。如有工具故障请简述原因，不输出凭据。以下为已确认任务与失败摘要：\n%s\n%s\n", req.Task.EditPath, req.Task.EditPath, data, req.Feedback)
 	res, err = c.runner.Run(ctx, proc.Spec{
 		Path:           bin,
-		Args:           args,
+		Args:           claudeRoleArgs(req),
 		Dir:            req.WorkDir,
-		Stdin:          strings.NewReader(prompt),
-		Stdout:         req.DiagnosticLog,
+		Env:            mergeProfileEnv(req.Profile.Env),
+		Stdin:          strings.NewReader(req.Prompt),
+		Stdout:         stdout,
 		Stderr:         req.DiagnosticLog,
-		CeilingTimeout: defaultExecutorCeiling,
+		IdleTimeout:    req.IdleTimeout,
+		CeilingTimeout: ceiling,
 		GracePeriod:    2 * time.Second,
 	})
+	out.Text = outBuf.String()
 	if err != nil {
 		if res.Fault == proc.FaultCancelled || res.Fault == proc.FaultIdleTimeout || res.Fault == proc.FaultCeilingTimeout {
-			return outcome, err
+			return out, err
 		}
-		return outcome, fmt.Errorf("claude edit: %w", err)
+		return out, fmt.Errorf("claude invoke: %w", err)
 	}
-	return outcome, nil
+	return out, nil
 }

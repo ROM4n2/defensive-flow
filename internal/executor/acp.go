@@ -1,0 +1,402 @@
+package executor
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	acp "github.com/coder/acp-go-sdk"
+
+	"github.com/ROM4n2/defensive-flow/internal/proc"
+)
+
+// ACPDriver 通过原生 ACP stdio JSON-RPC 2.0 协议驱动异构 Agent（如 agy acp、opencode acp --pure）。
+type ACPDriver struct {
+	starter proc.Starter
+}
+
+// NewACPDriver 创建基于 proc.Starter 的 ACP 协议驱动。
+func NewACPDriver(starter proc.Starter) *ACPDriver {
+	if starter == nil {
+		starter = proc.NewOSStarter()
+	}
+	return &ACPDriver{starter: starter}
+}
+
+func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	bin, err := resolveCommandPath(req.Profile.Command)
+	if err != nil {
+		return InvokeResult{}, fmt.Errorf("acp resolve %s: %w", req.Profile.Command, err)
+	}
+	absWork, err := filepath.Abs(req.WorkDir)
+	if err != nil {
+		return InvokeResult{}, fmt.Errorf("acp resolve workdir: %w", err)
+	}
+
+	ceiling := req.CeilingTimeout
+	if ceiling <= 0 {
+		ceiling = defaultExecutorCeiling
+	}
+	p, err := d.starter.Start(ctx, proc.Spec{
+		Path:           bin,
+		Args:           req.Profile.Args,
+		Dir:            absWork,
+		Env:            mergeProfileEnv(req.Profile.Env),
+		IdleTimeout:    req.IdleTimeout,
+		CeilingTimeout: ceiling,
+		GracePeriod:    2 * time.Second,
+	})
+	if err != nil {
+		return InvokeResult{}, fmt.Errorf("acp start %s: %w", req.Profile.ID, err)
+	}
+
+	var (
+		diagMu     sync.Mutex
+		diagClosed bool
+	)
+	writeDiag := func(b []byte) {
+		if req.DiagnosticLog == nil || len(b) == 0 {
+			return
+		}
+		diagMu.Lock()
+		if !diagClosed {
+			_, _ = req.DiagnosticLog.Write(b)
+		}
+		diagMu.Unlock()
+	}
+	defer func() {
+		diagMu.Lock()
+		diagClosed = true
+		diagMu.Unlock()
+	}()
+
+	stderrDone := make(chan struct{})
+	go func() {
+		defer close(stderrDone)
+		buf := make([]byte, 4096)
+		for {
+			n, rerr := p.Stderr().Read(buf)
+			if n > 0 {
+				p.TouchActivity()
+				writeDiag(buf[:n])
+			}
+			if rerr != nil {
+				return
+			}
+		}
+	}()
+
+	perm := req.effectivePermission()
+	req.WorkDir = absWork
+	client := &acpClient{
+		req:       req,
+		proc:      p,
+		writeDiag: writeDiag,
+	}
+	conn := acp.NewClientSideConnection(client, p.Stdin(), p.Stdout())
+	var acpLogOut io.Writer = io.Discard
+	if req.DiagnosticLog != nil {
+		acpLogOut = diagWriterFunc(writeDiag)
+	}
+	conn.SetLogger(slog.New(slog.NewTextHandler(acpLogOut, &slog.HandlerOptions{Level: slog.LevelInfo})))
+
+	var (
+		sessionID acp.SessionId
+		version   string
+	)
+	shutdown := func(sendCancel bool) (proc.Result, error) {
+		if sendCancel && sessionID != "" {
+			cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 500*time.Millisecond)
+			_ = conn.Cancel(cancelCtx, acp.CancelNotification{SessionId: sessionID})
+			cancel()
+		}
+		_ = p.Stdin().Close()
+		_ = p.Terminate(1 * time.Second)
+		waitRes, waitErr := p.Wait()
+		_ = p.Stdout().Close()
+		_ = p.Stderr().Close()
+		select {
+		case <-stderrDone:
+		case <-time.After(1 * time.Second):
+		}
+		select {
+		case <-conn.Done():
+		case <-time.After(1 * time.Second):
+		}
+		return waitRes, waitErr
+	}
+
+	initResp, err := conn.Initialize(ctx, acp.InitializeRequest{
+		ProtocolVersion: acp.ProtocolVersionNumber,
+		ClientCapabilities: acp.ClientCapabilities{
+			Fs: acp.FileSystemCapabilities{
+				ReadTextFile:  true,
+				WriteTextFile: perm == PermWorktreeWrite,
+			},
+			Terminal: false,
+		},
+		ClientInfo: &acp.Implementation{
+			Name:    "dfs-flow",
+			Version: "0.1.0",
+		},
+	})
+	if err != nil {
+		waitRes, waitErr := shutdown(false)
+		return client.result(version), classifyACPError("acp initialize", err, waitRes, waitErr)
+	}
+	if initResp.AgentInfo != nil {
+		version = strings.TrimSpace(initResp.AgentInfo.Name + " " + initResp.AgentInfo.Version)
+	}
+	p.TouchActivity()
+
+	sessResp, err := conn.NewSession(ctx, acp.NewSessionRequest{
+		Cwd:        absWork,
+		McpServers: []acp.McpServer{},
+	})
+	if err != nil {
+		waitRes, waitErr := shutdown(false)
+		return client.result(version), classifyACPError("acp new_session", err, waitRes, waitErr)
+	}
+	sessionID = sessResp.SessionId
+	p.TouchActivity()
+
+	_, promptErr := conn.Prompt(ctx, acp.PromptRequest{
+		SessionId: sessionID,
+		Prompt:    []acp.ContentBlock{acp.TextBlock(req.Prompt)},
+	})
+	if promptErr != nil {
+		waitRes, waitErr := shutdown(true)
+		return client.result(version), classifyACPError("acp prompt", promptErr, waitRes, waitErr)
+	}
+
+	// 正常完成：先关 stdin 给 Agent 优雅退出窗口，再检查进程退出码与受控故障。
+	_ = p.Stdin().Close()
+	waitCh := make(chan struct {
+		res proc.Result
+		err error
+	}, 1)
+	go func() {
+		r, e := p.Wait()
+		waitCh <- struct {
+			res proc.Result
+			err error
+		}{res: r, err: e}
+	}()
+	terminatedByClient := false
+	var waitOutcome struct {
+		res proc.Result
+		err error
+	}
+	select {
+	case waitOutcome = <-waitCh:
+	case <-time.After(1 * time.Second):
+		terminatedByClient = true
+		_ = p.Terminate(1 * time.Second)
+		waitOutcome = <-waitCh
+	}
+	_ = p.Stdout().Close()
+	_ = p.Stderr().Close()
+	select {
+	case <-stderrDone:
+	case <-time.After(1 * time.Second):
+	}
+	select {
+	case <-conn.Done():
+	case <-time.After(1 * time.Second):
+	}
+	if waitOutcome.res.Fault == proc.FaultIdleTimeout || waitOutcome.res.Fault == proc.FaultCeilingTimeout || waitOutcome.res.Fault == proc.FaultProcess {
+		return client.result(version), classifyACPError("acp exit", waitOutcome.err, waitOutcome.res, waitOutcome.err)
+	}
+	if !terminatedByClient && (waitOutcome.res.Fault != proc.FaultNone || waitOutcome.res.ExitCode != 0) {
+		if waitOutcome.err == nil {
+			waitOutcome.err = fmt.Errorf("exit %d", waitOutcome.res.ExitCode)
+		}
+		return client.result(version), classifyACPError("acp exit", waitOutcome.err, waitOutcome.res, waitOutcome.err)
+	}
+	return client.result(version), nil
+}
+
+func classifyACPError(stage string, rpcErr error, waitRes proc.Result, waitErr error) error {
+	switch waitRes.Fault {
+	case proc.FaultIdleTimeout:
+		return errors.Join(proc.ErrIdle, waitErr, fmt.Errorf("%s: %w", stage, rpcErr))
+	case proc.FaultCeilingTimeout:
+		return errors.Join(proc.ErrCeiling, waitErr, fmt.Errorf("%s: %w", stage, rpcErr))
+	case proc.FaultCancelled:
+		if waitErr != nil {
+			return fmt.Errorf("%s: %w", stage, waitErr)
+		}
+		return fmt.Errorf("%s: %w", stage, rpcErr)
+	}
+	return fmt.Errorf("%s: %w", stage, rpcErr)
+}
+
+type acpClient struct {
+	req       InvokeRequest
+	proc      proc.Process
+	writeDiag func([]byte)
+
+	mu             sync.Mutex
+	text           strings.Builder
+	toolEvents     atomic.Int64
+	deniedRequests atomic.Int64
+}
+
+func (c *acpClient) result(version string) InvokeResult {
+	c.mu.Lock()
+	text := c.text.String()
+	c.mu.Unlock()
+	return InvokeResult{
+		Text:           text,
+		ToolEvents:     int(c.toolEvents.Load()),
+		DeniedRequests: int(c.deniedRequests.Load()),
+		Version:        version,
+	}
+}
+
+func (c *acpClient) SessionUpdate(_ context.Context, params acp.SessionNotification) error {
+	c.proc.TouchActivity()
+	if chunk := params.Update.AgentMessageChunk; chunk != nil && chunk.Content.Text != nil {
+		c.mu.Lock()
+		c.text.WriteString(chunk.Content.Text.Text)
+		c.mu.Unlock()
+		c.writeDiag([]byte(chunk.Content.Text.Text))
+	}
+	if params.Update.ToolCall != nil {
+		c.toolEvents.Add(1)
+	}
+	return nil
+}
+
+func (c *acpClient) RequestPermission(_ context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+	c.proc.TouchActivity()
+	allow, reason := evaluatePermission(c.req, params.ToolCall)
+	if allow {
+		if id, ok := pickPermissionOption(params.Options, acp.PermissionOptionKindAllowOnce, acp.PermissionOptionKindAllowAlways); ok {
+			return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeSelected(id)}, nil
+		}
+		return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}, nil
+	}
+	c.deniedRequests.Add(1)
+	c.writeDiag([]byte(fmt.Sprintf("[dfs-flow] denied permission (%s): %s\n", params.ToolCall.ToolCallId, reason)))
+	if id, ok := pickPermissionOption(params.Options, acp.PermissionOptionKindRejectOnce, acp.PermissionOptionKindRejectAlways); ok {
+		return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeSelected(id)}, nil
+	}
+	return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}, nil
+}
+
+func pickPermissionOption(opts []acp.PermissionOption, preferred ...acp.PermissionOptionKind) (acp.PermissionOptionId, bool) {
+	for _, want := range preferred {
+		for _, opt := range opts {
+			if opt.Kind == want {
+				return opt.OptionId, true
+			}
+		}
+	}
+	return "", false
+}
+
+func (c *acpClient) ReadTextFile(_ context.Context, params acp.ReadTextFileRequest) (acp.ReadTextFileResponse, error) {
+	c.proc.TouchActivity()
+	safePath, err := isPathAllowed(c.req.WorkDir, nil, params.Path, false)
+	if err != nil {
+		c.deniedRequests.Add(1)
+		c.writeDiag([]byte(fmt.Sprintf("[dfs-flow] denied read_text_file %s: %v\n", params.Path, err)))
+		return acp.ReadTextFileResponse{}, fmt.Errorf("read denied: %w", err)
+	}
+	data, err := os.ReadFile(safePath)
+	if err != nil {
+		return acp.ReadTextFileResponse{}, err
+	}
+	content := string(data)
+	if params.Line != nil || params.Limit != nil {
+		lines := strings.Split(content, "\n")
+		start := 0
+		if params.Line != nil && *params.Line > 1 {
+			start = int(*params.Line - 1)
+		}
+		if start >= len(lines) {
+			return acp.ReadTextFileResponse{Content: ""}, nil
+		}
+		end := len(lines)
+		if params.Limit != nil && *params.Limit >= 0 && start+int(*params.Limit) < end {
+			end = start + int(*params.Limit)
+		}
+		content = strings.Join(lines[start:end], "\n")
+	}
+	return acp.ReadTextFileResponse{Content: content}, nil
+}
+
+func (c *acpClient) WriteTextFile(_ context.Context, params acp.WriteTextFileRequest) (acp.WriteTextFileResponse, error) {
+	c.proc.TouchActivity()
+	if c.req.effectivePermission() != PermWorktreeWrite {
+		c.deniedRequests.Add(1)
+		c.writeDiag([]byte(fmt.Sprintf("[dfs-flow] denied write_text_file in read_only mode: %s\n", params.Path)))
+		return acp.WriteTextFileResponse{}, errors.New("write denied: read-only role")
+	}
+	safePath, err := isPathAllowed(c.req.WorkDir, c.req.AllowedScope, params.Path, true)
+	if err != nil {
+		c.deniedRequests.Add(1)
+		c.writeDiag([]byte(fmt.Sprintf("[dfs-flow] denied write_text_file %s: %v\n", params.Path, err)))
+		return acp.WriteTextFileResponse{}, fmt.Errorf("write denied: %w", err)
+	}
+	if info, lerr := os.Lstat(safePath); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
+		c.deniedRequests.Add(1)
+		return acp.WriteTextFileResponse{}, fmt.Errorf("write denied: symlink target refused: %s", params.Path)
+	}
+	if err := os.MkdirAll(filepath.Dir(safePath), 0o700); err != nil {
+		return acp.WriteTextFileResponse{}, err
+	}
+	if err := os.WriteFile(safePath, []byte(params.Content), 0o600); err != nil {
+		return acp.WriteTextFileResponse{}, err
+	}
+	return acp.WriteTextFileResponse{}, nil
+}
+
+func (c *acpClient) CompleteElicitation(context.Context, acp.CompleteElicitationNotification) error {
+	return nil
+}
+
+func (c *acpClient) CreateElicitation(context.Context, acp.CreateElicitationRequest) (acp.CreateElicitationResponse, error) {
+	c.deniedRequests.Add(1)
+	return acp.CreateElicitationResponse{}, errors.New("elicitation capability disabled by dfs-flow")
+}
+
+func (c *acpClient) CreateTerminal(context.Context, acp.CreateTerminalRequest) (acp.CreateTerminalResponse, error) {
+	c.deniedRequests.Add(1)
+	return acp.CreateTerminalResponse{}, errors.New("terminal capability disabled by dfs-flow")
+}
+
+func (c *acpClient) KillTerminal(context.Context, acp.KillTerminalRequest) (acp.KillTerminalResponse, error) {
+	return acp.KillTerminalResponse{}, errors.New("terminal capability disabled by dfs-flow")
+}
+
+func (c *acpClient) TerminalOutput(context.Context, acp.TerminalOutputRequest) (acp.TerminalOutputResponse, error) {
+	return acp.TerminalOutputResponse{}, errors.New("terminal capability disabled by dfs-flow")
+}
+
+func (c *acpClient) ReleaseTerminal(context.Context, acp.ReleaseTerminalRequest) (acp.ReleaseTerminalResponse, error) {
+	return acp.ReleaseTerminalResponse{}, errors.New("terminal capability disabled by dfs-flow")
+}
+
+func (c *acpClient) WaitForTerminalExit(context.Context, acp.WaitForTerminalExitRequest) (acp.WaitForTerminalExitResponse, error) {
+	return acp.WaitForTerminalExitResponse{}, errors.New("terminal capability disabled by dfs-flow")
+}
+
+type diagWriterFunc func([]byte)
+
+func (f diagWriterFunc) Write(p []byte) (int, error) {
+	f(p)
+	return len(p), nil
+}

@@ -61,8 +61,18 @@ type Runner interface {
 
 type osRunner struct{}
 
+var (
+	_ Runner  = osRunner{}
+	_ Starter = osRunner{}
+)
+
 // NewOSRunner 返回基于当前操作系统进程组 / Job Object 的默认 Runner。
 func NewOSRunner() Runner {
+	return osRunner{}
+}
+
+// NewOSStarter 返回基于当前操作系统进程组 / Job Object 的默认流式 Starter。
+func NewOSStarter() Starter {
 	return osRunner{}
 }
 

@@ -22,7 +22,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	wb := bridge.NewWorkbenchService(app.NewService(nil))
+	wb := bridge.NewWorkbenchService(app.NewService())
 
 	wailsApp := application.New(application.Options{
 		Name:        "dfs-flow 工作台",

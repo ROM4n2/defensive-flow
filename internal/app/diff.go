@@ -17,7 +17,7 @@ import (
 const defaultDiffTimeout = 30 * time.Second
 
 // ReadCandidateDiff 只读对比工作台运行记录中已登记候选提交与基准（base）或上一轮（prev）的变更。
-// 仅支持 schema_version=3（workbench）记录；绝不读取工作区未提交内容。
+// 仅支持 schema_version=4（workbench）记录；绝不读取工作区未提交内容。
 func (s *Service) ReadCandidateDiff(ctx context.Context, req DiffRequest) (DiffView, error) {
 	resolvedDir, _, err := resolveRunPaths(req.RunDir)
 	if err != nil {
@@ -27,7 +27,7 @@ func (s *Service) ReadCandidateDiff(ctx context.Context, req DiffRequest) (DiffV
 	if err != nil {
 		return DiffView{}, err
 	}
-	if view.SchemaVersion != 3 || view.Mode != "workbench" {
+	if view.SchemaVersion != workflow.RunSchemaVersion || view.Mode != "workbench" {
 		return DiffView{}, appErr("input", "仅支持 workbench 运行记录读取候选 Diff", fmt.Sprintf("schema=%d mode=%s", view.SchemaVersion, view.Mode), "", false)
 	}
 	if req.Attempt < 0 {

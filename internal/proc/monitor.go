@@ -87,6 +87,14 @@ func (m *Monitor) Context() context.Context { return m.ctx }
 // Enabled 报告 Monitor 是否至少启用了一个超时维度。
 func (m *Monitor) Enabled() bool { return m.cancel != nil }
 
+// Touch 刷新空闲超时基准时间；未启用空闲检测时为空操作。
+func (m *Monitor) Touch() {
+	if m.cancel == nil || m.idle <= 0 {
+		return
+	}
+	m.last.Store(m.clock.Now().UnixNano())
+}
+
 // Writer 包装 inner，每次写入都会刷新空闲计时器。
 func (m *Monitor) Writer(inner io.Writer) io.Writer {
 	if m.cancel == nil || m.idle <= 0 {
@@ -135,6 +143,6 @@ type activityWriter struct {
 }
 
 func (w *activityWriter) Write(p []byte) (int, error) {
-	w.m.last.Store(w.m.clock.Now().UnixNano())
+	w.m.Touch()
 	return w.inner.Write(p)
 }

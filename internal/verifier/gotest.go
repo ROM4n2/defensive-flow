@@ -10,6 +10,7 @@ import (
 
 	"github.com/ROM4n2/defensive-flow/internal/evidence"
 	"github.com/ROM4n2/defensive-flow/internal/proc"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
 const (
@@ -89,6 +90,11 @@ func (v *GoTestVerifier) runTests(ctx context.Context, dir string, stdout, stder
 }
 
 func (v *GoTestVerifier) Verify(ctx context.Context, req Request) (Outcome, error) {
+	if req.CheckClean != nil {
+		if err := req.CheckClean(ctx, req.WorktreeDir, req.Key.Candidate); err != nil {
+			return Outcome{}, fmt.Errorf("verifier: worktree dirty before verification: %w", err)
+		}
+	}
 	relPath := fmt.Sprintf("attempts/%d/result.json", req.Key.Attempt)
 	dir := filepath.Dir(filepath.Join(req.OutDir, relPath))
 	if err := os.MkdirAll(filepath.Join(req.OutDir, "attempts"), 0o700); err != nil {
@@ -100,8 +106,9 @@ func (v *GoTestVerifier) Verify(ctx context.Context, req Request) (Outcome, erro
 
 	r := evidence.Result{
 		Key:         req.Key,
-		Package:     req.Task.Package,
-		Test:        req.Task.Test,
+		Kind:        workflow.VerifyKindGoTest,
+		Package:     req.Task.Verify.Package,
+		Test:        req.Task.Verify.Test,
 		Argv:        evidence.GoTestArgv(),
 		Tree:        filepath.Base(req.WorktreeDir),
 		Before:      req.Key.Candidate,
@@ -155,7 +162,7 @@ func (v *GoTestVerifier) Verify(ctx context.Context, req Request) (Outcome, erro
 		return Outcome{}, err
 	}
 
-	detail, hash, err := evidence.ReadResultDetail(req.OutDir, req.Key, req.Task.Package, req.Task.Test)
+	detail, hash, err := evidence.ReadResultDetailForVerify(req.OutDir, req.Key, req.Task.Verify)
 	if err != nil {
 		return Outcome{}, err
 	}
