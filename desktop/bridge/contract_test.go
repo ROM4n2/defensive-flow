@@ -74,6 +74,15 @@ func TestWorkbenchServiceReadLogDiffAndUnlockContract(t *testing.T) {
 	if res := wb.RunPlan(app.PlanRequest{RunDir: outDir}); res.Error != nil || res.View == nil {
 		t.Fatalf("plan failed: %+v", res)
 	}
+	if planLatest := wb.ReadPlanArtifact(outDir, 0); planLatest.Error != nil || planLatest.Chunk == nil || strings.TrimSpace(planLatest.Chunk.Content) == "" {
+		t.Fatalf("ReadPlanArtifact(0) failed: %+v", planLatest)
+	}
+	if planRev1 := wb.ReadPlanArtifact(outDir, 1); planRev1.Error != nil || planRev1.Chunk == nil || strings.TrimSpace(planRev1.Chunk.Content) == "" {
+		t.Fatalf("ReadPlanArtifact(1) failed: %+v", planRev1)
+	}
+	if planBad := wb.ReadPlanArtifact(outDir, 99); planBad.Error == nil || planBad.Error.SuggestedAction == "" {
+		t.Fatalf("ReadPlanArtifact(99) expected error with suggested_action, got: %+v", planBad)
+	}
 	if res := wb.ConfirmPlan(app.ConfirmPlanRequest{RunDir: outDir}); res.Error != nil || res.View == nil {
 		t.Fatalf("confirm plan failed: %+v", res)
 	}

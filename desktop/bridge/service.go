@@ -381,6 +381,15 @@ func (s *WorkbenchService) ReadLog(req app.LogRequest) LogResponse {
 	return LogResponse{Chunk: &chunk}
 }
 
+// ReadPlanArtifact 只读读取指定方案修订（revision=0 取最新）的正文内容。
+func (s *WorkbenchService) ReadPlanArtifact(runDir string, revision int) LogResponse {
+	chunk, err := s.svc.ReadPlanArtifact(runDir, revision)
+	if err != nil {
+		return LogResponse{Error: toAppError("evidence", err)}
+	}
+	return LogResponse{Chunk: &chunk}
+}
+
 // ReadCandidateDiff 只读返回已登记候选提交的 diff 视图。
 func (s *WorkbenchService) ReadCandidateDiff(req app.DiffRequest) DiffResponse {
 	diff, err := s.svc.ReadCandidateDiff(context.Background(), req)

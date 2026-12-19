@@ -1,5 +1,22 @@
-export type Stage = "intake" | "plan" | "build" | "verify" | "complete";
-export type Gate = "" | "confirm_task" | "review_delivery" | "review_rejection";
+export type Stage = "intake" | "plan" | "build" | "verify" | "review" | "complete";
+export type Gate = "" | "confirm_plan" | "review_delivery" | "review_rejection";
+export type Role = "planner" | "builder" | "reviewer";
+export type Protocol = "acp" | "cli";
+export type LockStatus = "unlocked" | "active" | "stale" | "unknown";
+export type VerifyKind = "command" | "go-test";
+
+export type SuggestedAction =
+  | "none"
+  | "refresh"
+  | "run_plan"
+  | "confirm_plan"
+  | "confirm_task"
+  | "execute_step"
+  | "review_gate"
+  | "inspect_diff"
+  | "inspect_logs"
+  | "unlock_stale"
+  | "fix_input";
 
 export interface AppError {
   code: string;
@@ -7,29 +24,49 @@ export interface AppError {
   detail?: string;
   log_path?: string;
   retryable: boolean;
+  suggested_action?: SuggestedAction;
 }
 
 export interface LockInfo {
   held: boolean;
+  status: LockStatus;
   pid?: number;
+  host?: string;
+  lock_id?: string;
   source?: string;
   operation?: string;
   started_at?: string;
 }
 
 export interface ActionState {
-  can_confirm_task: boolean;
-  can_return_task: boolean;
+  can_run_plan: boolean;
+  can_confirm_plan: boolean;
+  can_return_plan: boolean;
   can_execute_step: boolean;
   can_confirm_delivery: boolean;
   can_return_candidate: boolean;
+  can_unlock_stale: boolean;
 }
 
 export interface ProgressState {
   stage_index: number;
   stage_total: number;
+  plan_revision: number;
   attempt_count: number;
   attempt_limit: number;
+}
+
+export interface RoleBindings {
+  planner: string;
+  builder: string;
+  reviewer?: string;
+}
+
+export interface VerifySpec {
+  kind: VerifyKind;
+  command?: string[];
+  package?: string;
+  test?: string;
 }
 
 export interface Task {
@@ -37,13 +74,35 @@ export interface Task {
   revision: string;
   brief: string;
   acceptance: string;
-  adr: string;
-  plan: string;
   base_sha: string;
-  seed_sha?: string;
-  edit_path: string;
-  package: string;
-  test: string;
+  scope?: string[];
+  verify: VerifySpec;
+  roles: RoleBindings;
+  max_attempts?: number;
+}
+
+export interface PlanRevision {
+  revision: number;
+  planner_profile: string;
+  artifact: string;
+  feedback?: string;
+  confirmed?: boolean;
+}
+
+export interface ReviewIssue {
+  severity?: string;
+  file?: string;
+  message: string;
+}
+
+export interface ReviewReport {
+  attempt: number;
+  candidate: string;
+  reviewer_profile: string;
+  verdict: "approve" | "reject" | string;
+  summary: string;
+  issues?: ReviewIssue[];
+  artifact?: string;
 }
 
 export interface Key {
@@ -62,9 +121,11 @@ export interface Report {
 
 export interface EvidenceDetail {
   key: Key;
+  kind: string;
   report: Report;
-  package: string;
-  test: string;
+  package?: string;
+  test?: string;
+  argv?: string[];
   target_status?: string;
   failures?: string[];
   exit_code?: number | null;
@@ -77,18 +138,15 @@ export interface EvidenceDetail {
   stderr_sha256: string;
   stdout_bytes: number;
   stderr_bytes: number;
-  clean_before: boolean;
-  clean_after: boolean;
-  before_sha: string;
-  after_sha: string;
 }
 
 export interface AttemptView {
   attempt: number;
-  source: string;
+  builder_profile: string;
   candidate: string;
   key: Key;
   report?: Report;
+  review?: ReviewReport;
   detail?: EvidenceDetail;
   diagnostic_log?: string;
   failure_reason?: string;
@@ -110,13 +168,14 @@ export interface RunView {
   mode: string;
   stage: Stage;
   gate?: Gate;
-  builder?: string;
+  roles: RoleBindings;
   run_id?: string;
   spec_sha256?: string;
   base_sha?: string;
   candidate?: string;
   stop_reason?: string;
   task?: Task;
+  plan_revisions?: PlanRevision[];
   attempts?: AttemptView[];
   events?: EventRecord[];
   result_sha256?: string[];
@@ -137,18 +196,56 @@ export interface RepoInfo {
   has_go_mod: boolean;
 }
 
+export interface AgentProfile {
+  id: string;
+  label: string;
+  protocol: Protocol;
+  driver: string;
+  command: string;
+  args?: string[];
+  model?: string;
+  roles: Role[];
+  env?: Record<string, string>;
+}
+
+export interface AgentAvailability {
+  profile: AgentProfile;
+  available: boolean;
+  resolved_path?: string;
+  error?: string;
+}
+
 export interface InitRequest {
   repo: string;
   out_dir: string;
-  builder: string;
   source?: string;
   task?: Task;
   spec_path?: string;
 }
 
+export interface PlanRequest {
+  run_dir: string;
+  override_planner?: string;
+  source?: string;
+}
+
+export interface ConfirmPlanRequest {
+  run_dir: string;
+  note?: string;
+  source?: string;
+}
+
+export interface ReturnPlanRequest {
+  run_dir: string;
+  reason: string;
+  source?: string;
+}
+
 export interface StepRequest {
   run_dir: string;
-  builder?: string;
+  override_builder?: string;
+  override_reviewer?: string;
+  skip_reviewer?: boolean;
   source?: string;
 }
 
@@ -167,6 +264,61 @@ export interface LogChunk {
   total: number;
   eof: boolean;
   content: string;
+}
+
+export interface LogRequest {
+  run_dir: string;
+  attempt: number;
+  stream: "stdout" | "stderr" | "diagnostic";
+  offset?: number;
+  tail?: number;
+  limit?: number;
+}
+
+export interface DiffRequest {
+  run_dir: string;
+  attempt?: number;
+  candidate?: string;
+  against?: "base" | "prev";
+  path?: string;
+  stat_only?: boolean;
+  max_bytes?: number;
+}
+
+export interface DiffFileStat {
+  path: string;
+  status: string;
+  additions: number;
+  deletions: number;
+  binary?: boolean;
+}
+
+export interface DiffView {
+  run_dir: string;
+  attempt: number;
+  against: "base" | "prev" | string;
+  from_sha: string;
+  to_sha: string;
+  files: DiffFileStat[];
+  patch?: string;
+  truncated: boolean;
+  total_bytes: number;
+}
+
+export interface UnlockRequest {
+  run_dir: string;
+  force?: boolean;
+  reason?: string;
+  source?: string;
+}
+
+export interface UnlockResult {
+  run_dir: string;
+  unlocked: boolean;
+  forced: boolean;
+  previous: LockInfo;
+  audit_log?: string;
+  view: RunView;
 }
 
 export interface ProgressEvent {
@@ -189,6 +341,11 @@ export interface RepoResponse {
   error?: AppError;
 }
 
+export interface AgentsResponse {
+  agents: AgentAvailability[];
+  error?: AppError;
+}
+
 export interface SpecPreviewResponse {
   task?: Task;
   spec_sha256?: string;
@@ -202,6 +359,16 @@ export interface DigestResponse {
 
 export interface LogResponse {
   chunk?: LogChunk;
+  error?: AppError;
+}
+
+export interface DiffResponse {
+  diff?: DiffView;
+  error?: AppError;
+}
+
+export interface UnlockResponse {
+  unlock?: UnlockResult;
   error?: AppError;
 }
 

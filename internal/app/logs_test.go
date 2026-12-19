@@ -151,3 +151,60 @@ func TestReadLogStreamsTailAndBounds(t *testing.T) {
 		t.Fatalf("expected evidence error without leak, got chunk=%+v err=%v", chunk, err)
 	}
 }
+
+func TestReadPlanArtifactBoundsAndSymlink(t *testing.T) {
+	svc, out := newLogTestRun(t)
+
+	rev1, err := svc.ReadPlanArtifact(out, 1)
+	if err != nil {
+		t.Fatalf("ReadPlanArtifact(1) failed: %v", err)
+	}
+	if !rev1.EOF || !strings.Contains(rev1.Content, "# Plan") || rev1.Path != filepath.Join(out, "plan", "rev-1.md") {
+		t.Fatalf("unexpected rev-1 chunk: %+v", rev1)
+	}
+
+	latest, err := svc.ReadPlanArtifact(out, 0)
+	if err != nil || latest.Content != rev1.Content || latest.Path != rev1.Path {
+		t.Fatalf("ReadPlanArtifact(0) must resolve latest revision: %+v err=%v", latest, err)
+	}
+
+	for _, rev := range []int{-1, 99} {
+		var ae *AppError
+		if _, err := svc.ReadPlanArtifact(out, rev); !errors.As(err, &ae) || ae.Code != "input" {
+			t.Fatalf("revision=%d: expected input error, got %+v (%v)", rev, ae, err)
+		}
+	}
+
+	// 空运行没有任何方案修订时，revision=0 与 revision=1 均返回 input 错误。
+	repo, emptyOut, emptyTask := makeRepoFixture(t)
+	emptySvc := NewService()
+	if _, err := emptySvc.Init(context.Background(), InitRequest{Repo: repo, OutDir: emptyOut, Task: &emptyTask}); err != nil {
+		t.Fatal(err)
+	}
+	for _, rev := range []int{0, 1} {
+		var ae *AppError
+		if _, err := emptySvc.ReadPlanArtifact(emptyOut, rev); !errors.As(err, &ae) || ae.Code != "input" {
+			t.Fatalf("empty run revision=%d: expected input error, got %+v (%v)", rev, ae, err)
+		}
+	}
+
+	// 符号链接或目录替换方案文件必须被拒绝且不泄漏外部内容。
+	outside := filepath.Join(t.TempDir(), "outside-plan.md")
+	if err := os.WriteFile(outside, []byte("SECRET-PLAN-OUTSIDE"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	planFile := filepath.Join(out, "plan", "rev-1.md")
+	if err := os.Remove(planFile); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, planFile); err != nil {
+		if mkErr := os.Mkdir(planFile, 0o700); mkErr != nil {
+			t.Fatalf("create symlink failed (%v) and fallback dir failed: %v", err, mkErr)
+		}
+	}
+	chunk, err := svc.ReadPlanArtifact(out, 1)
+	var ae *AppError
+	if err == nil || !errors.As(err, &ae) || ae.Code != "evidence" || strings.Contains(chunk.Content, "SECRET-PLAN-OUTSIDE") {
+		t.Fatalf("expected evidence error without leak, got chunk=%+v err=%v", chunk, err)
+	}
+}

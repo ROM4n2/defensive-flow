@@ -81,6 +81,56 @@ func (s *Service) ReadLog(req LogRequest) (LogChunk, error) {
 	return readLogChunkAt(logPath, req.Offset, req.Tail, req.Limit)
 }
 
+// ReadPlanArtifact 只读读取指定方案修订（plan/rev-<n>.md）的正文片段；revision == 0 表示最新修订。
+func (s *Service) ReadPlanArtifact(runDir string, revision int) (LogChunk, error) {
+	resolvedDir, _, err := resolveRunPaths(runDir)
+	if err != nil {
+		return LogChunk{}, err
+	}
+	if revision < 0 {
+		return LogChunk{}, appErr("input", "无效方案修订编号", fmt.Sprintf("revision=%d", revision), "", false)
+	}
+	view, err := s.Inspect(resolvedDir)
+	if err != nil {
+		return LogChunk{}, err
+	}
+	revs := view.Run.PlanRevisions
+	if len(revs) == 0 {
+		return LogChunk{}, appErr("input", "当前运行尚无已记录的方案修订", "", "", false)
+	}
+	idx := -1
+	if revision == 0 {
+		best := -1
+		for i, rev := range revs {
+			if rev.Revision > best {
+				best = rev.Revision
+				idx = i
+			}
+		}
+	} else {
+		for i, rev := range revs {
+			if rev.Revision == revision {
+				idx = i
+				break
+			}
+		}
+	}
+	if idx < 0 {
+		return LogChunk{}, appErr("input", "未找到指定方案修订", fmt.Sprintf("revision=%d", revision), "", false)
+	}
+	target := revs[idx]
+	expectedRel := fmt.Sprintf("plan/rev-%d.md", target.Revision)
+	if target.Artifact != expectedRel {
+		return LogChunk{}, appErr("evidence", "非法方案文件路径", target.Artifact, "", false)
+	}
+	planDir := filepath.Join(resolvedDir, "plan")
+	realPlanDir, err := canonicalPath(planDir)
+	if err != nil || realPlanDir != planDir {
+		return LogChunk{}, appErr("evidence", "方案目录不存在或路径越界", planDir, "", false)
+	}
+	return readLogChunkAt(filepath.Join(realPlanDir, fmt.Sprintf("rev-%d.md", target.Revision)), 0, 0, MaxLogChunkBytes)
+}
+
 func readLogChunkAt(logPath string, offset, tail, limit int64) (LogChunk, error) {
 	if limit <= 0 || limit > MaxLogChunkBytes {
 		limit = MaxLogChunkBytes
