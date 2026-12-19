@@ -176,40 +176,134 @@ func (v failIfCalledVerifier) Verify(context.Context, verifier.Request) (verifie
 	return verifier.Outcome{}, nil
 }
 
+type cancelOnReturnBuilder struct {
+	source string
+	cancel context.CancelFunc
+}
+
+func (b cancelOnReturnBuilder) Source() string { return b.source }
+func (b cancelOnReturnBuilder) Edit(context.Context, string, workflow.Task, string) error {
+	b.cancel()
+	return nil
+}
+
+type cancelOnReturnVerifier struct{ cancel context.CancelFunc }
+
+func (cancelOnReturnVerifier) Name() string { return "cancel-on-return-verifier" }
+func (v cancelOnReturnVerifier) Verify(context.Context, verifier.Request) (verifier.Outcome, error) {
+	v.cancel()
+	return verifier.Outcome{}, nil
+}
+
 func TestExecuteStepStopsCancelledWhenCtxExpiresOnNilEditErr(t *testing.T) {
-	root := t.TempDir()
-	fakeRepo := filepath.Join(root, "repo")
-	outDir := filepath.Join(root, "out")
 	baseSHA := strings.Repeat("1", 40)
 	childSHA := strings.Repeat("b", 40)
-
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	svc := NewServiceWithDeps(Dependencies{
-		Workspaces: fakeWorkspaceManager{
-			repoInfo: workspace.RepoHead{Root: fakeRepo, Branch: "refs/heads/main", HeadSHA: baseSHA, Clean: true, HasGoMod: true, EditPaths: []string{"p.go"}},
-			session:  &fakeSession{root: filepath.Join(root, "wt"), dir: filepath.Join(root, "wt", "builder"), parent: baseSHA, child: childSHA},
-		},
-		Executors: executor.NewRegistry(cancelOnReturnExec{cancel: cancel}),
-		Verifiers: failIfCalledVerifier{t: t},
-	})
 	task := workflow.Task{
 		SchemaVersion: 1, Revision: "1", Brief: "b", Acceptance: "a", ADR: "d", Plan: "p",
 		BaseSHA: baseSHA, EditPath: "p.go", Package: "example.org/p", Test: "TestF",
 	}
-	v, err := svc.Init(t.Context(), InitRequest{Repo: fakeRepo, OutDir: outDir, Builder: "cancel-on-return", Task: &task})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.ConfirmTask(t.Context(), outDir, v.SpecSHA256); err != nil {
-		t.Fatal(err)
-	}
-	stepView, err := svc.ExecuteStep(ctx, StepRequest{RunDir: outDir}, nil)
-	if err == nil {
-		t.Fatal("expected cancelled error")
-	}
-	if stepView.StopReason != "cancelled" {
-		t.Fatalf("expected stop_reason=cancelled, got %+v (err=%v)", stepView, err)
-	}
+
+	t.Run("executor_registry", func(t *testing.T) {
+		root := t.TempDir()
+		fakeRepo := filepath.Join(root, "repo")
+		outDir := filepath.Join(root, "out")
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		svc := NewServiceWithDeps(Dependencies{
+			Workspaces: fakeWorkspaceManager{
+				repoInfo: workspace.RepoHead{Root: fakeRepo, Branch: "refs/heads/main", HeadSHA: baseSHA, Clean: true, HasGoMod: true, EditPaths: []string{"p.go"}},
+				session:  &fakeSession{root: filepath.Join(root, "wt"), dir: filepath.Join(root, "wt", "builder"), parent: baseSHA, child: childSHA},
+			},
+			Executors: executor.NewRegistry(cancelOnReturnExec{cancel: cancel}),
+			Verifiers: failIfCalledVerifier{t: t},
+		})
+		v, err := svc.Init(t.Context(), InitRequest{Repo: fakeRepo, OutDir: outDir, Builder: "cancel-on-return", Task: &task})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.ConfirmTask(t.Context(), outDir, v.SpecSHA256); err != nil {
+			t.Fatal(err)
+		}
+		stepView, err := svc.ExecuteStep(ctx, StepRequest{RunDir: outDir}, nil)
+		if err == nil {
+			t.Fatal("expected cancelled error")
+		}
+		if stepView.StopReason != "cancelled" {
+			t.Fatalf("expected stop_reason=cancelled, got %+v (err=%v)", stepView, err)
+		}
+		if stepView.LastError == nil || !strings.Contains(stepView.LastError.Detail, "context canceled") {
+			t.Fatalf("expected LastError.Detail to contain context canceled, got %+v", stepView.LastError)
+		}
+	})
+
+	t.Run("builder_factory", func(t *testing.T) {
+		root := t.TempDir()
+		fakeRepo := filepath.Join(root, "repo")
+		outDir := filepath.Join(root, "out")
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		svc := NewServiceWithDeps(Dependencies{
+			Workspaces: fakeWorkspaceManager{
+				repoInfo: workspace.RepoHead{Root: fakeRepo, Branch: "refs/heads/main", HeadSHA: baseSHA, Clean: true, HasGoMod: true, EditPaths: []string{"p.go"}},
+				session:  &fakeSession{root: filepath.Join(root, "wt"), dir: filepath.Join(root, "wt", "builder"), parent: baseSHA, child: childSHA},
+			},
+			Verifiers: failIfCalledVerifier{t: t},
+		})
+		svc.builderFactory = func(source string) (Builder, error) {
+			return cancelOnReturnBuilder{source: source, cancel: cancel}, nil
+		}
+		v, err := svc.Init(t.Context(), InitRequest{Repo: fakeRepo, OutDir: outDir, Builder: "claude", Task: &task})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.ConfirmTask(t.Context(), outDir, v.SpecSHA256); err != nil {
+			t.Fatal(err)
+		}
+		stepView, err := svc.ExecuteStep(ctx, StepRequest{RunDir: outDir}, nil)
+		if err == nil {
+			t.Fatal("expected cancelled error")
+		}
+		if stepView.StopReason != "cancelled" {
+			t.Fatalf("expected stop_reason=cancelled, got %+v (err=%v)", stepView, err)
+		}
+		if stepView.LastError == nil || !strings.Contains(stepView.LastError.Detail, "context canceled") {
+			t.Fatalf("expected LastError.Detail to contain context canceled, got %+v", stepView.LastError)
+		}
+	})
+
+	t.Run("verifier_nil_err_after_cancel", func(t *testing.T) {
+		root := t.TempDir()
+		fakeRepo := filepath.Join(root, "repo")
+		outDir := filepath.Join(root, "out")
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		svc := NewServiceWithDeps(Dependencies{
+			Workspaces: fakeWorkspaceManager{
+				repoInfo: workspace.RepoHead{Root: fakeRepo, Branch: "refs/heads/main", HeadSHA: baseSHA, Clean: true, HasGoMod: true, EditPaths: []string{"p.go"}},
+				session:  &fakeSession{root: filepath.Join(root, "wt"), dir: filepath.Join(root, "wt", "builder"), parent: baseSHA, child: childSHA},
+			},
+			Executors: executor.NewRegistry(fakeExec{name: "custom-acp"}),
+			Verifiers: cancelOnReturnVerifier{cancel: cancel},
+		})
+		v, err := svc.Init(t.Context(), InitRequest{Repo: fakeRepo, OutDir: outDir, Builder: "custom-acp", Task: &task})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.ConfirmTask(t.Context(), outDir, v.SpecSHA256); err != nil {
+			t.Fatal(err)
+		}
+		stepView, err := svc.ExecuteStep(ctx, StepRequest{RunDir: outDir}, nil)
+		if err == nil {
+			t.Fatal("expected cancelled error")
+		}
+		if stepView.StopReason != "cancelled" {
+			t.Fatalf("expected stop_reason=cancelled, got %+v (err=%v)", stepView, err)
+		}
+		if stepView.LastError == nil || !strings.Contains(stepView.LastError.Detail, "context canceled") {
+			t.Fatalf("expected LastError.Detail to contain context canceled, got %+v", stepView.LastError)
+		}
+	})
 }
