@@ -1,0 +1,6 @@
+# dfs-cli 门禁配置。
+# tests.command 保持自动探测默认值 go test ./...（仅根模块，支持 dfs-cli run <target> 与 Stop 回执）。
+# desktop/ 为独立 Go 子模块，dfs-cli 在 git 根目录运行无法覆盖，
+# 因此用 acceptance_command 统一验收两个模块：dfs-cli run --acceptance
+[tests]
+acceptance_command = ["pwsh", "-NoProfile", "-NonInteractive", "-File", "scripts/acceptance.ps1"]

@@ -10,6 +10,7 @@
 
 - 运行根模块测试：`go test ./...`
 - 运行桌面桥接测试：`cd desktop && go test -count=1 ./...`
+- 仓库级验收（根模块 + desktop 子模块，生成 acceptance 回执）：`dfs-cli run --acceptance`
 - 工作台流程：`go run ./cmd/dfs-flow wb <repo|init|inspect|confirm|step|diff|logs|deliver|return|unlock> ...`
 - 统一协议入口：`go run ./cmd/dfs-flow wb inspect --dir <运行目录> --json`
 
@@ -28,6 +29,7 @@
 - `docs/adr/`：架构决策记录，按编号命名。
 - `docs/specs/`：里程碑设计规格。
 - `docs/project.md`：立项背景与阶段交付。
+- `scripts/`：本地辅助脚本（`acceptance.ps1` 供 dfs-cli 仓库级验收调用）。
 
 ## 架构红线（渐进式披露与模块化插槽，见 ADR 0006）
 
