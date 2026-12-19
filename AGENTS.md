@@ -8,8 +8,9 @@
 
 ## 常用命令
 
+- 全量验收（自动覆盖根模块与 desktop 子模块，生成 Stop 回执；需 dfs-cli ≥ 4.3.3）：`dfs-cli run`
 - 运行根模块测试：`go test ./...`
-- 运行桌面桥接测试：`cd desktop && go test -count=1 ./...`
+- 运行桌面桥接测试：`dfs-cli run ./desktop/bridge`（或 `cd desktop && go test -count=1 ./...`）
 - 工作台流程：`go run ./cmd/dfs-flow wb <repo|init|inspect|confirm|step|diff|logs|deliver|return|unlock> ...`
 - 统一协议入口：`go run ./cmd/dfs-flow wb inspect --dir <运行目录> --json`
 
@@ -57,4 +58,4 @@
 - `internal/app.Service` 与全部叶子适配器不引入进程级全局可变状态（显式只读路径缓存除外），所有读写与锁按运行目录隔离。
 - 文档与注释使用中文；代码标识符遵循 Go 惯例。
 - 涉及架构方向的改动，先在 `docs/adr/` 增加或更新决策记录。
-- 提交前运行 `go test ./...` 与 `cd desktop && go test -count=1 ./...`，不提交构建产物、运行输出目录或凭据文件。
+- 提交前运行 `dfs-cli run`（自动覆盖根模块与 desktop 子模块），不提交构建产物、运行输出目录或凭据文件。
