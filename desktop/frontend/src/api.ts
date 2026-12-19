@@ -1,18 +1,27 @@
 import { Call, Events } from "@wailsio/runtime";
 import type {
+  AgentsResponse,
   CancelResponse,
+  ConfirmPlanRequest,
+  DiffRequest,
+  DiffResponse,
   DigestResponse,
   InitRequest,
+  LogRequest,
   LogResponse,
   PathResponse,
+  PlanRequest,
   ProgressEvent,
   RepoResponse,
+  ReturnPlanRequest,
   ReturnRequest,
   RunResponse,
   RunView,
   SpecPreviewResponse,
   StepRequest,
-  Task
+  Task,
+  UnlockRequest,
+  UnlockResponse
 } from "./types";
 
 const SERVICE = "github.com/ROM4n2/defensive-flow/desktop/bridge.WorkbenchService";
@@ -22,6 +31,7 @@ async function invoke<T>(method: string, ...args: unknown[]): Promise<T> {
 }
 
 export const workbenchApi = {
+  probeAgents: () => invoke<AgentsResponse>("ProbeAgents"),
   inspect: (runPath: string) => invoke<RunResponse>("Inspect", runPath),
   inspectRepo: (repo: string) => invoke<RepoResponse>("InspectRepo", repo),
   previewSpecFile: (specPath: string) =>
@@ -29,23 +39,20 @@ export const workbenchApi = {
   computeTaskDigest: (task: Task) =>
     invoke<DigestResponse>("ComputeTaskDigest", task),
   init: (req: InitRequest) => invoke<RunResponse>("Init", req),
-  confirmTask: (runDir: string, confirmSHA: string) =>
-    invoke<RunResponse>("ConfirmTask", runDir, confirmSHA),
-  returnTask: (runDir: string, reason: string) =>
-    invoke<RunResponse>("ReturnTask", runDir, reason),
+  runPlan: (req: PlanRequest) => invoke<RunResponse>("RunPlan", req),
+  confirmPlan: (req: ConfirmPlanRequest) => invoke<RunResponse>("ConfirmPlan", req),
+  returnPlan: (req: ReturnPlanRequest) => invoke<RunResponse>("ReturnPlan", req),
   executeStep: (req: StepRequest) => invoke<RunResponse>("ExecuteStep", req),
   cancelStep: (runDir: string) => invoke<CancelResponse>("CancelStep", runDir),
   confirmDelivery: (runDir: string, candidateSHA: string) =>
     invoke<RunResponse>("ConfirmDelivery", runDir, candidateSHA),
   returnCandidate: (req: ReturnRequest) =>
     invoke<RunResponse>("ReturnCandidate", req),
-  readEvidenceLog: (
-    runDir: string,
-    attempt: number,
-    stream: "stdout" | "stderr",
-    offset: number,
-    limit: number
-  ) => invoke<LogResponse>("ReadEvidenceLog", runDir, attempt, stream, offset, limit),
+  readLog: (req: LogRequest) => invoke<LogResponse>("ReadLog", req),
+  readPlanArtifact: (runDir: string, revision: number) =>
+    invoke<LogResponse>("ReadPlanArtifact", runDir, revision),
+  readCandidateDiff: (req: DiffRequest) => invoke<DiffResponse>("ReadCandidateDiff", req),
+  unlock: (req: UnlockRequest) => invoke<UnlockResponse>("Unlock", req),
   pickDirectory: (title: string) => invoke<PathResponse>("PickDirectory", title),
   pickSpecFile: (title: string) => invoke<PathResponse>("PickSpecFile", title)
 };
