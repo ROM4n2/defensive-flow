@@ -9,7 +9,7 @@ import (
 
 func buildPlannerPrompt(task workflow.Task, feedback string) string {
 	var b strings.Builder
-	b.WriteString("你是 Planner（严格只读角色）。请只阅读仓库相关文件，不要尝试修改文件或执行命令。\n")
+	b.WriteString("你是 Planner（严格只读角色）。请先只读检索并阅读仓库相关源码与测试，严禁修改文件、提交代码或执行写操作/构建测试。\n")
 	b.WriteString("请输出一份简洁、可执行的 Markdown 实现方案，包含：\n")
 	b.WriteString("1. 目标与边界\n2. 具体文件改动清单\n3. 边界条件与风险\n4. 验证点\n\n")
 	fmt.Fprintf(&b, "任务简述：%s\n验收标准：%s\n", task.Brief, task.Acceptance)

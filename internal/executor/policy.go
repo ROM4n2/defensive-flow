@@ -41,7 +41,8 @@ func isPathAllowed(workDir string, allowedScope []string, target string, allowWr
 		return "", fmt.Errorf("path escapes worktree: %s", target)
 	}
 	slashRel := filepath.ToSlash(rel)
-	if slashRel == ".git" || strings.HasPrefix(slashRel, ".git/") {
+	lowerRel := strings.ToLower(slashRel)
+	if lowerRel == ".git" || strings.HasPrefix(lowerRel, ".git/") {
 		return "", fmt.Errorf("access to .git metadata is denied: %s", target)
 	}
 	if allowWrite && len(allowedScope) > 0 {

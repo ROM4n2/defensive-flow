@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,6 +105,11 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 		writeDiag: writeDiag,
 	}
 	conn := acp.NewClientSideConnection(client, p.Stdin(), p.Stdout())
+	var acpLogOut io.Writer = io.Discard
+	if req.DiagnosticLog != nil {
+		acpLogOut = diagWriterFunc(writeDiag)
+	}
+	conn.SetLogger(slog.New(slog.NewTextHandler(acpLogOut, &slog.HandlerOptions{Level: slog.LevelInfo})))
 
 	var (
 		sessionID acp.SessionId
@@ -385,4 +392,11 @@ func (c *acpClient) ReleaseTerminal(context.Context, acp.ReleaseTerminalRequest)
 
 func (c *acpClient) WaitForTerminalExit(context.Context, acp.WaitForTerminalExitRequest) (acp.WaitForTerminalExitResponse, error) {
 	return acp.WaitForTerminalExitResponse{}, errors.New("terminal capability disabled by dfs-flow")
+}
+
+type diagWriterFunc func([]byte)
+
+func (f diagWriterFunc) Write(p []byte) (int, error) {
+	f(p)
+	return len(p), nil
 }

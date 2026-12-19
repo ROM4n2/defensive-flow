@@ -31,6 +31,12 @@ func TestIsPathAllowedGuardsGitRootAndDanglingSymlink(t *testing.T) {
 	if _, err := isPathAllowed(workDir, nil, ".git/config", true); err == nil {
 		t.Fatal("expected .git/config write to be denied")
 	}
+	if _, err := isPathAllowed(workDir, nil, ".GIT", true); err == nil {
+		t.Fatal("expected .GIT write to be denied (case-insensitive guard)")
+	}
+	if _, err := isPathAllowed(workDir, nil, ".Git/config", false); err == nil {
+		t.Fatal("expected .Git/config read to be denied (case-insensitive guard)")
+	}
 
 	// Root directory '.' must be denied for writes when AllowedScope is set.
 	req := InvokeRequest{

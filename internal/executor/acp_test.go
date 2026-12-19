@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -408,6 +409,38 @@ func TestACPDriverCancelAndIdleTimeoutTerminate(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), "7") {
 			t.Fatalf("expected exit code 7 in error, got %v", err)
+		}
+	})
+
+	t.Run("sdk_logs_do_not_leak_to_default_slog", func(t *testing.T) {
+		var defaultBuf bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&defaultBuf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+		t.Cleanup(func() { slog.SetDefault(prev) })
+
+		workDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(workDir, "README.md"), []byte("hello"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("DFS_EXEC_TEST_CHILD", "acp-readonly")
+		var diag bytes.Buffer
+		if _, err := drv.Invoke(t.Context(), InvokeRequest{
+			Role: workflow.RolePlanner,
+			Profile: AgentProfile{
+				ID:       "fake-acp",
+				Protocol: ProtocolACP,
+				Driver:   "acp",
+				Command:  exe,
+			},
+			WorkDir:       workDir,
+			Permission:    PermReadOnly,
+			Prompt:        "check logs",
+			DiagnosticLog: &diag,
+		}); err != nil {
+			t.Fatalf("Invoke failed: %v", err)
+		}
+		if defaultBuf.Len() != 0 {
+			t.Fatalf("expected no ACP SDK logs in slog.Default(), got %q", defaultBuf.String())
 		}
 	})
 }
