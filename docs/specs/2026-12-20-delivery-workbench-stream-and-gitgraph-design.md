@@ -2,7 +2,7 @@
 
 - **日期**：2026-12-20
 - **关联决策**：[ADR 0008](../adr/0008-structured-event-stream-git-graph-and-delivery-workbench.md)
-- **状态**：待审阅确认（确认后进入 `dfs-plan` 锁定实施计划）
+- **状态**：已实现（M1–M4 落地于分支 `feat/stage3-desktop-ui`；真机端到端狗食待人工触发）
 - **前置基线**：提交 `e53de20`（已完成 Agent 目录与角色持久化、只读角色对话、文件/图片预览与运行摘要契约）
 
 ## 1. 目标与非目标

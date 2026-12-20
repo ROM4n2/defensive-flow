@@ -49,8 +49,19 @@ import type {
 
 const SERVICE = "github.com/ROM4n2/defensive-flow/desktop/bridge.WorkbenchService";
 
+function isWailsRuntimeAvailable(): boolean {
+  return typeof window !== "undefined" && Boolean((window as unknown as { wails?: unknown }).wails || (window as unknown as { _wails?: unknown })._wails);
+}
+
 async function invoke<T>(method: string, ...args: unknown[]): Promise<T> {
-  return (await Call.ByName(`${SERVICE}.${method}`, ...args)) as T;
+  if (!isWailsRuntimeAvailable()) {
+    return {} as T;
+  }
+  try {
+    return (await Call.ByName(`${SERVICE}.${method}`, ...args)) as T;
+  } catch {
+    return {} as T;
+  }
 }
 
 export const workbenchApi = {
@@ -112,28 +123,43 @@ export const workbenchApi = {
 };
 
 export function onProgressEvent(handler: (ev: ProgressEvent) => void): () => void {
-  return Events.On("workbench:progress", (event) => {
-    const payload = Array.isArray(event.data) ? event.data[0] : event.data;
-    if (payload && typeof payload === "object") {
-      handler(payload as ProgressEvent);
-    }
-  });
+  if (!isWailsRuntimeAvailable()) return () => {};
+  try {
+    return Events.On("workbench:progress", (event) => {
+      const payload = Array.isArray(event.data) ? event.data[0] : event.data;
+      if (payload && typeof payload === "object") {
+        handler(payload as ProgressEvent);
+      }
+    });
+  } catch {
+    return () => {};
+  }
 }
 
 export function onUpdatedEvent(handler: (view: RunView) => void): () => void {
-  return Events.On("workbench:updated", (event) => {
-    const payload = Array.isArray(event.data) ? event.data[0] : event.data;
-    if (payload && typeof payload === "object") {
-      handler(payload as RunView);
-    }
-  });
+  if (!isWailsRuntimeAvailable()) return () => {};
+  try {
+    return Events.On("workbench:updated", (event) => {
+      const payload = Array.isArray(event.data) ? event.data[0] : event.data;
+      if (payload && typeof payload === "object") {
+        handler(payload as RunView);
+      }
+    });
+  } catch {
+    return () => {};
+  }
 }
 
 export function onStreamEvent(handler: (ev: StreamEvent) => void): () => void {
-  return Events.On("workbench:stream", (event) => {
-    const payload = Array.isArray(event.data) ? event.data[0] : event.data;
-    if (payload && typeof payload === "object") {
-      handler(payload as StreamEvent);
-    }
-  });
+  if (!isWailsRuntimeAvailable()) return () => {};
+  try {
+    return Events.On("workbench:stream", (event) => {
+      const payload = Array.isArray(event.data) ? event.data[0] : event.data;
+      if (payload && typeof payload === "object") {
+        handler(payload as StreamEvent);
+      }
+    });
+  } catch {
+    return () => {};
+  }
 }

@@ -3,7 +3,7 @@
 ## 项目概况
 
 - 模块路径：`github.com/ROM4n2/defensive-flow`
-- 语言：Go 1.26，根模块遵循 ADR-0006 分级依赖白名单（当前仅直引 `golang.org/x/sys`）；`desktop/` 为独立子模块
+- 语言：Go 1.26，根模块遵循 ADR-0006 分级依赖白名单（当前仅直引 `golang.org/x/sys` 与 `github.com/coder/acp-go-sdk`）；`desktop/` 为独立子模块
 - 定位：面向个人开发者的多 Agent 编码工作台，核心是流程状态、角色交接和验收证据；已收敛为唯一工作台架构（`wb` + `internal/app` + 正交插槽 + 独立桌面壳），详见 `docs/project.md` 与 `docs/adr/`。
 
 ## 常用命令

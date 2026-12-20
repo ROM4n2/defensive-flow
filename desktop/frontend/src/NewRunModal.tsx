@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, FolderOpen, RefreshCw, X } from "lucide-react";
 import { workbenchApi } from "./api";
 import type {
-  AgentAvailability,
+  AgentEntry,
   AppError,
   RepoInfo,
   Role,
@@ -13,23 +14,20 @@ import type {
 interface NewRunModalProps {
   onClose: () => void;
   onCreated: (view: RunView) => void;
+  demoAgents?: AgentEntry[];
 }
 
-/** 将命令行文本按空白拆分为显式 argv 数组，支持单/双引号包裹含空格参数（不做 Shell 展开）。 */
+/** 将命令行文本按空白拆分为显式 argv 数组（支持引号包裹含空格参数，不做 Shell 展开）。 */
 function tokenizeArgv(raw: string): string[] {
   const args: string[] = [];
   let current = "";
   let quote: '"' | "'" | null = null;
   let inToken = false;
-
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i];
     if (quote) {
-      if (ch === quote) {
-        quote = null;
-      } else {
-        current += ch;
-      }
+      if (ch === quote) quote = null;
+      else current += ch;
       continue;
     }
     if (ch === '"' || ch === "'") {
@@ -48,9 +46,7 @@ function tokenizeArgv(raw: string): string[] {
     current += ch;
     inToken = true;
   }
-  if (inToken) {
-    args.push(current);
-  }
+  if (inToken) args.push(current);
   return args;
 }
 
@@ -62,30 +58,26 @@ function parseScopeLines(raw: string): string[] | undefined {
   return items.length > 0 ? items : undefined;
 }
 
-function formatRoleOption(item: AgentAvailability): string {
-  const proto = item.profile.protocol.toUpperCase();
-  const suffix = item.available ? "" : " · 本机不可用";
-  return `${item.profile.label} [${proto}] (${item.profile.id})${suffix}`;
-}
-
-export const NewRunModal: React.FC<NewRunModalProps> = ({ onClose, onCreated }) => {
+export const NewRunModal: React.FC<NewRunModalProps> = ({
+  onClose,
+  onCreated,
+  demoAgents
+}) => {
   const [mode, setMode] = useState<"form" | "spec">("form");
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
   const [repo, setRepo] = useState("");
   const [repoInfo, setRepoInfo] = useState<RepoInfo | null>(null);
   const [outDir, setOutDir] = useState("");
 
-  const [agents, setAgents] = useState<AgentAvailability[]>([]);
+  const [agents, setAgents] = useState<AgentEntry[]>(demoAgents ?? []);
   const [agentsLoading, setAgentsLoading] = useState(false);
-  const [planner, setPlanner] = useState("");
-  const [builder, setBuilder] = useState("");
-  const [reviewer, setReviewer] = useState("");
-
-  const [specPath, setSpecPath] = useState("");
-  const [specDigest, setSpecDigest] = useState("");
-  const [specTask, setSpecTask] = useState<Task | null>(null);
+  const [planner, setPlanner] = useState("claude-cli");
+  const [builder, setBuilder] = useState("codex-cli");
+  const [reviewer, setReviewer] = useState("claude-cli");
 
   const [brief, setBrief] = useState("");
-  const [acceptance, setAcceptance] = useState("");
+  const [acceptance, setAcceptance] = useState("全部相关测试通过且不破坏既有公共接口");
   const [baseSHA, setBaseSHA] = useState("");
   const [scopeText, setScopeText] = useState("");
   const [maxAttempts, setMaxAttempts] = useState(3);
@@ -93,49 +85,38 @@ export const NewRunModal: React.FC<NewRunModalProps> = ({ onClose, onCreated }) 
   const [verifyCommandText, setVerifyCommandText] = useState("go test ./...");
   const [pkgPath, setPkgPath] = useState("");
   const [testName, setTestName] = useState("");
-  const [formDigest, setFormDigest] = useState("");
+
+  const [specPath, setSpecPath] = useState("");
+  const [specTask, setSpecTask] = useState<Task | null>(null);
+  const [specDigest, setSpecDigest] = useState("");
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
 
-  const profilesForRole = useCallback(
-    (role: Role) => agents.filter((a) => a.profile.roles.includes(role)),
-    [agents]
-  );
-
-  const plannerOptions = useMemo(() => profilesForRole("planner"), [profilesForRole]);
-  const builderOptions = useMemo(() => profilesForRole("builder"), [profilesForRole]);
-  const reviewerOptions = useMemo(() => profilesForRole("reviewer"), [profilesForRole]);
-
-  const pickDefault = (options: AgentAvailability[], preferAvailableOnly = false): string => {
-    const avail = options.find((o) => o.available);
-    if (avail) return avail.profile.id;
-    if (preferAvailableOnly) return "";
-    return options[0]?.profile.id ?? "";
-  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, onClose]);
 
   const loadAgents = useCallback(async () => {
     setAgentsLoading(true);
     try {
-      const res = await workbenchApi.probeAgents();
-      if (res.error) {
-        setError(res.error);
+      const cat = await workbenchApi.listAgents();
+      if (cat.error) {
+        setError(cat.error);
         return;
       }
-      const list = res.agents ?? [];
-      setAgents(list);
-      const pOpts = list.filter((a) => a.profile.roles.includes("planner"));
-      const bOpts = list.filter((a) => a.profile.roles.includes("builder"));
-      const rOpts = list.filter((a) => a.profile.roles.includes("reviewer"));
-      setPlanner((curr) => curr || pickDefault(pOpts));
-      setBuilder((curr) => curr || pickDefault(bOpts));
-      setReviewer((curr) => {
-        if (curr !== "") return curr;
-        // 若存在与默认 Builder 不同的可用 Reviewer，则优先选中异构审查者；否则默认跳过审查。
-        const defBuilder = pickDefault(bOpts);
-        const diffAvail = rOpts.find((o) => o.available && o.profile.id !== defBuilder);
-        return diffAvail ? diffAvail.profile.id : pickDefault(rOpts, true);
-      });
+      const list = cat.result?.agents ?? [];
+      if (list.length > 0) {
+        setAgents(list);
+        const defs = cat.result?.default_roles;
+        if (defs?.planner) setPlanner(defs.planner);
+        if (defs?.builder) setBuilder(defs.builder);
+        if (defs?.reviewer !== undefined) setReviewer(defs.reviewer);
+      }
     } finally {
       setAgentsLoading(false);
     }
@@ -145,9 +126,15 @@ export const NewRunModal: React.FC<NewRunModalProps> = ({ onClose, onCreated }) 
     void loadAgents();
   }, [loadAgents]);
 
-  const parsedArgv = useMemo(() => tokenizeArgv(verifyCommandText), [verifyCommandText]);
+  const profilesForRole = useCallback(
+    (role: Role) => agents.filter((a) => a.profile.roles.includes(role)),
+    [agents]
+  );
 
-  const findAgent = (id: string) => agents.find((a) => a.profile.id === id);
+  const plannerOptions = useMemo(() => profilesForRole("planner"), [profilesForRole]);
+  const builderOptions = useMemo(() => profilesForRole("builder"), [profilesForRole]);
+  const reviewerOptions = useMemo(() => profilesForRole("reviewer"), [profilesForRole]);
+  const parsedArgv = useMemo(() => tokenizeArgv(verifyCommandText), [verifyCommandText]);
 
   const inspectRepoPath = async (targetRepo: string) => {
     if (!targetRepo.trim()) return;
@@ -161,6 +148,10 @@ export const NewRunModal: React.FC<NewRunModalProps> = ({ onClose, onCreated }) 
     if (res.repo) {
       setRepoInfo(res.repo);
       setBaseSHA(res.repo.head_sha);
+      if (!outDir.trim()) {
+        const sugg = await workbenchApi.suggestRunDir({ repo: targetRepo.trim() });
+        if (sugg.suggestion?.run_dir) setOutDir(sugg.suggestion.run_dir);
+      }
     }
   };
 
@@ -177,48 +168,35 @@ export const NewRunModal: React.FC<NewRunModalProps> = ({ onClose, onCreated }) 
   };
 
   const handlePickOutParent = async () => {
-    const res = await workbenchApi.pickDirectory("选择输出父目录（随后补充新目录名）");
-    if (res.error) {
-      setError(res.error);
-      return;
-    }
+    const res = await workbenchApi.pickDirectory("选择运行输出父目录");
     if (res.path) {
-      const sep = res.path.includes("\\") ? "\\" : "/";
-      const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
-      setOutDir(`${res.path.replace(/[\\/]+$/, "")}${sep}wb-${stamp}`);
+      const sugg = await workbenchApi.suggestRunDir({
+        repo: repo.trim() || res.path,
+        parent_dir: res.path
+      });
+      if (sugg.suggestion?.run_dir) {
+        setOutDir(sugg.suggestion.run_dir);
+      } else {
+        const sep = res.path.includes("\\") ? "\\" : "/";
+        const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+        setOutDir(`${res.path.replace(/[\\/]+$/, "")}${sep}wb-${stamp}`);
+      }
     }
   };
 
   const handlePickSpec = async () => {
-    const res = await workbenchApi.pickSpecFile("选择已准备的 v4 task.json");
-    if (res.error) {
-      setError(res.error);
-      return;
-    }
+    const res = await workbenchApi.pickSpecFile("选择 task.json（v4）");
     if (res.path) {
       setSpecPath(res.path);
-      await previewSpec(res.path);
+      const pv = await workbenchApi.previewSpecFile(res.path);
+      if (pv.error) {
+        setError(pv.error);
+        setSpecTask(null);
+        return;
+      }
+      setSpecTask(pv.task ?? null);
+      setSpecDigest(pv.spec_sha256 ?? "");
     }
-  };
-
-  const previewSpec = async (path: string) => {
-    if (!path.trim()) return;
-    setError(null);
-    const res = await workbenchApi.previewSpecFile(path.trim());
-    if (res.error) {
-      setSpecTask(null);
-      setSpecDigest("");
-      setError(res.error);
-      return;
-    }
-    setSpecTask(res.task ?? null);
-    setSpecDigest(res.spec_sha256 ?? "");
-  };
-
-  const appendScopePath = (path: string) => {
-    const existing = parseScopeLines(scopeText) ?? [];
-    if (existing.includes(path)) return;
-    setScopeText([...existing, path].join("\n"));
   };
 
   const buildFormTask = (): Task => ({
@@ -230,33 +208,15 @@ export const NewRunModal: React.FC<NewRunModalProps> = ({ onClose, onCreated }) 
     scope: parseScopeLines(scopeText),
     max_attempts: maxAttempts,
     roles: {
-      planner: planner.trim(),
-      builder: builder.trim(),
-      reviewer: reviewer.trim() || undefined
+      planner,
+      builder,
+      reviewer: reviewer || undefined
     },
     verify:
       verifyKind === "command"
-        ? {
-            kind: "command",
-            command: parsedArgv
-          }
-        : {
-            kind: "go-test",
-            package: pkgPath.trim(),
-            test: testName.trim()
-          }
+        ? { kind: "command", command: parsedArgv }
+        : { kind: "go-test", package: pkgPath.trim(), test: testName.trim() }
   });
-
-  const handlePreviewDigest = async () => {
-    setError(null);
-    const res = await workbenchApi.computeTaskDigest(buildFormTask());
-    if (res.error) {
-      setFormDigest("");
-      setError(res.error);
-      return;
-    }
-    setFormDigest(res.spec_sha256 ?? "");
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -265,16 +225,8 @@ export const NewRunModal: React.FC<NewRunModalProps> = ({ onClose, onCreated }) 
     try {
       const req =
         mode === "spec"
-          ? {
-              repo: repo.trim(),
-              out_dir: outDir.trim(),
-              spec_path: specPath.trim()
-            }
-          : {
-              repo: repo.trim(),
-              out_dir: outDir.trim(),
-              task: buildFormTask()
-            };
+          ? { repo: repo.trim(), out_dir: outDir.trim() || undefined, spec_path: specPath.trim() }
+          : { repo: repo.trim(), out_dir: outDir.trim() || undefined, task: buildFormTask() };
       const res = await workbenchApi.init(req);
       if (res.error) {
         setError(res.error);
@@ -282,404 +234,314 @@ export const NewRunModal: React.FC<NewRunModalProps> = ({ onClose, onCreated }) 
       }
       if (res.view) {
         onCreated(res.view);
+      } else {
+        setError({
+          code: "environment",
+          message: "当前处于纯浏览器预览模式，无法写入本地运行目录",
+          retryable: false
+        });
       }
     } finally {
       setBusy(false);
     }
   };
 
-  const renderAvailabilityHint = (id: string) => {
-    if (!id) return null;
-    const item = findAgent(id);
+  const renderRoleHint = (id: string) => {
+    const item = agents.find((a) => a.profile.id === id);
     if (!item) return null;
     if (item.available) {
-      return (
-        <span className="hint mono" title={item.resolved_path}>
-          可用：{item.resolved_path || item.profile.command}
-        </span>
-      );
+      return <span className="hint-ok">可用 · {item.profile.protocol.toUpperCase()}</span>;
     }
-    return (
-      <span className="hint-warn">
-        不可用：{item.error || `未找到命令 ${item.profile.command}`}
-      </span>
-    );
+    return <span className="hint-warn">{item.error || `未找到 ${item.profile.command}`}</span>;
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="新建工作台运行">
-      <div className="modal-card">
-        <div className="card-header">
-          <h3 className="card-title">新建异构工作台运行（v4）</h3>
-          <button type="button" className="btn" onClick={onClose} disabled={busy}>
-            关闭
+    <div
+      className="modal-mask"
+      role="dialog"
+      aria-modal="true"
+      aria-label="新建任务"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <div className="modal modal-lg">
+        <div className="modal-head">
+          <div>
+            <h3>新建任务</h3>
+            <div className="field-hint" style={{ marginTop: 2 }}>
+              创建后先进入只读规划，不会立即改动仓库文件。
+            </div>
+          </div>
+          <button className="icon-btn" type="button" onClick={onClose} disabled={busy} title="关闭">
+            <X size={16} />
           </button>
         </div>
 
-        <p className="hint" style={{ marginTop: 0 }}>
-          初始化后停在 <span className="mono">intake</span> 阶段，等待触发只读 Planner 生成方案，不会立即修改仓库或创建工作树。
-        </p>
-
         {error && (
-          <div className="banner danger" style={{ margin: "0 0 14px" }}>
-            <div className="banner-body">
-              <div className="banner-title">
-                [{error.code}] {error.message}
-              </div>
-              {error.detail && <div className="banner-detail">{error.detail}</div>}
-            </div>
+          <div className="banner-error" style={{ marginBottom: 12 }}>
+            <strong>[{error.code}] {error.message}</strong>
+            {error.detail ? <div className="mono" style={{ marginTop: 2 }}>{error.detail}</div> : null}
           </div>
         )}
 
-        <form onSubmit={handleSubmit}>
-          <div className="form-grid">
-            <div className="form-field full">
-              <label className="form-label">本地 Git 仓库目录</label>
-              <div className="input-inline">
-                <input
-                  className="input mono"
-                  value={repo}
-                  onChange={(e) => setRepo(e.target.value)}
-                  placeholder="点击右侧「浏览」选择本地 Git 仓库路径"
-                  required
-                />
-                <button type="button" className="btn" onClick={handlePickRepo}>
-                  浏览
-                </button>
-                <button type="button" className="btn" onClick={() => inspectRepoPath(repo)}>
-                  探测 HEAD
-                </button>
-              </div>
-              {repoInfo && (
-                <div className="hint" style={{ marginTop: 4 }}>
-                  分支：<span className="mono">{repoInfo.branch}</span> | HEAD：
-                  <span className="mono">{repoInfo.head_sha.slice(0, 12)}</span> |{" "}
-                  {repoInfo.clean ? (
-                    <span className="pill success">工作树干净</span>
-                  ) : (
-                    <span className="pill danger">工作树有未提交改动（执行前需保持干净）</span>
-                  )}{" "}
-                  {repoInfo.has_go_mod ? (
-                    <span className="pill primary">含 go.mod</span>
-                  ) : verifyKind === "go-test" && mode === "form" ? (
-                    <span className="pill warn">缺少 go.mod（go-test 模式需要 Go 模块）</span>
-                  ) : (
-                    <span className="pill">通用 Git 仓库</span>
-                  )}
-                </div>
-              )}
+        <form onSubmit={handleSubmit} className="modal-body">
+          {/* 核心 3 项（渐进式披露，默认简洁直观） */}
+          <div className="field">
+            <label>1. 本地 Git 仓库</label>
+            <div className="input-row">
+              <input
+                className="mono"
+                value={repo}
+                onChange={(e) => setRepo(e.target.value)}
+                placeholder="选择或粘贴本地 Git 仓库路径"
+                required
+              />
+              <button className="btn sm" type="button" onClick={() => void handlePickRepo()}>
+                <FolderOpen size={13} />
+                <span>浏览</span>
+              </button>
+              <button className="btn sm" type="button" onClick={() => void inspectRepoPath(repo)}>
+                探测
+              </button>
             </div>
-
-            <div className="form-field full">
-              <label className="form-label">新建输出目录（须尚不存在且位于仓库外）</label>
-              <div className="input-inline">
-                <input
-                  className="input mono"
-                  value={outDir}
-                  onChange={(e) => setOutDir(e.target.value)}
-                  placeholder="点击「选父目录」生成尚不存在的新运行目录"
-                  required
-                />
-                <button type="button" className="btn" onClick={handlePickOutParent}>
-                  选父目录
-                </button>
+            {repoInfo && (
+              <div className="chip-inline-row">
+                <span className="pill jade">{repoInfo.branch}</span>
+                <span className="pill mono">{repoInfo.head_sha.slice(0, 8)}</span>
+                <span className={`pill${repoInfo.clean ? " jade" : " amber"}`}>
+                  {repoInfo.clean ? "工作树干净" : "存在未提交改动"}
+                </span>
               </div>
-            </div>
+            )}
           </div>
 
-          <div className="tabs" style={{ marginTop: 16 }}>
-            <button
-              type="button"
-              className={`tab-btn ${mode === "form" ? "active" : ""}`}
-              onClick={() => setMode("form")}
-            >
-              可视化填写任务（v4）
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${mode === "spec" ? "active" : ""}`}
-              onClick={() => setMode("spec")}
-            >
-              导入已有 task.json（v4）
-            </button>
-          </div>
-
-          {mode === "spec" ? (
-            <div className="form-grid">
-              <div className="form-field full">
-                <label className="form-label">task.json 文件路径</label>
-                <div className="input-inline">
-                  <input
-                    className="input mono"
-                    value={specPath}
-                    onChange={(e) => setSpecPath(e.target.value)}
-                    placeholder="选择 UTF-8 无 BOM 的 schema_version=4 task.json"
-                    required
-                  />
-                  <button type="button" className="btn" onClick={handlePickSpec}>
-                    选择文件
-                  </button>
-                  <button type="button" className="btn" onClick={() => previewSpec(specPath)}>
-                    校验预览
-                  </button>
-                </div>
-              </div>
-              {specTask && (
-                <div className="form-field full">
-                  <div className="card" style={{ background: "var(--surface-subtle)" }}>
-                    <div className="kv-grid">
-                      <div className="kv-label">任务 SHA-256</div>
-                      <div className="kv-value mono">{specDigest}</div>
-                      <div className="kv-label">需求简述</div>
-                      <div className="kv-value">{specTask.brief}</div>
-                      <div className="kv-label">验收标准</div>
-                      <div className="kv-value">{specTask.acceptance}</div>
-                      <div className="kv-label">角色绑定</div>
-                      <div className="kv-value mono">
-                        P: {specTask.roles.planner} · B: {specTask.roles.builder} · R:{" "}
-                        {specTask.roles.reviewer || "跳过审查"}
-                      </div>
-                      <div className="kv-label">允许范围</div>
-                      <div className="kv-value mono">
-                        {specTask.scope && specTask.scope.length > 0
-                          ? specTask.scope.join(", ")
-                          : "（全仓库）"}
-                      </div>
-                      <div className="kv-label">验收方式</div>
-                      <div className="kv-value mono">
-                        {specTask.verify.kind === "go-test"
-                          ? `go-test: ${specTask.verify.package} · ${specTask.verify.test}`
-                          : `command: ${(specTask.verify.command ?? []).join(" ")}`}
-                      </div>
-                      <div className="kv-label">最大轮次</div>
-                      <div className="kv-value mono">{specTask.max_attempts || 3}</div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="form-grid">
-              <div className="form-field full">
-                <div className="card-header" style={{ marginBottom: 6 }}>
-                  <label className="form-label">异构角色默认绑定（来自本机 ProbeAgents）</label>
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ padding: "3px 10px", fontSize: 12 }}
-                    onClick={() => void loadAgents()}
-                    disabled={agentsLoading}
-                  >
-                    {agentsLoading ? "探测中…" : "重新探测"}
-                  </button>
-                </div>
-                <div className="role-grid">
-                  <div className="form-field">
-                    <label className="form-label">Planner（规划，只读）</label>
-                    <select
-                      className="select"
-                      value={planner}
-                      onChange={(e) => setPlanner(e.target.value)}
-                      required
-                    >
-                      {plannerOptions.length === 0 && (
-                        <option value="">（未探测到 Planner）</option>
-                      )}
-                      {plannerOptions.map((item) => (
-                        <option key={item.profile.id} value={item.profile.id}>
-                          {formatRoleOption(item)}
-                        </option>
-                      ))}
-                    </select>
-                    {renderAvailabilityHint(planner)}
-                  </div>
-                  <div className="form-field">
-                    <label className="form-label">Builder（编码，Worktree 写入）</label>
-                    <select
-                      className="select"
-                      value={builder}
-                      onChange={(e) => setBuilder(e.target.value)}
-                      required
-                    >
-                      {builderOptions.length === 0 && (
-                        <option value="">（未探测到 Builder）</option>
-                      )}
-                      {builderOptions.map((item) => (
-                        <option key={item.profile.id} value={item.profile.id}>
-                          {formatRoleOption(item)}
-                        </option>
-                      ))}
-                    </select>
-                    {renderAvailabilityHint(builder)}
-                  </div>
-                  <div className="form-field">
-                    <label className="form-label">Reviewer（审查，可选）</label>
-                    <select
-                      className="select"
-                      value={reviewer}
-                      onChange={(e) => setReviewer(e.target.value)}
-                    >
-                      <option value="">（跳过独立审查）</option>
-                      {reviewerOptions.map((item) => (
-                        <option key={item.profile.id} value={item.profile.id}>
-                          {formatRoleOption(item)}
-                        </option>
-                      ))}
-                    </select>
-                    {renderAvailabilityHint(reviewer)}
-                  </div>
-                </div>
-              </div>
-
-              <div className="form-field full">
-                <label className="form-label">需求简述（brief）</label>
-                <input
-                  className="input"
+          {mode === "form" ? (
+            <>
+              <div className="field">
+                <label>2. 需求描述</label>
+                <textarea
+                  className="modal-textarea"
+                  rows={2}
                   value={brief}
                   onChange={(e) => setBrief(e.target.value)}
-                  placeholder="例如：为 calc 与 format 包补充边界处理与单元测试"
+                  placeholder="描述你希望完成的功能、修复或重构目标…"
                   required
                 />
               </div>
 
-              <div className="form-field full">
-                <label className="form-label">验收标准（acceptance）</label>
-                <input
-                  className="input"
-                  value={acceptance}
-                  onChange={(e) => setAcceptance(e.target.value)}
-                  placeholder="例如：全部单元测试通过且不破坏现有公共 API"
-                  required
-                />
-              </div>
-
-              <div className="form-field">
-                <label className="form-label">基准提交 SHA（40 位小写）</label>
-                <input
-                  className="input mono"
-                  value={baseSHA}
-                  onChange={(e) => setBaseSHA(e.target.value)}
-                  placeholder="探测仓库 HEAD 后自动填充"
-                  required
-                />
-              </div>
-
-              <div className="form-field">
-                <label className="form-label">最大编码轮次（1–10）</label>
-                <input
-                  className="input mono"
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={maxAttempts}
-                  onChange={(e) => setMaxAttempts(Math.max(1, Math.min(10, Number(e.target.value) || 3)))}
-                />
-              </div>
-
-              <div className="form-field full">
-                <label className="form-label">
-                  允许改动路径前缀 scope（可选，每行一个 POSIX 相对路径；留空则允许全仓库）
-                </label>
-                <textarea
-                  className="textarea mono"
-                  style={{ minHeight: 58 }}
-                  value={scopeText}
-                  onChange={(e) => setScopeText(e.target.value)}
-                  placeholder={"例如：\ninternal/calc\ninternal/format"}
-                />
-                {repoInfo && repoInfo.edit_paths && repoInfo.edit_paths.length > 0 && (
-                  <div className="chip-row">
-                    <span className="hint">快速添加：</span>
-                    {repoInfo.edit_paths.slice(0, 8).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        className="chip mono"
-                        onClick={() => appendScopePath(p)}
-                      >
-                        + {p}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="form-field full">
-                <label className="form-label">独立验收模式（verify.kind）</label>
-                <div className="tabs" style={{ marginBottom: 6 }}>
-                  <button
-                    type="button"
-                    className={`tab-btn ${verifyKind === "command" ? "active" : ""}`}
-                    onClick={() => setVerifyKind("command")}
-                  >
-                    command（通用命令 argv）
-                  </button>
-                  <button
-                    type="button"
-                    className={`tab-btn ${verifyKind === "go-test" ? "active" : ""}`}
-                    onClick={() => setVerifyKind("go-test")}
-                  >
-                    go-test（Go 定向测试）
-                  </button>
+              <div className="form-grid">
+                <div className="field">
+                  <label>3. 验收标准</label>
+                  <input
+                    value={acceptance}
+                    onChange={(e) => setAcceptance(e.target.value)}
+                    placeholder="例如：单元测试全部通过且不破坏既有接口"
+                    required
+                  />
                 </div>
-
-                {verifyKind === "command" ? (
-                  <div>
-                    <input
-                      className="input mono"
-                      value={verifyCommandText}
-                      onChange={(e) => setVerifyCommandText(e.target.value)}
-                      placeholder="例如：go test -count=1 ./..."
-                      required
-                    />
-                    <div className="hint mono" style={{ marginTop: 4 }}>
-                      argv 预览：{JSON.stringify(parsedArgv)}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="form-grid">
-                    <div className="form-field">
-                      <label className="form-label">目标 Go 包（package）</label>
-                      <input
-                        className="input mono"
-                        value={pkgPath}
-                        onChange={(e) => setPkgPath(e.target.value)}
-                        placeholder="例如：example.org/app/calc"
-                        required
-                      />
-                    </div>
-                    <div className="form-field">
-                      <label className="form-label">目标顶层测试名（test）</label>
-                      <input
-                        className="input mono"
-                        value={testName}
-                        onChange={(e) => setTestName(e.target.value)}
-                        placeholder="例如：TestAdd"
-                        required
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="form-field full">
-                <label className="form-label">任务摘要预览（SHA-256）</label>
-                <div className="input-inline">
-                  <button type="button" className="btn" onClick={handlePreviewDigest}>
-                    校验并计算摘要
-                  </button>
-                  {formDigest && <span className="mono">{formDigest}</span>}
+                <div className="field">
+                  <label>验证命令（独立执行）</label>
+                  <input
+                    className="mono"
+                    value={verifyCommandText}
+                    onChange={(e) => setVerifyCommandText(e.target.value)}
+                    placeholder="go test ./..."
+                    required={verifyKind === "command"}
+                  />
                 </div>
               </div>
+            </>
+          ) : (
+            <div className="field">
+              <label>导入已有 task.json（schema v4）</label>
+              <div className="input-row">
+                <input
+                  className="mono"
+                  value={specPath}
+                  onChange={(e) => setSpecPath(e.target.value)}
+                  placeholder="选择 UTF-8 无 BOM 的 task.json"
+                  required
+                />
+                <button className="btn sm" type="button" onClick={() => void handlePickSpec()}>
+                  选择文件
+                </button>
+              </div>
+              {specTask && (
+                <div className="field-hint">
+                  已校验：{specTask.brief} · SHA-256 <code className="mono">{specDigest.slice(0, 12)}</code>
+                </div>
+              )}
             </div>
           )}
 
-          <div className="btn-row" style={{ justifyContent: "flex-end", marginTop: 18 }}>
-            <button type="button" className="btn" onClick={onClose} disabled={busy}>
+          {/* 可折叠高级设置 */}
+          <div className="collapsible-section">
+            <button
+              type="button"
+              className="collapsible-head"
+              onClick={() => setShowAdvanced((v) => !v)}
+            >
+              <span className="collapsible-title">
+                {showAdvanced ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                <span>高级设置（角色绑定、输出目录、范围与模式）</span>
+              </span>
+              <span className="muted-sm mono">
+                {planner} / {builder} / {reviewer || "跳过"}
+              </span>
+            </button>
+
+            {showAdvanced && (
+              <div className="collapsible-body">
+                <div className="field-label-row" style={{ marginBottom: 8 }}>
+                  <div className="seg-group">
+                    <button
+                      type="button"
+                      className={`seg-btn${mode === "form" ? " active" : ""}`}
+                      onClick={() => setMode("form")}
+                    >
+                      可视化填写
+                    </button>
+                    <button
+                      type="button"
+                      className={`seg-btn${mode === "spec" ? " active" : ""}`}
+                      onClick={() => setMode("spec")}
+                    >
+                      导入 task.json
+                    </button>
+                  </div>
+                  <button
+                    className="btn sm"
+                    type="button"
+                    onClick={() => void loadAgents()}
+                    disabled={agentsLoading}
+                  >
+                    <RefreshCw size={12} className={agentsLoading ? "spin" : ""} />
+                    <span>重新探测 Agent</span>
+                  </button>
+                </div>
+
+                <div className="form-grid-3">
+                  <div className="field">
+                    <label>规划（Planner）</label>
+                    <select value={planner} onChange={(e) => setPlanner(e.target.value)}>
+                      {plannerOptions.map((a) => (
+                        <option key={a.profile.id} value={a.profile.id}>
+                          {a.profile.label}{a.available ? "" : " · 不可用"}
+                        </option>
+                      ))}
+                    </select>
+                    {renderRoleHint(planner)}
+                  </div>
+                  <div className="field">
+                    <label>实现（Builder）</label>
+                    <select value={builder} onChange={(e) => setBuilder(e.target.value)}>
+                      {builderOptions.map((a) => (
+                        <option key={a.profile.id} value={a.profile.id}>
+                          {a.profile.label}{a.available ? "" : " · 不可用"}
+                        </option>
+                      ))}
+                    </select>
+                    {renderRoleHint(builder)}
+                  </div>
+                  <div className="field">
+                    <label>审查（Reviewer）</label>
+                    <select value={reviewer} onChange={(e) => setReviewer(e.target.value)}>
+                      <option value="">跳过独立审查</option>
+                      {reviewerOptions.map((a) => (
+                        <option key={a.profile.id} value={a.profile.id}>
+                          {a.profile.label}{a.available ? "" : " · 不可用"}
+                        </option>
+                      ))}
+                    </select>
+                    {renderRoleHint(reviewer)}
+                  </div>
+                </div>
+
+                <div className="form-grid" style={{ marginTop: 10 }}>
+                  <div className="field">
+                    <label>运行输出目录（留空则自动创建在默认目录）</label>
+                    <div className="input-row">
+                      <input
+                        className="mono"
+                        value={outDir}
+                        onChange={(e) => setOutDir(e.target.value)}
+                        placeholder="自动生成（位于仓库外）"
+                      />
+                      <button className="btn sm" type="button" onClick={() => void handlePickOutParent()}>
+                        选父目录
+                      </button>
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label>最大编码轮次（1–10）</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={maxAttempts}
+                      onChange={(e) =>
+                        setMaxAttempts(Math.max(1, Math.min(10, Number(e.target.value) || 3)))
+                      }
+                    />
+                  </div>
+                </div>
+
+                {mode === "form" && (
+                  <>
+                    <div className="form-grid" style={{ marginTop: 10 }}>
+                      <div className="field">
+                        <label>允许修改范围 scope（可选，每行一个相对路径前缀）</label>
+                        <textarea
+                          className="modal-textarea mono"
+                          rows={2}
+                          value={scopeText}
+                          onChange={(e) => setScopeText(e.target.value)}
+                          placeholder={"internal/app\ndesktop/bridge"}
+                        />
+                      </div>
+                      <div className="field">
+                        <label>验收模式（verify.kind）</label>
+                        <select
+                          value={verifyKind}
+                          onChange={(e) => setVerifyKind(e.target.value as VerifyKind)}
+                        >
+                          <option value="command">command（通用命令）</option>
+                          <option value="go-test">go-test（Go 定向测试）</option>
+                        </select>
+                        {verifyKind === "go-test" && (
+                          <div className="input-row" style={{ marginTop: 6 }}>
+                            <input
+                              className="mono"
+                              value={pkgPath}
+                              onChange={(e) => setPkgPath(e.target.value)}
+                              placeholder="包路径"
+                            />
+                            <input
+                              className="mono"
+                              value={testName}
+                              onChange={(e) => setTestName(e.target.value)}
+                              placeholder="测试名"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="field-hint">
+                      argv 预览：<code className="mono">{JSON.stringify(parsedArgv)}</code>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="modal-foot">
+            <button className="btn" type="button" onClick={onClose} disabled={busy}>
               取消
             </button>
-            <button type="submit" className="btn primary" disabled={busy}>
-              {busy ? "初始化中…" : "创建运行（进入 intake）"}
+            <button className="btn primary" type="submit" disabled={busy}>
+              {busy ? "创建中…" : "创建任务"}
             </button>
           </div>
         </form>
