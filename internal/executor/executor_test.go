@@ -309,3 +309,36 @@ func TestProfileRegistryCustomCRUDAndBuiltinProtection(t *testing.T) {
 		t.Fatal("expected deleted profile to be absent")
 	}
 }
+
+func TestProbeUsesDriverFallbackForClaude(t *testing.T) {
+	tmp := t.TempDir()
+	// 清空 PATH，确保仅通过驱动兜底路径命中。
+	t.Setenv("PATH", tmp)
+	if filepath.Separator == '\\' {
+		binDir := filepath.Join(tmp, "npm", "node_modules", "@anthropic-ai", "claude-code", "bin")
+		if err := os.MkdirAll(binDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		fakeExe := filepath.Join(binDir, "claude.exe")
+		if err := os.WriteFile(fakeExe, []byte("fake"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("APPDATA", tmp)
+		t.Setenv("USERPROFILE", tmp)
+
+		reg := DefaultProfileRegistry()
+		probed := reg.Probe(t.Context())
+		var found bool
+		for _, entry := range probed {
+			if entry.Profile.ID == "claude-cli" {
+				found = true
+				if !entry.Available || entry.ResolvedPath != fakeExe {
+					t.Fatalf("expected claude-cli resolved to %q, got %+v", fakeExe, entry)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("claude-cli missing from Probe output")
+		}
+	}
+}

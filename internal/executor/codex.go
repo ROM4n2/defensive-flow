@@ -26,7 +26,7 @@ func NewCodex(runner proc.Runner) *Codex {
 	return &Codex{runner: runner}
 }
 
-func (c *Codex) resolveBinary(cmd string) (string, error) {
+func codexBinary(cmd string) (string, error) {
 	if cmd != "" && cmd != "codex" {
 		return resolveCommandPath(cmd)
 	}
@@ -38,6 +38,10 @@ func (c *Codex) resolveBinary(cmd string) (string, error) {
 		return p, nil
 	}
 	return proc.CachedLookPath("codex")
+}
+
+func (c *Codex) resolveBinary(cmd string) (string, error) {
+	return codexBinary(cmd)
 }
 
 func (c *Codex) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, error) {

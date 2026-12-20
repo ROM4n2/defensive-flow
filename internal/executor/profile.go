@@ -301,13 +301,13 @@ func (r *ProfileRegistry) LoadExtraProfiles(path string) error {
 	return nil
 }
 
-// Probe 只读探测所有已注册 Profile 在本机 PATH 上的可用性。
+// Probe 只读探测所有已注册 Profile 在本机（含驱动专属默认安装位置）的可用性。
 func (r *ProfileRegistry) Probe(_ context.Context) []AgentAvailability {
 	profiles := r.List()
 	out := make([]AgentAvailability, 0, len(profiles))
 	for _, p := range profiles {
 		entry := AgentAvailability{Profile: p}
-		resolved, err := resolveCommandPath(p.Command)
+		resolved, err := resolveProfileCommand(p)
 		if err != nil {
 			entry.Available = false
 			entry.Error = err.Error()
@@ -318,6 +318,17 @@ func (r *ProfileRegistry) Probe(_ context.Context) []AgentAvailability {
 		out = append(out, entry)
 	}
 	return out
+}
+
+func resolveProfileCommand(p AgentProfile) (string, error) {
+	switch p.Driver {
+	case "claude":
+		return claudeBinary(p.Command)
+	case "codex":
+		return codexBinary(p.Command)
+	default:
+		return resolveCommandPath(p.Command)
+	}
 }
 
 func resolveCommandPath(command string) (string, error) {
