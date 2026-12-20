@@ -18,7 +18,21 @@ import (
 
 func TestMain(m *testing.M) {
 	if os.Getenv("DFS_BRIDGE_FAKE_CODEX") == "" {
-		os.Exit(m.Run())
+		cleanup := func() {}
+		if os.Getenv("DFS_FLOW_CONFIG_DIR") == "" || os.Getenv("DFS_FLOW_RUNS_DIR") == "" {
+			if dir, err := os.MkdirTemp("", "dfs-bridge-test-home-*"); err == nil {
+				if os.Getenv("DFS_FLOW_CONFIG_DIR") == "" {
+					_ = os.Setenv("DFS_FLOW_CONFIG_DIR", filepath.Join(dir, "config"))
+				}
+				if os.Getenv("DFS_FLOW_RUNS_DIR") == "" {
+					_ = os.Setenv("DFS_FLOW_RUNS_DIR", filepath.Join(dir, "runs"))
+				}
+				cleanup = func() { _ = os.RemoveAll(dir) }
+			}
+		}
+		code := m.Run()
+		cleanup()
+		os.Exit(code)
 	}
 	args := os.Args[1:]
 	if len(args) == 1 && args[0] == "--version" {

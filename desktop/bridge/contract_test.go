@@ -148,3 +148,49 @@ func TestBridgeToAppErrorSuggestedActionAutoFill(t *testing.T) {
 		t.Fatalf("direct bridge error must include mapped suggested_action: %+v", previewErr)
 	}
 }
+
+func TestWorkbenchServiceCatalogAndDefaultDirContract(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("DFS_FLOW_CONFIG_DIR", filepath.Join(base, "config"))
+	t.Setenv("DFS_FLOW_RUNS_DIR", filepath.Join(base, "runs"))
+
+	repo, _, task := makeDesktopFixture(t)
+	wb, _, _ := newContractService(t)
+
+	customParent := filepath.Join(base, "custom-runs")
+	upd := wb.UpdateSettings(app.UpdateSettingsRequest{DefaultRunsDir: &customParent})
+	if upd.Error != nil || upd.Settings == nil || upd.Settings.EffectiveDefaultRunsDir != customParent {
+		t.Fatalf("UpdateSettings failed: %+v", upd)
+	}
+	gotSettings := wb.GetSettings()
+	if gotSettings.Error != nil || gotSettings.Settings == nil || gotSettings.Settings.DefaultRunsDir != customParent {
+		t.Fatalf("GetSettings failed: %+v", gotSettings)
+	}
+
+	sugg := wb.SuggestRunDir(app.SuggestRunDirRequest{Repo: repo})
+	if sugg.Error != nil || sugg.Suggestion == nil || !strings.HasPrefix(strings.ToLower(sugg.Suggestion.RunDir), strings.ToLower(customParent)) {
+		t.Fatalf("SuggestRunDir failed: %+v", sugg)
+	}
+
+	// Init 省略 OutDir，自动落入默认目录并加入运行列表。
+	initRes := wb.Init(app.InitRequest{Repo: repo, Task: &task})
+	if initRes.Error != nil || initRes.View == nil {
+		t.Fatalf("Init without OutDir failed: %+v", initRes)
+	}
+
+	listed := wb.ListRuns(app.ListRunsRequest{Repo: repo})
+	if listed.Error != nil || listed.Result == nil || len(listed.Result.Runs) != 1 || len(listed.Result.Projects) != 1 {
+		t.Fatalf("ListRuns unexpected result: %+v", listed)
+	}
+	if listed.Result.Runs[0].Source != "both" {
+		t.Fatalf("expected source=both, got %q", listed.Result.Runs[0].Source)
+	}
+
+	// ForgetRun 仅移出索引，不删除磁盘目录。
+	if fg := wb.ForgetRun(initRes.View.RunDir); fg.Error != nil {
+		t.Fatalf("ForgetRun failed: %+v", fg)
+	}
+	if _, err := os.Stat(initRes.View.RunDir); err != nil {
+		t.Fatalf("ForgetRun must not delete disk dir: %v", err)
+	}
+}

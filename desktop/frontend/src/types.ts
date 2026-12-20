@@ -217,7 +217,8 @@ export interface AgentAvailability {
 
 export interface InitRequest {
   repo: string;
-  out_dir: string;
+  out_dir?: string;
+  parent_dir?: string;
   source?: string;
   task?: Task;
   spec_path?: string;
@@ -379,4 +380,96 @@ export interface PathResponse {
 
 export interface CancelResponse {
   cancelled: boolean;
+}
+
+export type StatusBucket =
+  | "needs_attention"
+  | "running"
+  | "completed"
+  | "stopped"
+  | "missing";
+
+export interface WorkbenchSettings {
+  default_runs_dir: string;
+  effective_default_runs_dir: string;
+  scan_roots?: string[];
+  index_path?: string;
+}
+
+export interface UpdateSettingsRequest {
+  default_runs_dir?: string;
+  scan_roots?: string[];
+}
+
+export interface RunSummary {
+  run_dir: string;
+  repo?: string;
+  repo_name?: string;
+  run_id?: string;
+  brief?: string;
+  stage?: Stage;
+  gate?: Gate;
+  stop_reason?: string;
+  roles: RoleBindings;
+  plan_revision: number;
+  attempt_count: number;
+  attempt_limit: number;
+  failed_attempts: number;
+  status_bucket: StatusBucket;
+  lock: LockInfo;
+  updated_at?: string;
+  last_opened_at?: string;
+  source: "recent" | "scan" | "both" | string;
+  pinned?: boolean;
+  missing?: boolean;
+  error?: AppError;
+}
+
+export interface ProjectGroup {
+  repo: string;
+  repo_name: string;
+  runs: RunSummary[];
+  needs_attention: number;
+  running: number;
+  completed: number;
+  latest_activity?: string;
+}
+
+export interface ListRunsRequest {
+  repo?: string;
+  scan_dirs?: string[];
+  include_missing?: boolean;
+}
+
+export interface ListRunsResult {
+  runs: RunSummary[];
+  projects: ProjectGroup[];
+  settings: WorkbenchSettings;
+}
+
+export interface RunsResponse {
+  result?: ListRunsResult;
+  error?: AppError;
+}
+
+export interface SettingsResponse {
+  settings?: WorkbenchSettings;
+  error?: AppError;
+}
+
+export interface SuggestRunDirRequest {
+  repo: string;
+  parent_dir?: string;
+}
+
+export interface SuggestRunDirResult {
+  run_dir: string;
+  parent_dir: string;
+  repo_root: string;
+  repo_name: string;
+}
+
+export interface SuggestRunDirResponse {
+  suggestion?: SuggestRunDirResult;
+  error?: AppError;
 }

@@ -77,6 +77,24 @@ type CancelResponse struct {
 	Cancelled bool `json:"cancelled"`
 }
 
+// RunsResponse 封装运行目录双轨聚合列表、仓库分组与目录偏好。
+type RunsResponse struct {
+	Result *app.ListRunsResult `json:"result,omitempty"`
+	Error  *app.AppError       `json:"error,omitempty"`
+}
+
+// SettingsResponse 封装工作台目录偏好与生效默认根目录。
+type SettingsResponse struct {
+	Settings *app.WorkbenchSettings `json:"settings,omitempty"`
+	Error    *app.AppError          `json:"error,omitempty"`
+}
+
+// SuggestRunDirResponse 封装为指定仓库生成的建议运行输出目录。
+type SuggestRunDirResponse struct {
+	Suggestion *app.SuggestRunDirResult `json:"suggestion,omitempty"`
+	Error      *app.AppError            `json:"error,omitempty"`
+}
+
 type activeStep struct {
 	cancel context.CancelCauseFunc
 	done   chan struct{}
@@ -142,6 +160,51 @@ func (s *WorkbenchService) Inspect(runPath string) RunResponse {
 		return RunResponse{Error: toAppError("evidence", err)}
 	}
 	return RunResponse{View: &view}
+}
+
+// ListRuns 合并本地最近运行索引与浅层扫描结果，返回轻量摘要与仓库分组。
+func (s *WorkbenchService) ListRuns(req app.ListRunsRequest) RunsResponse {
+	res, err := s.svc.ListRuns(context.Background(), req)
+	if err != nil {
+		return RunsResponse{Error: toAppError("evidence", err)}
+	}
+	return RunsResponse{Result: &res}
+}
+
+// ForgetRun 仅将运行目录从最近索引移除，不删除磁盘上的运行目录或证据文件。
+func (s *WorkbenchService) ForgetRun(runDir string) SettingsResponse {
+	settings, err := s.svc.ForgetRun(runDir)
+	if err != nil {
+		return SettingsResponse{Error: toAppError("input", err)}
+	}
+	return SettingsResponse{Settings: &settings}
+}
+
+// GetSettings 读取工作台目录偏好与生效默认输出目录。
+func (s *WorkbenchService) GetSettings() SettingsResponse {
+	settings, err := s.svc.GetSettings()
+	if err != nil {
+		return SettingsResponse{Error: toAppError("evidence", err)}
+	}
+	return SettingsResponse{Settings: &settings}
+}
+
+// UpdateSettings 更新默认输出目录与额外扫描根目录。
+func (s *WorkbenchService) UpdateSettings(req app.UpdateSettingsRequest) SettingsResponse {
+	settings, err := s.svc.UpdateSettings(req)
+	if err != nil {
+		return SettingsResponse{Error: toAppError("input", err)}
+	}
+	return SettingsResponse{Settings: &settings}
+}
+
+// SuggestRunDir 为指定 Git 仓库生成不重叠、尚不存在的建议运行目录。
+func (s *WorkbenchService) SuggestRunDir(req app.SuggestRunDirRequest) SuggestRunDirResponse {
+	suggestion, err := s.svc.SuggestRunDir(context.Background(), req)
+	if err != nil {
+		return SuggestRunDirResponse{Error: toAppError("input", err)}
+	}
+	return SuggestRunDirResponse{Suggestion: &suggestion}
 }
 
 // InspectRepo 只读探测任意本地 Git 仓库的 HEAD、洁净度与已跟踪常规文件。

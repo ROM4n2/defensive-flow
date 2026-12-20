@@ -21,7 +21,21 @@ import (
 func TestMain(m *testing.M) {
 	mode := os.Getenv("DFS_WB_CLI_FAKE_CODEX")
 	if mode == "" {
-		os.Exit(m.Run())
+		cleanup := func() {}
+		if os.Getenv("DFS_FLOW_CONFIG_DIR") == "" || os.Getenv("DFS_FLOW_RUNS_DIR") == "" {
+			if dir, err := os.MkdirTemp("", "dfs-cli-test-home-*"); err == nil {
+				if os.Getenv("DFS_FLOW_CONFIG_DIR") == "" {
+					_ = os.Setenv("DFS_FLOW_CONFIG_DIR", filepath.Join(dir, "config"))
+				}
+				if os.Getenv("DFS_FLOW_RUNS_DIR") == "" {
+					_ = os.Setenv("DFS_FLOW_RUNS_DIR", filepath.Join(dir, "runs"))
+				}
+				cleanup = func() { _ = os.RemoveAll(dir) }
+			}
+		}
+		code := m.Run()
+		cleanup()
+		os.Exit(code)
 	}
 	args := os.Args[1:]
 	switch {
@@ -249,5 +263,36 @@ func TestWorkbenchCLIV4EndToEndEnvelopeContract(t *testing.T) {
 	errEnv := decodeSingleEnvelope[app.RunView](t, buf.Bytes())
 	if errEnv.OK || errEnv.Error == nil {
 		t.Fatalf("expected ok=false envelope, got %+v", errEnv)
+	}
+}
+
+func TestWorkbenchCLIDefaultOutDirAndListContract(t *testing.T) {
+	base := t.TempDir()
+	runsDir := filepath.Join(base, "runs")
+	t.Setenv("DFS_FLOW_CONFIG_DIR", filepath.Join(base, "config"))
+	t.Setenv("DFS_FLOW_RUNS_DIR", runsDir)
+
+	repo, specPath, _ := initCLITestRepo(t)
+	svc := app.NewService()
+
+	var buf bytes.Buffer
+	if err := executeWithService([]string{"wb", "init", "--repo", repo, "--spec", specPath, "--json"}, &buf, svc); err != nil {
+		t.Fatalf("wb init without --out failed: %v\n%s", err, buf.String())
+	}
+	initEnv := decodeSingleEnvelope[app.RunView](t, buf.Bytes())
+	if !initEnv.OK || initEnv.Data == nil {
+		t.Fatalf("unexpected wb init envelope: %+v", initEnv)
+	}
+	if !strings.HasPrefix(strings.ToLower(initEnv.Data.RunDir), strings.ToLower(runsDir)) {
+		t.Fatalf("expected run dir under %q, got %q", runsDir, initEnv.Data.RunDir)
+	}
+
+	buf.Reset()
+	if err := executeWithService([]string{"wb", "list", "--repo", repo, "--json"}, &buf, svc); err != nil {
+		t.Fatalf("wb list failed: %v\n%s", err, buf.String())
+	}
+	listEnv := decodeSingleEnvelope[app.ListRunsResult](t, buf.Bytes())
+	if !listEnv.OK || listEnv.Data == nil || len(listEnv.Data.Runs) != 1 || listEnv.Data.Runs[0].Source != "both" {
+		t.Fatalf("unexpected wb list envelope: %+v", listEnv)
 	}
 }
