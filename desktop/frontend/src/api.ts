@@ -10,10 +10,12 @@ import type {
   DiffResponse,
   DigestResponse,
   FileContentResponse,
+  GitGraphResponse,
   InitRequest,
   ListRunsRequest,
   LogRequest,
   LogResponse,
+  OpenTerminalRequest,
   PathResponse,
   PlanRequest,
   ProgressEvent,
@@ -31,9 +33,13 @@ import type {
   SettingsResponse,
   SpecPreviewResponse,
   StepRequest,
+  StreamEvent,
+  StreamEventsResponse,
   SuggestRunDirRequest,
   SuggestRunDirResponse,
   Task,
+  TerminalCapabilitiesResponse,
+  TerminalLaunchResponse,
   UnlockRequest,
   UnlockResponse,
   UpdateSettingsRequest,
@@ -65,6 +71,14 @@ export const workbenchApi = {
     invoke<FileContentResponse>("ReadWorkspaceFile", req),
   listRunArtifacts: (runDir: string) =>
     invoke<RunArtifactsResponse>("ListRunArtifacts", runDir),
+  readStreamEvents: (runDir: string, offset = 0, limit = 200) =>
+    invoke<StreamEventsResponse>("ReadStreamEvents", runDir, offset, limit),
+  readGitGraph: (runDir: string, limit = 80) =>
+    invoke<GitGraphResponse>("ReadGitGraph", runDir, limit),
+  getTerminalCapabilities: () =>
+    invoke<TerminalCapabilitiesResponse>("GetTerminalCapabilities"),
+  openWorktreeTerminal: (req: OpenTerminalRequest) =>
+    invoke<TerminalLaunchResponse>("OpenWorktreeTerminal", req),
   inspect: (runPath: string) => invoke<RunResponse>("Inspect", runPath),
   listRuns: (req: ListRunsRequest = {}) => invoke<RunsResponse>("ListRuns", req),
   forgetRun: (runDir: string) => invoke<SettingsResponse>("ForgetRun", runDir),
@@ -111,6 +125,15 @@ export function onUpdatedEvent(handler: (view: RunView) => void): () => void {
     const payload = Array.isArray(event.data) ? event.data[0] : event.data;
     if (payload && typeof payload === "object") {
       handler(payload as RunView);
+    }
+  });
+}
+
+export function onStreamEvent(handler: (ev: StreamEvent) => void): () => void {
+  return Events.On("workbench:stream", (event) => {
+    const payload = Array.isArray(event.data) ? event.data[0] : event.data;
+    if (payload && typeof payload === "object") {
+      handler(payload as StreamEvent);
     }
   });
 }

@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
@@ -12,6 +13,10 @@ const (
 	DefaultDiffMaxBytes = 64 * 1024
 	// HardDiffMaxBytes 限制单次读取提交补丁的硬性上限字节数（256 KiB）。
 	HardDiffMaxBytes = 256 * 1024
+	// DefaultGraphLimit 限制单次只读 Git Graph 返回的默认提交数量。
+	DefaultGraphLimit = 80
+	// HardGraphLimit 限制单次只读 Git Graph 返回的最大提交数量。
+	HardGraphLimit = 200
 )
 
 // ErrNoEdit 表示 Builder 退出后工作树没有任何变更可提交。
@@ -68,10 +73,37 @@ type Session interface {
 	CheckClean(ctx context.Context, dir, head string) error
 }
 
-// Manager 抽象 Git 仓库探测、工作树准备/恢复与只读 Diff 能力。
+// CommitGraphNode 描述只读 git log 解析出的单个提交拓扑节点。
+type CommitGraphNode struct {
+	SHA         string    `json:"sha"`
+	ShortSHA    string    `json:"short_sha"`
+	Parents     []string  `json:"parents,omitempty"`
+	Refs        []string  `json:"refs,omitempty"`
+	Author      string    `json:"author"`
+	Subject     string    `json:"subject"`
+	CommittedAt time.Time `json:"committed_at,omitzero"`
+}
+
+// GraphOptions 定义只读 Git Graph 查询范围与数量上限。
+type GraphOptions struct {
+	Limit      int
+	IncludeAll bool
+	ExtraRefs  []string
+}
+
+// CommitGraphResult 返回仓库当前 HEAD、分支及有界提交拓扑列表。
+type CommitGraphResult struct {
+	HeadSHA   string            `json:"head_sha"`
+	Branch    string            `json:"branch"`
+	Nodes     []CommitGraphNode `json:"nodes"`
+	Truncated bool              `json:"truncated"`
+}
+
+// Manager 抽象 Git 仓库探测、工作树准备/恢复与只读 Diff/Graph 能力。
 type Manager interface {
 	InspectRepo(ctx context.Context, repo string) (RepoHead, error)
 	Prepare(ctx context.Context, repo, outDir, runID string, task workflow.Task) (Session, error)
 	Open(ctx context.Context, outDir, parentSHA string, nextRound int) (Session, error)
 	ReadCommitDiff(ctx context.Context, repo, fromSHA, toSHA string, opts DiffOptions) (DiffResult, error)
+	ReadCommitGraph(ctx context.Context, repo string, opts GraphOptions) (CommitGraphResult, error)
 }

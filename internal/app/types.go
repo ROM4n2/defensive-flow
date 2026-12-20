@@ -146,9 +146,10 @@ type InitRequest struct {
 
 // PlanRequest 定义触发 Planner 生成或重规划方案的输入参数。
 type PlanRequest struct {
-	RunDir          string `json:"run_dir"`
-	OverridePlanner string `json:"override_planner,omitempty"`
-	Source          string `json:"source,omitempty"`
+	RunDir          string     `json:"run_dir"`
+	OverridePlanner string     `json:"override_planner,omitempty"`
+	Source          string     `json:"source,omitempty"`
+	OnStream        StreamSink `json:"-"`
 }
 
 // ConfirmPlanRequest 定义人工拍板方案的输入参数。
@@ -167,11 +168,12 @@ type ReturnPlanRequest struct {
 
 // StepRequest 定义在 build 阶段执行单轮 Builder -> Commit -> Verify -> (可选 Review) 的输入参数。
 type StepRequest struct {
-	RunDir           string `json:"run_dir"`
-	OverrideBuilder  string `json:"override_builder,omitempty"`
-	OverrideReviewer string `json:"override_reviewer,omitempty"`
-	SkipReviewer     bool   `json:"skip_reviewer,omitempty"`
-	Source           string `json:"source,omitempty"`
+	RunDir           string     `json:"run_dir"`
+	OverrideBuilder  string     `json:"override_builder,omitempty"`
+	OverrideReviewer string     `json:"override_reviewer,omitempty"`
+	SkipReviewer     bool       `json:"skip_reviewer,omitempty"`
+	Source           string     `json:"source,omitempty"`
+	OnStream         StreamSink `json:"-"`
 }
 
 // ReturnRequest 定义在交付或失败复核闸门人工退回候选的输入参数。
@@ -272,6 +274,7 @@ type Dependencies struct {
 	Starter        proc.Starter
 	IndexStore     RunIndexStore
 	AgentStore     AgentConfigStore
+	Terminal       TerminalPort
 	RunSources     []RunSource
 	DefaultRunsDir string
 }

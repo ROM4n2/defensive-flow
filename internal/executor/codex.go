@@ -81,9 +81,15 @@ func (c *Codex) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, er
 	}
 
 	args := codexRoleArgs(req)
-	var outBuf bytes.Buffer
-	var stdout io.Writer = &outBuf
-	if req.DiagnosticLog != nil {
+	var (
+		outBuf bytes.Buffer
+		stdout io.Writer = &outBuf
+		sw     *lineStreamWriter
+	)
+	if req.OnEvent != nil {
+		sw = newCodexStreamWriter(req)
+		stdout = sw
+	} else if req.DiagnosticLog != nil {
 		stdout = io.MultiWriter(&outBuf, req.DiagnosticLog)
 	}
 	var stdin io.Reader
@@ -102,7 +108,12 @@ func (c *Codex) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, er
 		CeilingTimeout: ceiling,
 		GracePeriod:    2 * time.Second,
 	})
-	out.Text = outBuf.String()
+	if sw != nil {
+		sw.Flush()
+		out.Text = sw.Text()
+	} else {
+		out.Text = outBuf.String()
+	}
 	if err != nil {
 		if res.Fault == proc.FaultCancelled || res.Fault == proc.FaultIdleTimeout || res.Fault == proc.FaultCeilingTimeout {
 			return out, err
@@ -128,6 +139,9 @@ func codexRoleArgs(req InvokeRequest) []string {
 		sandbox = "workspace-write"
 	}
 	args := []string{"exec", "--ephemeral", "--sandbox", sandbox, "-C", req.WorkDir}
+	if req.OnEvent != nil {
+		args = append(args, "--json")
+	}
 	if req.Profile.Model != "" {
 		args = append(args, "-m", req.Profile.Model)
 	}

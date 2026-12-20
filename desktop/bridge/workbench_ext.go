@@ -43,6 +43,30 @@ type RunArtifactsResponse struct {
 	Error  *app.AppError           `json:"error,omitempty"`
 }
 
+// StreamEventsResponse 封装分页回放的结构化执行事件流。
+type StreamEventsResponse struct {
+	Stream *app.StreamEventsView `json:"stream,omitempty"`
+	Error  *app.AppError         `json:"error,omitempty"`
+}
+
+// GitGraphResponse 封装基于只读 git log 的提交拓扑与状态叠加视图。
+type GitGraphResponse struct {
+	Graph *app.GitGraphView `json:"graph,omitempty"`
+	Error *app.AppError     `json:"error,omitempty"`
+}
+
+// TerminalCapabilitiesResponse 封装当前终端适配器能力描述。
+type TerminalCapabilitiesResponse struct {
+	Capabilities *app.TerminalCapabilities `json:"capabilities,omitempty"`
+	Error        *app.AppError             `json:"error,omitempty"`
+}
+
+// TerminalLaunchResponse 封装外部终端启动结果。
+type TerminalLaunchResponse struct {
+	Launch *app.TerminalLaunchResult `json:"launch,omitempty"`
+	Error  *app.AppError             `json:"error,omitempty"`
+}
+
 // ListAgents 返回内置与自定义 Agent 探测列表及默认角色绑定。
 func (s *WorkbenchService) ListAgents() AgentsCatalogResponse {
 	res, err := s.svc.ListAgents(context.Background())
@@ -114,6 +138,9 @@ func (s *WorkbenchService) SendRoleMessage(req app.RoleMessageRequest) RoleMessa
 		close(entry.done)
 	}()
 
+	req.OnStream = func(ev app.StreamEvent) {
+		s.emitEvent(eventWorkbenchStream, ev)
+	}
 	res, sendErr := s.svc.SendRoleMessage(ctx, req, func(ev app.ProgressEvent) {
 		s.emitEvent(eventWorkbenchProgress, ev)
 	})
@@ -149,4 +176,37 @@ func (s *WorkbenchService) ListRunArtifacts(runDir string) RunArtifactsResponse 
 		return RunArtifactsResponse{Error: toAppError("evidence", err)}
 	}
 	return RunArtifactsResponse{Result: &res}
+}
+
+// ReadStreamEvents 只读分页回放运行目录中的结构化执行事件流。
+func (s *WorkbenchService) ReadStreamEvents(runDir string, offset int64, limit int) StreamEventsResponse {
+	res, err := s.svc.ReadStreamEvents(runDir, offset, limit)
+	if err != nil {
+		return StreamEventsResponse{Error: toAppError("evidence", err)}
+	}
+	return StreamEventsResponse{Stream: &res}
+}
+
+// ReadGitGraph 返回仓库纯 Git Graph 提交拓扑与运行候选叠加视图。
+func (s *WorkbenchService) ReadGitGraph(runDir string, limit int) GitGraphResponse {
+	res, err := s.svc.ReadGitGraph(context.Background(), runDir, limit)
+	if err != nil {
+		return GitGraphResponse{Error: toAppError("git", err)}
+	}
+	return GitGraphResponse{Graph: &res}
+}
+
+// GetTerminalCapabilities 返回当前终端适配器能力描述。
+func (s *WorkbenchService) GetTerminalCapabilities() TerminalCapabilitiesResponse {
+	caps := s.svc.GetTerminalCapabilities()
+	return TerminalCapabilitiesResponse{Capabilities: &caps}
+}
+
+// OpenWorktreeTerminal 通过可插拔终端端口打开隔离工作树或源仓库外部终端。
+func (s *WorkbenchService) OpenWorktreeTerminal(req app.OpenTerminalRequest) TerminalLaunchResponse {
+	res, err := s.svc.OpenWorktreeTerminal(context.Background(), req)
+	if err != nil {
+		return TerminalLaunchResponse{Error: toAppError("environment", err)}
+	}
+	return TerminalLaunchResponse{Launch: &res}
 }

@@ -60,6 +60,9 @@ func claudeRoleArgs(req InvokeRequest) []string {
 	if req.Profile.Model != "" {
 		args = append(args, "--model", req.Profile.Model)
 	}
+	if req.OnEvent != nil {
+		args = append(args, "--output-format", "stream-json", "--verbose")
+	}
 	return args
 }
 
@@ -112,9 +115,15 @@ func (c *Claude) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, e
 		return out, fmt.Errorf("claude auth: not logged in or invalid status")
 	}
 
-	var outBuf bytes.Buffer
-	var stdout io.Writer = &outBuf
-	if req.DiagnosticLog != nil {
+	var (
+		outBuf bytes.Buffer
+		stdout io.Writer = &outBuf
+		sw     *lineStreamWriter
+	)
+	if req.OnEvent != nil {
+		sw = newClaudeStreamWriter(req)
+		stdout = sw
+	} else if req.DiagnosticLog != nil {
 		stdout = io.MultiWriter(&outBuf, req.DiagnosticLog)
 	}
 	res, err = c.runner.Run(ctx, proc.Spec{
@@ -129,7 +138,12 @@ func (c *Claude) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, e
 		CeilingTimeout: ceiling,
 		GracePeriod:    2 * time.Second,
 	})
-	out.Text = outBuf.String()
+	if sw != nil {
+		sw.Flush()
+		out.Text = sw.Text()
+	} else {
+		out.Text = outBuf.String()
+	}
 	if err != nil {
 		if res.Fault == proc.FaultCancelled || res.Fault == proc.FaultIdleTimeout || res.Fault == proc.FaultCeilingTimeout {
 			return out, err

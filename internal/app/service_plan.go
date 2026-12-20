@@ -81,6 +81,7 @@ func (s *Service) RunPlan(ctx context.Context, req PlanRequest, sink EventSink) 
 		Permission:    executor.PermReadOnly,
 		Prompt:        buildPlannerPrompt(loaded.task, prevFeedback),
 		DiagnosticLog: diagFile,
+		OnEvent:       s.makeStreamHandler(resolvedDir, workflow.RolePlanner, prof.ID, req.OnStream),
 	})
 	_ = errors.Join(diagFile.Sync(), diagFile.Close())
 	if invErr != nil {

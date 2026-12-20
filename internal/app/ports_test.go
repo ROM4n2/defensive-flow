@@ -33,6 +33,9 @@ func (f fakeWS) Open(context.Context, string, string, int) (workspace.Session, e
 func (f fakeWS) ReadCommitDiff(context.Context, string, string, string, workspace.DiffOptions) (workspace.DiffResult, error) {
 	return workspace.DiffResult{}, nil
 }
+func (f fakeWS) ReadCommitGraph(context.Context, string, workspace.GraphOptions) (workspace.CommitGraphResult, error) {
+	return workspace.CommitGraphResult{}, nil
+}
 
 type fakeSess struct {
 	root   string
