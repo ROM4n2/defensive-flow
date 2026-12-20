@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ROM4n2/defensive-flow/internal/app"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
 type bridgeEvent struct {
@@ -192,5 +193,101 @@ func TestWorkbenchServiceCatalogAndDefaultDirContract(t *testing.T) {
 	}
 	if _, err := os.Stat(initRes.View.RunDir); err != nil {
 		t.Fatalf("ForgetRun must not delete disk dir: %v", err)
+	}
+}
+
+func TestWorkbenchServiceInteractiveContracts(t *testing.T) {
+	installBridgeFakeCodex(t, "ok")
+	base := t.TempDir()
+	t.Setenv("DFS_FLOW_CONFIG_DIR", filepath.Join(base, "config"))
+	t.Setenv("DFS_FLOW_RUNS_DIR", filepath.Join(base, "runs"))
+
+	repo, outDir, task := makeDesktopFixture(t)
+	if err := os.MkdirAll(filepath.Join(repo, "docs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "docs", "api.md"), []byte("# API\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 1x1 PNG
+	pngBytes := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+		0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0,
+		0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+		0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+	}
+	if err := os.WriteFile(filepath.Join(repo, "docs", "shot.png"), pngBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	wb, _, _ := newContractService(t)
+
+	// Agent CRUD + default roles.
+	cat := wb.ListAgents()
+	if cat.Error != nil || cat.Result == nil || len(cat.Result.Agents) < 4 {
+		t.Fatalf("ListAgents failed: %+v", cat)
+	}
+	custom := app.AgentProfile{
+		ID:       "bridge-acp",
+		Label:    "Bridge ACP",
+		Protocol: "acp",
+		Driver:   "acp",
+		Command:  os.Args[0],
+		Args:     []string{"acp"},
+		Roles:    []workflow.Role{workflow.RolePlanner, workflow.RoleBuilder, workflow.RoleReviewer},
+	}
+	if saved := wb.SaveCustomAgent(custom); saved.Error != nil || saved.Result == nil {
+		t.Fatalf("SaveCustomAgent failed: %+v", saved)
+	}
+	if upd := wb.UpdateDefaultRoles(workflow.RoleBindings{Planner: "bridge-acp", Builder: "codex-cli", Reviewer: "claude-cli"}); upd.Error != nil {
+		t.Fatalf("UpdateDefaultRoles failed: %+v", upd)
+	}
+	if upd := wb.UpdateDefaultRoles(app.DefaultRoleBindings()); upd.Error != nil {
+		t.Fatalf("reset UpdateDefaultRoles failed: %+v", upd)
+	}
+	if del := wb.DeleteCustomAgent("bridge-acp"); del.Error != nil {
+		t.Fatalf("DeleteCustomAgent failed: %+v", del)
+	}
+
+	// Dialogue chat + RevisePlan.
+	if res := wb.Init(app.InitRequest{Repo: repo, OutDir: outDir, Task: &task}); res.Error != nil {
+		t.Fatalf("Init failed: %+v", res)
+	}
+	if res := wb.RunPlan(app.PlanRequest{RunDir: outDir}); res.Error != nil {
+		t.Fatalf("RunPlan failed: %+v", res)
+	}
+	chat := wb.SendRoleMessage(app.RoleMessageRequest{RunDir: outDir, Role: workflow.RolePlanner, Message: "为什么这么拆？"})
+	if chat.Error != nil || chat.Result == nil || chat.Result.Reply.Kind != "chat" {
+		t.Fatalf("SendRoleMessage chat failed: %+v", chat)
+	}
+	rev := wb.SendRoleMessage(app.RoleMessageRequest{RunDir: outDir, Role: workflow.RolePlanner, Message: "补充测试项", RevisePlan: true})
+	if rev.Error != nil || rev.Result == nil || rev.Result.Reply.PlanRevision != 2 {
+		t.Fatalf("SendRoleMessage revise failed: %+v", rev)
+	}
+	dv := wb.ReadDialogue(outDir)
+	if dv.Error != nil || dv.Dialogue == nil || len(dv.Dialogue.Messages) != 4 {
+		t.Fatalf("ReadDialogue unexpected: %+v", dv)
+	}
+
+	// Workspace files + code/image preview + traversal rejection + artifacts summary.
+	files := wb.ListWorkspaceFiles(app.WorkspaceFilesRequest{RunDir: outDir})
+	if files.Error != nil || files.Result == nil || len(files.Result.Entries) == 0 {
+		t.Fatalf("ListWorkspaceFiles failed: %+v", files)
+	}
+	code := wb.ReadWorkspaceFile(app.ReadFileRequest{Scope: "repo", RunDir: outDir, Path: "docs/api.md"})
+	if code.Error != nil || code.File == nil || code.File.Kind != "markdown" {
+		t.Fatalf("ReadWorkspaceFile markdown failed: %+v", code)
+	}
+	img := wb.ReadWorkspaceFile(app.ReadFileRequest{Scope: "repo", RunDir: outDir, Path: "docs/shot.png"})
+	if img.Error != nil || img.File == nil || img.File.Kind != "image" || img.File.DataBase64 == "" {
+		t.Fatalf("ReadWorkspaceFile image failed: %+v", img)
+	}
+	if bad := wb.ReadWorkspaceFile(app.ReadFileRequest{Scope: "repo", RunDir: outDir, Path: "../escape.txt"}); bad.Error == nil {
+		t.Fatalf("expected traversal rejection, got %+v", bad)
+	}
+	arts := wb.ListRunArtifacts(outDir)
+	if arts.Error != nil || arts.Result == nil || arts.Result.Summary.PlanRevision != 2 {
+		t.Fatalf("ListRunArtifacts failed: %+v", arts)
 	}
 }

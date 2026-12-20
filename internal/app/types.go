@@ -271,6 +271,7 @@ type Dependencies struct {
 	Proc           proc.Runner
 	Starter        proc.Starter
 	IndexStore     RunIndexStore
+	AgentStore     AgentConfigStore
 	RunSources     []RunSource
 	DefaultRunsDir string
 }

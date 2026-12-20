@@ -473,3 +473,159 @@ export interface SuggestRunDirResponse {
   suggestion?: SuggestRunDirResult;
   error?: AppError;
 }
+
+export interface AgentEntry {
+  profile: AgentProfile;
+  builtin: boolean;
+  available: boolean;
+  resolved_path?: string;
+  error?: string;
+}
+
+export interface AgentsCatalogResult {
+  agents: AgentEntry[];
+  default_roles: RoleBindings;
+  config_path?: string;
+}
+
+export interface AgentsCatalogResponse {
+  result?: AgentsCatalogResult;
+  error?: AppError;
+}
+
+export interface DialogueMessage {
+  id: string;
+  sender: "user" | "agent" | string;
+  role: Role;
+  profile_id?: string;
+  kind: "chat" | "plan_revision" | string;
+  content: string;
+  artifact?: string;
+  plan_revision?: number;
+  created_at: string;
+}
+
+export interface DialogueView {
+  run_dir: string;
+  messages: DialogueMessage[];
+}
+
+export interface DialogueResponse {
+  dialogue?: DialogueView;
+  error?: AppError;
+}
+
+export interface RoleMessageRequest {
+  run_dir: string;
+  role?: Role;
+  message: string;
+  override_profile?: string;
+  revise_plan?: boolean;
+  source?: string;
+}
+
+export interface RoleMessageResult {
+  view: RunView;
+  messages: DialogueMessage[];
+  reply: DialogueMessage;
+}
+
+export interface RoleMessageResponse {
+  result?: RoleMessageResult;
+  error?: AppError;
+}
+
+export interface WorkspaceFilesRequest {
+  run_dir?: string;
+  repo?: string;
+  dir?: string;
+  query?: string;
+}
+
+export interface WorkspaceFileEntry {
+  path: string;
+  name: string;
+  is_dir: boolean;
+  size: number;
+  ext?: string;
+  kind: string;
+  modified_at?: string;
+}
+
+export interface WorkspaceFilesResult {
+  root: string;
+  dir?: string;
+  entries: WorkspaceFileEntry[];
+  truncated: boolean;
+}
+
+export interface WorkspaceFilesResponse {
+  result?: WorkspaceFilesResult;
+  error?: AppError;
+}
+
+export type FileScope = "repo" | "run";
+export type FileKind = "code" | "markdown" | "json" | "image" | "text" | "binary";
+
+export interface ReadFileRequest {
+  scope: FileScope;
+  run_dir?: string;
+  repo?: string;
+  path: string;
+}
+
+export interface FileContentView {
+  scope: FileScope;
+  path: string;
+  name: string;
+  kind: FileKind;
+  language?: string;
+  mime_type?: string;
+  content?: string;
+  data_base64?: string;
+  total_bytes: number;
+  truncated: boolean;
+  binary: boolean;
+}
+
+export interface FileContentResponse {
+  file?: FileContentView;
+  error?: AppError;
+}
+
+export type ArtifactCategory = "plan" | "doc" | "image" | "review" | "contract" | "output";
+
+export interface ArtifactItem {
+  scope: FileScope;
+  path: string;
+  title: string;
+  category: ArtifactCategory;
+  kind: string;
+  size: number;
+  updated_at?: string;
+}
+
+export interface RunSummaryDigest {
+  stage: Stage;
+  gate?: Gate;
+  brief: string;
+  acceptance: string;
+  plan_revision: number;
+  attempt_count: number;
+  candidate?: string;
+  latest_verify_passed?: boolean;
+  latest_review_verdict?: string;
+  latest_review_summary?: string;
+}
+
+export interface RunArtifactsResult {
+  run_dir: string;
+  repo?: string;
+  summary: RunSummaryDigest;
+  artifacts: ArtifactItem[];
+}
+
+export interface RunArtifactsResponse {
+  result?: RunArtifactsResult;
+  error?: AppError;
+}
