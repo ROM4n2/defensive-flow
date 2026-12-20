@@ -7,6 +7,7 @@ import type {
   DiffResponse,
   DigestResponse,
   InitRequest,
+  ListRunsRequest,
   LogRequest,
   LogResponse,
   PathResponse,
@@ -16,12 +17,17 @@ import type {
   ReturnPlanRequest,
   ReturnRequest,
   RunResponse,
+  RunsResponse,
   RunView,
+  SettingsResponse,
   SpecPreviewResponse,
   StepRequest,
+  SuggestRunDirRequest,
+  SuggestRunDirResponse,
   Task,
   UnlockRequest,
-  UnlockResponse
+  UnlockResponse,
+  UpdateSettingsRequest
 } from "./types";
 
 const SERVICE = "github.com/ROM4n2/defensive-flow/desktop/bridge.WorkbenchService";
@@ -33,6 +39,13 @@ async function invoke<T>(method: string, ...args: unknown[]): Promise<T> {
 export const workbenchApi = {
   probeAgents: () => invoke<AgentsResponse>("ProbeAgents"),
   inspect: (runPath: string) => invoke<RunResponse>("Inspect", runPath),
+  listRuns: (req: ListRunsRequest = {}) => invoke<RunsResponse>("ListRuns", req),
+  forgetRun: (runDir: string) => invoke<SettingsResponse>("ForgetRun", runDir),
+  getSettings: () => invoke<SettingsResponse>("GetSettings"),
+  updateSettings: (req: UpdateSettingsRequest) =>
+    invoke<SettingsResponse>("UpdateSettings", req),
+  suggestRunDir: (req: SuggestRunDirRequest) =>
+    invoke<SuggestRunDirResponse>("SuggestRunDir", req),
   inspectRepo: (repo: string) => invoke<RepoResponse>("InspectRepo", repo),
   previewSpecFile: (specPath: string) =>
     invoke<SpecPreviewResponse>("PreviewSpecFile", specPath),

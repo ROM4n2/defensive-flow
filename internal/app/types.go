@@ -134,12 +134,14 @@ type AgentProfile = executor.AgentProfile
 type AgentAvailability = executor.AgentAvailability
 
 // InitRequest 定义初始化 schema_version = 4 工作台运行目录的输入参数。
+// OutDir 为空时依次按 ParentDir、索引 default_runs_dir、OS 本地默认目录自动生成新目录。
 type InitRequest struct {
-	Repo     string         `json:"repo"`
-	OutDir   string         `json:"out_dir"`
-	Source   string         `json:"source,omitempty"`
-	Task     *workflow.Task `json:"task,omitempty"`
-	SpecPath string         `json:"spec_path,omitempty"`
+	Repo      string         `json:"repo"`
+	OutDir    string         `json:"out_dir,omitempty"`
+	ParentDir string         `json:"parent_dir,omitempty"`
+	Source    string         `json:"source,omitempty"`
+	Task      *workflow.Task `json:"task,omitempty"`
+	SpecPath  string         `json:"spec_path,omitempty"`
 }
 
 // PlanRequest 定义触发 Planner 生成或重规划方案的输入参数。
@@ -262,12 +264,15 @@ type EventSink func(ProgressEvent)
 
 // Dependencies 定义 app.Service 可注入的底层插槽依赖。
 type Dependencies struct {
-	Workspaces workspace.Manager
-	Profiles   *executor.ProfileRegistry
-	Invoker    executor.Invoker
-	Verifiers  verifier.Verifier
-	Proc       proc.Runner
-	Starter    proc.Starter
+	Workspaces     workspace.Manager
+	Profiles       *executor.ProfileRegistry
+	Invoker        executor.Invoker
+	Verifiers      verifier.Verifier
+	Proc           proc.Runner
+	Starter        proc.Starter
+	IndexStore     RunIndexStore
+	RunSources     []RunSource
+	DefaultRunsDir string
 }
 
 type workbenchSnapshot struct {

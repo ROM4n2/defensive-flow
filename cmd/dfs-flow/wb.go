@@ -17,7 +17,7 @@ import (
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
-const wbUsage = "wb <repo|agents|init|plan|confirm-plan|return-plan|step|diff|logs|deliver|return|inspect|unlock> [flags]"
+const wbUsage = "wb <repo|agents|list|init|plan|confirm-plan|return-plan|step|diff|logs|deliver|return|inspect|unlock> [flags]"
 
 const repoQueryTimeout = 30 * time.Second
 
@@ -55,6 +55,8 @@ func runWorkbenchCLI(ctx context.Context, args []string, out io.Writer, svc *app
 		return wbRepo(ctx, args[1:], out, svc)
 	case "agents":
 		return wbAgents(ctx, args[1:], out, svc)
+	case "list":
+		return wbList(ctx, args[1:], out, svc)
 	case "init":
 		return wbInit(ctx, args[1:], out, svc)
 	case "inspect":
@@ -113,11 +115,34 @@ func wbAgents(ctx context.Context, args []string, out io.Writer, svc *app.Servic
 	return emitWorkbenchResult(out, "wb agents", *asJSON, avail, false, nil, writeAgentsText)
 }
 
+func wbList(ctx context.Context, args []string, out io.Writer, svc *app.Service) error {
+	fs := flag.NewFlagSet("wb list", flag.ContinueOnError)
+	repo := fs.String("repo", "", "filter by repository path")
+	var scanDirs multiStringFlag
+	fs.Var(&scanDirs, "scan", "extra directory to scan for runs (repeatable)")
+	includeMissing := fs.Bool("include-missing", false, "include missing entries from recent index")
+	asJSON := fs.Bool("json", false, "emit JSON")
+	wantJSON, err := parseWorkbenchFlags(fs, args)
+	if err != nil {
+		return emitWorkbenchInputError(out, "wb list", wantJSON || *asJSON, err)
+	}
+	if fs.NArg() != 0 {
+		return emitWorkbenchInputError(out, "wb list", wantJSON || *asJSON, errors.New("usage: dfs-flow wb list [--repo REPO] [--scan DIR]... [--include-missing] [--json]"))
+	}
+	res, err := svc.ListRuns(ctx, app.ListRunsRequest{
+		Repo:           *repo,
+		ScanDirs:       []string(scanDirs),
+		IncludeMissing: *includeMissing,
+	})
+	return emitWorkbenchResult(out, "wb list", *asJSON, res, false, err, writeRunListText)
+}
+
 func wbInit(ctx context.Context, args []string, out io.Writer, svc *app.Service) error {
 	fs := flag.NewFlagSet("wb init", flag.ContinueOnError)
 	repo := fs.String("repo", "", "repository")
 	spec := fs.String("spec", "", "task.json path (schema_version=4)")
-	outDir := fs.String("out", "", "new run directory")
+	outDir := fs.String("out", "", "new run directory (optional; defaults to configured runs root)")
+	parentDir := fs.String("parent-dir", "", "optional parent directory when --out is omitted")
 	brief := fs.String("brief", "", "task brief")
 	acceptance := fs.String("acceptance", "", "acceptance criteria")
 	baseSHA := fs.String("base-sha", "", "base commit SHA (default: repo HEAD)")
@@ -138,14 +163,15 @@ func wbInit(ctx context.Context, args []string, out io.Writer, svc *app.Service)
 	if err != nil {
 		return emitWorkbenchInputError(out, "wb init", wantJSON || *asJSON, err)
 	}
-	if fs.NArg() != 0 || *repo == "" || *outDir == "" {
-		return emitWorkbenchInputError(out, "wb init", wantJSON || *asJSON, errors.New("usage: dfs-flow wb init --repo REPO --out NEW_DIR (--spec TASK | --brief ... --acceptance ... --planner ... --builder ... --verify-cmd ...) [--json]"))
+	if fs.NArg() != 0 || *repo == "" {
+		return emitWorkbenchInputError(out, "wb init", wantJSON || *asJSON, errors.New("usage: dfs-flow wb init --repo REPO [--out NEW_DIR | --parent-dir DIR] (--spec TASK | --brief ... --acceptance ... --planner ... --builder ... --verify-cmd ...) [--json]"))
 	}
 	req := app.InitRequest{
-		Repo:     *repo,
-		OutDir:   *outDir,
-		Source:   "cli",
-		SpecPath: *spec,
+		Repo:      *repo,
+		OutDir:    *outDir,
+		ParentDir: *parentDir,
+		Source:    "cli",
+		SpecPath:  *spec,
 	}
 	if *spec == "" {
 		req.Task = &workflow.Task{
@@ -511,6 +537,16 @@ func writeAgentsText(out io.Writer, avail []app.AgentAvailability) error {
 			detail = a.ResolvedPath
 		}
 		if _, err := fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\n", a.Profile.ID, a.Profile.Protocol, a.Profile.Driver, status, detail); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeRunListText(out io.Writer, res app.ListRunsResult) error {
+	for _, r := range res.Runs {
+		if _, err := fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\t%s\n",
+			r.StatusBucket, r.Source, r.RepoName, r.Stage, r.Brief, r.RunDir); err != nil {
 			return err
 		}
 	}
