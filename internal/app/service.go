@@ -29,6 +29,7 @@ type Service struct {
 	starter          proc.Starter
 	indexStore       RunIndexStore
 	agentStore       AgentConfigStore
+	terminal         TerminalPort
 	runSources       []RunSource
 	defaultRunsDir   string
 	now              func() time.Time
@@ -78,6 +79,10 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 	if agentStore == nil {
 		agentStore = NewFileAgentConfigStore("")
 	}
+	terminal := deps.Terminal
+	if terminal == nil {
+		terminal = NewExternalTerminal(nil)
+	}
 	svc := &Service{
 		workspaces:     ws,
 		profiles:       profiles,
@@ -87,6 +92,7 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 		starter:        starter,
 		indexStore:     idxStore,
 		agentStore:     agentStore,
+		terminal:       terminal,
 		defaultRunsDir: strings.TrimSpace(deps.DefaultRunsDir),
 		now:            func() time.Time { return time.Now().UTC() },
 		hostname:       os.Hostname,
@@ -116,6 +122,7 @@ type stepContext struct {
 	feedback         string
 	planMarkdown     string
 	emit             func(kind, message string, stage workflow.Stage, gate workflow.Gate)
+	onStream         StreamSink
 }
 
 // ExecuteStep 在 build 阶段执行受控单轮 Builder -> Commit -> Verify -> (可选 Review)。
@@ -275,6 +282,7 @@ func (s *Service) prepareStepContext(resolvedDir string, loaded loadedWorkbench,
 		feedback:        feedback,
 		planMarkdown:    planMarkdown,
 		emit:            emit,
+		onStream:        req.OnStream,
 	}, nil
 }
 
@@ -307,6 +315,7 @@ func (s *Service) runBuilderAndCommit(ctx context.Context, sess workspace.Sessio
 		Prompt:        buildBuilderPrompt(sc.task, sc.planMarkdown, sc.feedback),
 		AllowedScope:  sc.task.Scope,
 		DiagnosticLog: logFile,
+		OnEvent:       s.makeStreamHandler(sc.runDir, workflow.RoleBuilder, sc.builderProfile.ID, sc.onStream),
 	})
 	if closeErr := errors.Join(logFile.Sync(), logFile.Close()); closeErr != nil {
 		return "", diagPath, "evidence", errors.Join(closeErr, editErr)
@@ -430,6 +439,7 @@ func (s *Service) commitStepOutcome(ctx context.Context, sc *stepContext, key wo
 			Permission:    executor.PermReadOnly,
 			Prompt:        buildReviewerPrompt(sc.task, key.Candidate, outcome.Report.Evidence, diffRes.Patch),
 			DiagnosticLog: revLog,
+			OnEvent:       s.makeStreamHandler(sc.runDir, workflow.RoleReviewer, sc.reviewerProfile.ID, sc.onStream),
 			BaseSHA:       sc.task.BaseSHA,
 			CandidateSHA:  key.Candidate,
 		})

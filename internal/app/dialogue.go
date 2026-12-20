@@ -62,6 +62,7 @@ type RoleMessageRequest struct {
 	OverrideProfile string        `json:"override_profile,omitempty"`
 	RevisePlan      bool          `json:"revise_plan,omitempty"`
 	Source          string        `json:"source,omitempty"`
+	OnStream        StreamSink    `json:"-"`
 }
 
 // RoleMessageResult 返回发送消息后的最新运行视图、完整对话记录与本次回复消息。
@@ -196,9 +197,9 @@ func (s *Service) SendRoleMessage(ctx context.Context, req RoleMessageRequest, s
 	}
 
 	if req.RevisePlan {
-		return s.sendPlanRevisionMessage(ctx, resolvedDir, loaded, df, prof, msg, sink)
+		return s.sendPlanRevisionMessage(ctx, resolvedDir, loaded, df, prof, msg, sink, req.OnStream)
 	}
-	return s.sendReadOnlyChatMessage(ctx, resolvedDir, loaded, df, role, prof, msg, sink)
+	return s.sendReadOnlyChatMessage(ctx, resolvedDir, loaded, df, role, prof, msg, sink, req.OnStream)
 }
 
 func (s *Service) sendPlanRevisionMessage(
@@ -209,6 +210,7 @@ func (s *Service) sendPlanRevisionMessage(
 	prof executor.AgentProfile,
 	msg string,
 	sink EventSink,
+	onStream StreamSink,
 ) (RoleMessageResult, error) {
 	snap := loaded.snap
 	if snap.StopReason != "" {
@@ -254,6 +256,7 @@ func (s *Service) sendPlanRevisionMessage(
 		Permission:    executor.PermReadOnly,
 		Prompt:        prompt,
 		DiagnosticLog: diagFile,
+		OnEvent:       s.makeStreamHandler(resolvedDir, workflow.RolePlanner, prof.ID, onStream),
 	})
 	_ = errors.Join(diagFile.Sync(), diagFile.Close())
 	if invErr != nil {
@@ -314,6 +317,7 @@ func (s *Service) sendReadOnlyChatMessage(
 	prof executor.AgentProfile,
 	msg string,
 	sink EventSink,
+	onStream StreamSink,
 ) (RoleMessageResult, error) {
 	if sink != nil {
 		sink(ProgressEvent{
@@ -329,6 +333,7 @@ func (s *Service) sendReadOnlyChatMessage(
 		WorkDir:    loaded.snap.Repo,
 		Permission: executor.PermReadOnly,
 		Prompt:     prompt,
+		OnEvent:    s.makeStreamHandler(resolvedDir, role, prof.ID, onStream),
 	})
 	if invErr != nil {
 		code := classifyStepErr(ctx, invErr, "executor")

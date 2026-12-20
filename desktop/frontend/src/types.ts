@@ -629,3 +629,104 @@ export interface RunArtifactsResponse {
   result?: RunArtifactsResult;
   error?: AppError;
 }
+
+export type StreamEventKind =
+  | "lifecycle"
+  | "thinking"
+  | "text_delta"
+  | "tool_call"
+  | "tool_result"
+  | "command_output"
+  | "file_change"
+  | "permission_denied"
+  | "artifact"
+  | "error";
+
+export interface StreamEvent {
+  seq: number;
+  kind: StreamEventKind;
+  role?: Role;
+  profile_id?: string;
+  title?: string;
+  summary?: string;
+  detail?: string;
+  path?: string;
+  status?: string;
+  timestamp: string;
+}
+
+export interface StreamEventsView {
+  run_dir: string;
+  events: StreamEvent[];
+  next_offset: number;
+  total: number;
+  eof: boolean;
+}
+
+export interface StreamEventsResponse {
+  stream?: StreamEventsView;
+  error?: AppError;
+}
+
+export interface GitGraphNode {
+  sha: string;
+  short_sha: string;
+  parents?: string[];
+  refs?: string[];
+  author: string;
+  subject: string;
+  committed_at?: string;
+  is_base?: boolean;
+  is_current_candidate?: boolean;
+  is_delivered?: boolean;
+  attempt?: number;
+  builder_profile?: string;
+  verify_outcome?: string;
+  review_verdict?: string;
+}
+
+export interface GitGraphView {
+  run_dir: string;
+  repo: string;
+  head_sha: string;
+  branch: string;
+  base_sha?: string;
+  current_candidate?: string;
+  nodes: GitGraphNode[];
+  truncated: boolean;
+}
+
+export interface GitGraphResponse {
+  graph?: GitGraphView;
+  error?: AppError;
+}
+
+export interface TerminalCapabilities {
+  mode: "external" | "embedded" | string;
+  supports_interactive_attach: boolean;
+  available: boolean;
+  label: string;
+  plugin_id?: string;
+}
+
+export interface TerminalCapabilitiesResponse {
+  capabilities?: TerminalCapabilities;
+  error?: AppError;
+}
+
+export interface OpenTerminalRequest {
+  run_dir: string;
+  target?: "worktree" | "repo";
+}
+
+export interface TerminalLaunchResult {
+  mode: string;
+  target_dir: string;
+  launcher: string;
+  args: string[];
+}
+
+export interface TerminalLaunchResponse {
+  launch?: TerminalLaunchResult;
+  error?: AppError;
+}

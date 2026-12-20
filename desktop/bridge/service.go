@@ -15,6 +15,7 @@ import (
 const (
 	eventWorkbenchProgress = "workbench:progress"
 	eventWorkbenchUpdated  = "workbench:updated"
+	eventWorkbenchStream   = "workbench:stream"
 )
 
 // RunResponse 为桌面前端提供强类型运行视图与结构化错误，避免错误路径丢失最新快照。
@@ -271,6 +272,9 @@ func (s *WorkbenchService) RunPlan(req app.PlanRequest) RunResponse {
 		close(entry.done)
 	}()
 
+	req.OnStream = func(ev app.StreamEvent) {
+		s.emitEvent(eventWorkbenchStream, ev)
+	}
 	view, planErr := s.svc.RunPlan(ctx, req, func(ev app.ProgressEvent) {
 		s.emitEvent(eventWorkbenchProgress, ev)
 	})
@@ -339,6 +343,9 @@ func (s *WorkbenchService) ExecuteStep(req app.StepRequest) RunResponse {
 		close(entry.done)
 	}()
 
+	req.OnStream = func(ev app.StreamEvent) {
+		s.emitEvent(eventWorkbenchStream, ev)
+	}
 	view, stepErr := s.svc.ExecuteStep(ctx, req, func(ev app.ProgressEvent) {
 		s.emitEvent(eventWorkbenchProgress, ev)
 	})

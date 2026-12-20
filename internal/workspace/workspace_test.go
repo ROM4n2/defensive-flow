@@ -284,3 +284,57 @@ func TestReadCommitDiffAllModes(t *testing.T) {
 		t.Fatalf("bad utf8 truncation: %+v", trunc)
 	}
 }
+
+func TestReadCommitGraphBranchesAndLimit(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	must(t, os.Mkdir(repo, 0o700))
+	g := func(args ...string) string { return gitTest(t, repo, args...) }
+	g("init", "-b", "main")
+	g("config", "user.email", "test@example.org")
+	g("config", "user.name", "Graph")
+	put(t, repo, "base.txt", "base\n")
+	g("add", "base.txt")
+	g("commit", "-m", "chore: base")
+	mgr := NewGitManager(nil)
+
+	base := g("rev-parse", "HEAD")
+	g("checkout", "-b", "feat/topic")
+	put(t, repo, "topic.txt", "topic\n")
+	g("add", "topic.txt")
+	g("commit", "-m", "feat: add topic")
+	topicSHA := g("rev-parse", "HEAD")
+
+	g("checkout", "main")
+	put(t, repo, "main.txt", "main\n")
+	g("add", "main.txt")
+	g("commit", "-m", "chore: update main")
+
+	graph, err := mgr.ReadCommitGraph(ctx, repo, GraphOptions{Limit: 10, IncludeAll: true, ExtraRefs: []string{topicSHA}})
+	must(t, err)
+	if graph.Branch != "main" || graph.Truncated || len(graph.Nodes) < 3 {
+		t.Fatalf("unexpected graph: %+v", graph)
+	}
+	var sawTopic, sawBase bool
+	for _, n := range graph.Nodes {
+		if n.SHA == topicSHA {
+			sawTopic = true
+			if len(n.Parents) != 1 || n.Parents[0] != base {
+				t.Fatalf("unexpected topic parents: %+v (want %s)", n.Parents, base)
+			}
+		}
+		if n.SHA == base {
+			sawBase = true
+		}
+	}
+	if !sawTopic || !sawBase {
+		t.Fatalf("expected topic and base nodes in graph: %+v", graph.Nodes)
+	}
+
+	limited, err := mgr.ReadCommitGraph(ctx, repo, GraphOptions{Limit: 1, IncludeAll: true})
+	must(t, err)
+	if !limited.Truncated || len(limited.Nodes) != 1 {
+		t.Fatalf("expected truncated single node: %+v", limited)
+	}
+}

@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -289,5 +290,75 @@ func TestWorkbenchServiceInteractiveContracts(t *testing.T) {
 	arts := wb.ListRunArtifacts(outDir)
 	if arts.Error != nil || arts.Result == nil || arts.Result.Summary.PlanRevision != 2 {
 		t.Fatalf("ListRunArtifacts failed: %+v", arts)
+	}
+}
+
+type fakeTerminalPort struct {
+	opened []string
+}
+
+func (f *fakeTerminalPort) Capabilities() app.TerminalCapabilities {
+	return app.TerminalCapabilities{
+		Mode:                      "external",
+		SupportsInteractiveAttach: false,
+		Available:                 true,
+		Label:                     "Fake Terminal",
+	}
+}
+
+func (f *fakeTerminalPort) OpenWorktree(_ context.Context, dir string) (app.TerminalLaunchResult, error) {
+	f.opened = append(f.opened, dir)
+	return app.TerminalLaunchResult{Mode: "external", TargetDir: dir, Launcher: "fake"}, nil
+}
+
+func TestWorkbenchServiceStreamGraphAndTerminalContracts(t *testing.T) {
+	installBridgeFakeCodex(t, "ok")
+	base := t.TempDir()
+	t.Setenv("DFS_FLOW_CONFIG_DIR", filepath.Join(base, "config"))
+	t.Setenv("DFS_FLOW_RUNS_DIR", filepath.Join(base, "runs"))
+
+	repo, outDir, task := makeDesktopFixture(t)
+	ft := &fakeTerminalPort{}
+	wb := NewWorkbenchService(app.NewServiceWithDeps(app.Dependencies{Terminal: ft}))
+	var streamCount int
+	var mu sync.Mutex
+	wb.SetEmitter(func(name string, _ any) {
+		if name == eventWorkbenchStream {
+			mu.Lock()
+			streamCount++
+			mu.Unlock()
+		}
+	})
+
+	if res := wb.Init(app.InitRequest{Repo: repo, OutDir: outDir, Task: &task}); res.Error != nil {
+		t.Fatalf("Init failed: %+v", res)
+	}
+	if res := wb.RunPlan(app.PlanRequest{RunDir: outDir}); res.Error != nil {
+		t.Fatalf("RunPlan failed: %+v", res)
+	}
+	mu.Lock()
+	gotStream := streamCount
+	mu.Unlock()
+	if gotStream == 0 {
+		t.Fatal("expected workbench:stream events emitted during RunPlan")
+	}
+
+	evRes := wb.ReadStreamEvents(outDir, 0, 50)
+	if evRes.Error != nil || evRes.Stream == nil || len(evRes.Stream.Events) == 0 {
+		t.Fatalf("ReadStreamEvents failed: %+v", evRes)
+	}
+
+	gv := wb.ReadGitGraph(outDir, 20)
+	if gv.Error != nil || gv.Graph == nil || len(gv.Graph.Nodes) == 0 || gv.Graph.BaseSHA != task.BaseSHA {
+		t.Fatalf("ReadGitGraph failed: %+v", gv)
+	}
+
+	caps := wb.GetTerminalCapabilities()
+	if caps.Error != nil || caps.Capabilities == nil || !caps.Capabilities.Available {
+		t.Fatalf("GetTerminalCapabilities failed: %+v", caps)
+	}
+	launch := wb.OpenWorktreeTerminal(app.OpenTerminalRequest{RunDir: outDir, Target: "repo"})
+	if launch.Error != nil || launch.Launch == nil || launch.Launch.Launcher != "fake" || len(ft.opened) != 1 {
+		t.Fatalf("OpenWorktreeTerminal failed: %+v", launch)
 	}
 }

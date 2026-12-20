@@ -67,6 +67,7 @@ type InvokeRequest struct {
 	Prompt         string
 	AllowedScope   []string
 	DiagnosticLog  io.Writer
+	OnEvent        StreamHandler
 	IdleTimeout    time.Duration
 	CeilingTimeout time.Duration
 	BaseSHA        string

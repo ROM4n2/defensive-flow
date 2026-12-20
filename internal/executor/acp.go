@@ -103,6 +103,7 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 		req:       req,
 		proc:      p,
 		writeDiag: writeDiag,
+		emitter:   newEventEmitter(req),
 	}
 	conn := acp.NewClientSideConnection(client, p.Stdin(), p.Stdout())
 	var acpLogOut io.Writer = io.Discard
@@ -246,6 +247,7 @@ type acpClient struct {
 	req       InvokeRequest
 	proc      proc.Process
 	writeDiag func([]byte)
+	emitter   *eventEmitter
 
 	mu             sync.Mutex
 	text           strings.Builder
@@ -268,13 +270,40 @@ func (c *acpClient) result(version string) InvokeResult {
 func (c *acpClient) SessionUpdate(_ context.Context, params acp.SessionNotification) error {
 	c.proc.TouchActivity()
 	if chunk := params.Update.AgentMessageChunk; chunk != nil && chunk.Content.Text != nil {
+		text := chunk.Content.Text.Text
 		c.mu.Lock()
-		c.text.WriteString(chunk.Content.Text.Text)
+		c.text.WriteString(text)
 		c.mu.Unlock()
-		c.writeDiag([]byte(chunk.Content.Text.Text))
+		c.writeDiag([]byte(text))
+		c.emitter.emit(StreamEvent{Kind: StreamTextDelta, Title: "输出", Summary: clipSummary(text, 220), Detail: text})
 	}
-	if params.Update.ToolCall != nil {
+	if thought := params.Update.AgentThoughtChunk; thought != nil && thought.Content.Text != nil {
+		text := thought.Content.Text.Text
+		c.emitter.emit(StreamEvent{Kind: StreamThinking, Title: "推理", Summary: clipSummary(text, 220), Detail: text})
+	}
+	if tc := params.Update.ToolCall; tc != nil {
 		c.toolEvents.Add(1)
+		c.emitter.emit(StreamEvent{
+			Kind:    StreamToolCall,
+			Title:   tc.Title,
+			Summary: string(tc.Kind),
+			Status:  string(tc.Status),
+		})
+	}
+	if tcu := params.Update.ToolCallUpdate; tcu != nil {
+		status := ""
+		if v, ok := tcu.Status.Value(); ok {
+			status = string(v)
+		}
+		title := ""
+		if v, ok := tcu.Title.Value(); ok {
+			title = v
+		}
+		c.emitter.emit(StreamEvent{
+			Kind:   StreamToolResult,
+			Title:  title,
+			Status: status,
+		})
 	}
 	return nil
 }
@@ -290,6 +319,12 @@ func (c *acpClient) RequestPermission(_ context.Context, params acp.RequestPermi
 	}
 	c.deniedRequests.Add(1)
 	c.writeDiag([]byte(fmt.Sprintf("[dfs-flow] denied permission (%s): %s\n", params.ToolCall.ToolCallId, reason)))
+	c.emitter.emit(StreamEvent{
+		Kind:    StreamPermissionDenied,
+		Title:   "权限已拒绝",
+		Summary: clipSummary(reason, 220),
+		Status:  "denied",
+	})
 	if id, ok := pickPermissionOption(params.Options, acp.PermissionOptionKindRejectOnce, acp.PermissionOptionKindRejectAlways); ok {
 		return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeSelected(id)}, nil
 	}
