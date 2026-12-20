@@ -37,15 +37,29 @@ func claudeBinary(cmd string) (string, error) {
 	if runtime.GOOS != "windows" {
 		return proc.CachedLookPath("claude")
 	}
-	path, err := proc.CachedLookPath("claude.exe")
+	if path, err := proc.CachedLookPath("claude.exe"); err == nil {
+		return path, nil
+	}
+	path, err := proc.CachedLookPath("claude")
 	if err == nil {
 		return path, nil
 	}
-	dir, derr := os.UserConfigDir()
-	if derr != nil || !filepath.IsAbs(dir) {
-		return "", err
+	var fallbacks []string
+	if dir, derr := os.UserConfigDir(); derr == nil && filepath.IsAbs(dir) {
+		fallbacks = append(fallbacks,
+			filepath.Join(dir, "npm", "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe"),
+			filepath.Join(dir, "npm", "claude.cmd"),
+		)
 	}
-	return proc.CachedLookPath(filepath.Join(dir, "npm", "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe"))
+	if home, herr := os.UserHomeDir(); herr == nil && filepath.IsAbs(home) {
+		fallbacks = append(fallbacks, filepath.Join(home, ".local", "bin", "claude.exe"))
+	}
+	for _, candidate := range fallbacks {
+		if info, serr := os.Stat(candidate); serr == nil && info.Mode().IsRegular() {
+			return candidate, nil
+		}
+	}
+	return "", err
 }
 
 func claudeRoleArgs(req InvokeRequest) []string {
