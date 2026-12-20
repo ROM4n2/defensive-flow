@@ -1,11 +1,15 @@
 import { Call, Events } from "@wailsio/runtime";
 import type {
+  AgentProfile,
+  AgentsCatalogResponse,
   AgentsResponse,
   CancelResponse,
   ConfirmPlanRequest,
+  DialogueResponse,
   DiffRequest,
   DiffResponse,
   DigestResponse,
+  FileContentResponse,
   InitRequest,
   ListRunsRequest,
   LogRequest,
@@ -13,9 +17,14 @@ import type {
   PathResponse,
   PlanRequest,
   ProgressEvent,
+  ReadFileRequest,
   RepoResponse,
   ReturnPlanRequest,
   ReturnRequest,
+  RoleBindings,
+  RoleMessageRequest,
+  RoleMessageResponse,
+  RunArtifactsResponse,
   RunResponse,
   RunsResponse,
   RunView,
@@ -27,7 +36,9 @@ import type {
   Task,
   UnlockRequest,
   UnlockResponse,
-  UpdateSettingsRequest
+  UpdateSettingsRequest,
+  WorkspaceFilesRequest,
+  WorkspaceFilesResponse
 } from "./types";
 
 const SERVICE = "github.com/ROM4n2/defensive-flow/desktop/bridge.WorkbenchService";
@@ -38,6 +49,22 @@ async function invoke<T>(method: string, ...args: unknown[]): Promise<T> {
 
 export const workbenchApi = {
   probeAgents: () => invoke<AgentsResponse>("ProbeAgents"),
+  listAgents: () => invoke<AgentsCatalogResponse>("ListAgents"),
+  saveCustomAgent: (prof: AgentProfile) =>
+    invoke<AgentsCatalogResponse>("SaveCustomAgent", prof),
+  deleteCustomAgent: (id: string) =>
+    invoke<AgentsCatalogResponse>("DeleteCustomAgent", id),
+  updateDefaultRoles: (roles: RoleBindings) =>
+    invoke<AgentsCatalogResponse>("UpdateDefaultRoles", roles),
+  readDialogue: (runDir: string) => invoke<DialogueResponse>("ReadDialogue", runDir),
+  sendRoleMessage: (req: RoleMessageRequest) =>
+    invoke<RoleMessageResponse>("SendRoleMessage", req),
+  listWorkspaceFiles: (req: WorkspaceFilesRequest) =>
+    invoke<WorkspaceFilesResponse>("ListWorkspaceFiles", req),
+  readWorkspaceFile: (req: ReadFileRequest) =>
+    invoke<FileContentResponse>("ReadWorkspaceFile", req),
+  listRunArtifacts: (runDir: string) =>
+    invoke<RunArtifactsResponse>("ListRunArtifacts", runDir),
   inspect: (runPath: string) => invoke<RunResponse>("Inspect", runPath),
   listRuns: (req: ListRunsRequest = {}) => invoke<RunsResponse>("ListRuns", req),
   forgetRun: (runDir: string) => invoke<SettingsResponse>("ForgetRun", runDir),

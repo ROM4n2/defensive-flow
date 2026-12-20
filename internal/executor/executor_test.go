@@ -251,3 +251,61 @@ func TestCLITemplateAndStatelessConcurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestProfileRegistryCustomCRUDAndBuiltinProtection(t *testing.T) {
+	reg := DefaultProfileRegistry()
+	if !reg.IsBuiltin("claude-cli") {
+		t.Fatal("expected claude-cli to be builtin")
+	}
+	if err := reg.Delete("claude-cli"); err == nil {
+		t.Fatal("expected deleting builtin profile to fail")
+	}
+	if err := reg.Delete("missing-agent"); err == nil {
+		t.Fatal("expected deleting missing profile to fail")
+	}
+
+	custom := AgentProfile{
+		ID:       "my-acp",
+		Label:    "My ACP",
+		Protocol: ProtocolACP,
+		Driver:   "acp",
+		Command:  "my-agent",
+		Args:     []string{"acp"},
+		Roles:    []workflow.Role{workflow.RolePlanner, workflow.RoleReviewer},
+		Env:      map[string]string{"FOO": "bar"},
+	}
+	if err := reg.Upsert(custom); err != nil {
+		t.Fatalf("Upsert create failed: %v", err)
+	}
+	if reg.IsBuiltin("my-acp") {
+		t.Fatal("custom profile must not be marked builtin")
+	}
+	// Mutating caller slice/map must not affect stored profile.
+	custom.Args[0] = "mutated"
+	custom.Env["FOO"] = "mutated"
+	got, err := reg.Get("my-acp")
+	if err != nil {
+		t.Fatalf("Get failed: %v", err)
+	}
+	if got.Args[0] != "acp" || got.Env["FOO"] != "bar" {
+		t.Fatalf("expected cloned args/env, got %+v", got)
+	}
+
+	// Upsert updates existing custom profile.
+	custom.Label = "My ACP v2"
+	custom.Args = []string{"acp", "--fast"}
+	if err := reg.Upsert(custom); err != nil {
+		t.Fatalf("Upsert update failed: %v", err)
+	}
+	got, err = reg.Get("my-acp")
+	if err != nil || got.Label != "My ACP v2" || !slices.Equal(got.Args, []string{"acp", "--fast"}) {
+		t.Fatalf("unexpected updated profile: %+v err=%v", got, err)
+	}
+
+	if err := reg.Delete("my-acp"); err != nil {
+		t.Fatalf("Delete custom failed: %v", err)
+	}
+	if _, err := reg.Get("my-acp"); err == nil {
+		t.Fatal("expected deleted profile to be absent")
+	}
+}

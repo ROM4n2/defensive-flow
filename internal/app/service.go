@@ -28,6 +28,7 @@ type Service struct {
 	proc             proc.Runner
 	starter          proc.Starter
 	indexStore       RunIndexStore
+	agentStore       AgentConfigStore
 	runSources       []RunSource
 	defaultRunsDir   string
 	now              func() time.Time
@@ -73,6 +74,10 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 	if idxStore == nil {
 		idxStore = NewFileRunIndexStore("")
 	}
+	agentStore := deps.AgentStore
+	if agentStore == nil {
+		agentStore = NewFileAgentConfigStore("")
+	}
 	svc := &Service{
 		workspaces:     ws,
 		profiles:       profiles,
@@ -81,12 +86,14 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 		proc:           runner,
 		starter:        starter,
 		indexStore:     idxStore,
+		agentStore:     agentStore,
 		defaultRunsDir: strings.TrimSpace(deps.DefaultRunsDir),
 		now:            func() time.Time { return time.Now().UTC() },
 		hostname:       os.Hostname,
 		processAlive:   isProcessAlive,
 		diffTimeout:    defaultDiffTimeout,
 	}
+	svc.hydrateCustomAgents()
 	if len(deps.RunSources) > 0 {
 		svc.runSources = deps.RunSources
 	} else {

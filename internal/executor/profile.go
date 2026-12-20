@@ -141,11 +141,15 @@ func DefaultProfiles() []AgentProfile {
 type ProfileRegistry struct {
 	mu       sync.RWMutex
 	profiles map[string]AgentProfile
+	builtins map[string]bool
 }
 
 // NewProfileRegistry 创建并注册指定 Profile 集合。
 func NewProfileRegistry(profiles ...AgentProfile) *ProfileRegistry {
-	reg := &ProfileRegistry{profiles: make(map[string]AgentProfile, len(profiles))}
+	reg := &ProfileRegistry{
+		profiles: make(map[string]AgentProfile, len(profiles)),
+		builtins: make(map[string]bool),
+	}
 	for _, p := range profiles {
 		_ = reg.Register(p)
 	}
@@ -154,7 +158,14 @@ func NewProfileRegistry(profiles ...AgentProfile) *ProfileRegistry {
 
 // DefaultProfileRegistry 返回包含内置默认 Profile 的注册表。
 func DefaultProfileRegistry() *ProfileRegistry {
-	return NewProfileRegistry(DefaultProfiles()...)
+	defaults := DefaultProfiles()
+	reg := NewProfileRegistry(defaults...)
+	reg.mu.Lock()
+	for _, p := range defaults {
+		reg.builtins[p.ID] = true
+	}
+	reg.mu.Unlock()
+	return reg
 }
 
 // ValidateProfile 校验 AgentProfile 字段完整性。
@@ -194,6 +205,44 @@ func (r *ProfileRegistry) Register(p AgentProfile) error {
 	if _, exists := r.profiles[p.ID]; exists {
 		return fmt.Errorf("executor: profile %q already registered", p.ID)
 	}
+	r.profiles[p.ID] = cloneProfile(p)
+	return nil
+}
+
+// IsBuiltin 判断指定 ID 是否为内置默认 Profile。
+func (r *ProfileRegistry) IsBuiltin(id string) bool {
+	r.mu.RLock()
+	builtin := r.builtins[id]
+	r.mu.RUnlock()
+	return builtin
+}
+
+// Upsert 新增或覆盖更新一个 AgentProfile。
+func (r *ProfileRegistry) Upsert(p AgentProfile) error {
+	if err := ValidateProfile(p); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.profiles[p.ID] = cloneProfile(p)
+	return nil
+}
+
+// Delete 删除指定的自定义 AgentProfile；拒绝删除内置或不存在的条目。
+func (r *ProfileRegistry) Delete(id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.builtins[id] {
+		return fmt.Errorf("executor: cannot delete builtin profile %q", id)
+	}
+	if _, exists := r.profiles[id]; !exists {
+		return fmt.Errorf("executor: unknown agent profile %q", id)
+	}
+	delete(r.profiles, id)
+	return nil
+}
+
+func cloneProfile(p AgentProfile) AgentProfile {
 	cp := p
 	cp.Args = slices.Clone(p.Args)
 	cp.Roles = slices.Clone(p.Roles)
@@ -203,8 +252,7 @@ func (r *ProfileRegistry) Register(p AgentProfile) error {
 			cp.Env[k] = v
 		}
 	}
-	r.profiles[p.ID] = cp
-	return nil
+	return cp
 }
 
 // Get 按 ID 查询已注册 Profile。
