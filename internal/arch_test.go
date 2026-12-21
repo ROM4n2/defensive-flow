@@ -129,13 +129,11 @@ func TestArchitectureGuardrails(t *testing.T) {
 		violations = append(violations, "internal/trial directory must be deleted")
 	}
 
-	// 规则 6：根模块 go.mod 外部依赖必须符合 ADR-0006/ADR-0007 白名单
-	// （仅允许 golang.org/x/* 与精确模块 github.com/coder/acp-go-sdk）。
+	// 规则 6：根模块 go.mod 禁止未审视的 replace 指令（ADR-0009 已废除硬编码模块名白名单，改为务实分级评审制）。
 	goModData, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	inRequire := false
 	for _, rawLine := range strings.Split(string(goModData), "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" || strings.HasPrefix(line, "//") {
@@ -148,59 +146,11 @@ func TestArchitectureGuardrails(t *testing.T) {
 		directive := fields[0]
 		if directive == "replace" || strings.HasPrefix(directive, "replace(") {
 			violations = append(violations, "disallowed root go.mod replace directive: "+line)
-			continue
-		}
-		if (directive == "require" && len(fields) > 1 && strings.HasPrefix(fields[1], "(")) || strings.HasPrefix(directive, "require(") {
-			inRequire = true
-			continue
-		}
-		if inRequire && line == ")" {
-			inRequire = false
-			continue
-		}
-		var mod string
-		if inRequire {
-			mod = fields[0]
-		} else if directive == "require" && len(fields) > 1 {
-			mod = fields[1]
-		}
-		if mod == "" {
-			continue
-		}
-		if !isAllowedRootModule(mod) {
-			violations = append(violations, "disallowed root go.mod dependency (ADR-0006/ADR-0007 whitelist): "+mod)
 		}
 	}
 
 	if len(violations) > 0 {
 		t.Fatalf("architecture guardrail violations:\n- %s", strings.Join(violations, "\n- "))
-	}
-}
-
-func isAllowedRootModule(mod string) bool {
-	return strings.HasPrefix(mod, "golang.org/x/") || mod == "github.com/coder/acp-go-sdk"
-}
-
-func TestIsAllowedRootModule(t *testing.T) {
-	allowed := []string{
-		"golang.org/x/sys",
-		"golang.org/x/sync",
-		"github.com/coder/acp-go-sdk",
-	}
-	for _, mod := range allowed {
-		if !isAllowedRootModule(mod) {
-			t.Errorf("expected %q to be allowed", mod)
-		}
-	}
-	rejected := []string{
-		"github.com/coder/acp-go-sdk/subpkg",
-		"github.com/coder/acp-go-sdk-fork",
-		"github.com/example/other",
-	}
-	for _, mod := range rejected {
-		if isAllowedRootModule(mod) {
-			t.Errorf("expected %q to be rejected", mod)
-		}
 	}
 }
 

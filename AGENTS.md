@@ -3,7 +3,7 @@
 ## 项目概况
 
 - 模块路径：`github.com/ROM4n2/defensive-flow`
-- 语言：Go 1.26，根模块遵循 ADR-0006 分级依赖白名单（当前仅直引 `golang.org/x/sys` 与 `github.com/coder/acp-go-sdk`）；`desktop/` 为独立子模块
+- 语言：Go 1.26，根模块遵循 ADR-0009 务实分级依赖策略（标准库优先；官方 `golang.org/x/*` 与经评估的轻量 MIT/Apache-2.0/BSD/ISC 库可直引）；`desktop/` 为独立子模块
 - 定位：面向个人开发者的多 Agent 编码工作台，核心是流程状态、角色交接和验收证据；已收敛为唯一工作台架构（`wb` + `internal/app` + 正交插槽 + 独立桌面壳），详见 `docs/project.md` 与 `docs/adr/`。
 
 ## 常用命令
@@ -17,14 +17,14 @@
 ## 目录职责
 
 - `cmd/dfs-flow/`：CLI 唯一入口与 `wb` 子命令实现；`wb --json` 统一输出 Envelope v1。
-- `internal/app/`：CLI 与桌面端共享的应用编排层（协议封套与 `SuggestedAction`、工作台服务、锁探测/解锁、日志与候选 Diff、Ports 注入与原子持久化）。
+- `internal/app/`：CLI 与桌面端共享的应用编排层（协议封套与 `SuggestedAction`、工作台服务、项目注册 `projects.go`、草稿态与延迟冻结 `draft.go`、扩展插槽 `detector.go`/`extensions.go`/`hooks.go`、应用诊断日志 `diaglog.go`、锁探测/解锁、日志与候选 Diff、Ports 注入与原子持久化）。
 - `internal/workflow/`：纯内存零 I/O 的阶段状态、人工闸门与转移状态机。
 - `internal/evidence/`：任务契约解析（`ParseTask`/`TaskDigest`）、规范 JSON 与 `go test -json` 证据完整性校验。
 - `internal/proc/`：统一跨平台子进程运行时（裁剪移植 MIT `gastownhall/gascity`，进程组/Job Object 回收、活动感知空闲超时与绝对上限、`CachedLookPath`）。
 - `internal/workspace/`：Git 仓库探测、工作树隔离、洁净提交与只读 `ReadCommitDiff` 适配器。
 - `internal/executor/`：可插拔无状态执行器接口、`Registry` 与内置 `claude`/`codex` 适配器。
 - `internal/verifier/`：可插拔独立验收器接口与 `GoTestVerifier` 适配器。
-- `internal/arch_test.go`：静态包依赖 DAG、`os/exec` 出口与 `go.mod` 白名单护栏。
+- `internal/arch_test.go`：静态包依赖 DAG、`os/exec` 出口与 `go.mod` `replace` 护栏。
 - `desktop/`：独立 Wails v3 桌面子模块与 `desktop/bridge` 薄适配层（仅导入 `internal/app` 与 `internal/workflow`）。
 - `docs/adr/`：架构决策记录，按编号命名。
 - `docs/specs/`：里程碑设计规格。
@@ -41,12 +41,12 @@
 - **统一子进程出口**：重构落地后，所有外部子进程（Git / Agent CLI / Verifier）统一通过 `internal/proc` 启动，确保优雅取消、跨平台进程树回收与活动感知超时，业务包禁止散落裸调 `os/exec.Command`。
 - **对标开源、不重复造脆弱轮子**：新增基础能力前先检索成熟开源方案；严禁从 AGPL-3.0 仓库复制代码。
 
-## 依赖准入白名单（修订旧“绝对零依赖”约定，见 ADR 0006）
+## 依赖准入策略（务实分级评审制，见 ADR 0009，修订 ADR 0006）
 
-1. **标准库优先**：Go 标准库能清晰表达的逻辑优先用标准库。
-2. **官方扩展库直引**：Go 官方 `golang.org/x/*`（如 `golang.org/x/sys`）按需直接引入，不再手写脆弱的底层 Win32/OS 结构体绑定。
-3. **MIT 高内聚模块裁剪移植**：对 MIT 许可且高内聚的优质模块（如 `gastownhall/gascity` 的 `execgrace`/`processgroup` 核心），可裁剪移植至独立 `internal/` 包，**必须**保留上游 MIT 许可证声明、版权头与精确来源 commit SHA，并配齐本仓测试。
-4. **其他外部库 ADR 审批**：非 `golang.org/x/*` 的第三方依赖或框架须先在 `docs/adr/` 论证必要性与传递依赖面，拒绝垃圾依赖与重型黑盒框架。
+1. **L1 标准库优先**：Go 标准库能清晰、简短表达且无脆弱底层绑定时优先使用标准库。
+2. **L2 常规轻量库斟酌直引**：官方 `golang.org/x/*` 以及成熟小体量开源库（MIT / Apache-2.0 / BSD / ISC，维护活跃、传递依赖克制、无 CGO 或重型黑盒运行时）经人工评估性价比后可直接引入，不再在 `internal/arch_test.go` 硬编码模块名白名单。
+3. **L3 重型或架构级依赖 ADR 审批**：引入重型框架、CGO 原生绑定、改变持久化/协议底座或带来显著传递依赖面的库，须先在 `docs/adr/` 论证必要性与替代方案。
+4. **MIT 高内聚模块裁剪移植与红线**：若上游模块位于 `internal/` 或附带重型运行时，可裁剪移植并保留上游 MIT 声明与来源 commit SHA；严禁从 AGPL-3.0 仓库复制代码或使用未审视的 `replace` 指令。
 
 ## 编码与协作约定
 
