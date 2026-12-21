@@ -44,21 +44,36 @@ type AbsorbTributaryResponse struct {
 // StartTributary 开启一条与主河道和其它支流完全非阻塞并行运行的独立支流。
 func (s *WorkbenchService) StartTributary(req app.StartTributaryRequest) StartTributaryResponse {
 	start := time.Now()
-	// 每次启动支流使用独立锁键，确保主河道及多条支流 A/B 可真正并发启动执行。
-	key := fmt.Sprintf("session:%s:trib_launch:%d", strings.TrimSpace(req.SessionID), start.UnixNano())
+	sid := strings.TrimSpace(req.SessionID)
+	// 先用临时启动键登记取消句柄，待 OnStarted 拿到 tribID 后原子重键为统一取消键 session:<id>:trib:<tribID>。
+	activeKey := fmt.Sprintf("session:%s:trib_launch:%d", sid, start.UnixNano())
 	ctx, cancel := context.WithCancelCause(context.Background())
 	entry := &activeStep{cancel: cancel, done: make(chan struct{})}
 	s.mu.Lock()
-	s.active[key] = entry
+	s.active[activeKey] = entry
 	s.mu.Unlock()
 	defer func() {
 		cancel(nil)
 		s.mu.Lock()
-		delete(s.active, key)
+		delete(s.active, activeKey)
 		s.mu.Unlock()
 		close(entry.done)
 	}()
 
+	req.OnStarted = func(tv app.TributaryView, mv app.SessionView) {
+		if tv.Tributary.ID != "" {
+			nextKey := "session:" + sid + ":trib:" + tv.Tributary.ID
+			s.mu.Lock()
+			delete(s.active, activeKey)
+			activeKey = nextKey
+			s.active[activeKey] = entry
+			s.mu.Unlock()
+			s.emitEvent(eventTributaryUpdated, tv)
+		}
+		if mv.Session.ID != "" {
+			s.emitEvent(eventSessionUpdated, mv)
+		}
+	}
 	req.OnDelta = func(ev app.SessionDeltaEvent) {
 		s.emitEvent(eventSessionDelta, ev)
 	}

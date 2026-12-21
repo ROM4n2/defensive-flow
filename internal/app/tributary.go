@@ -118,13 +118,14 @@ type ConfluenceCard struct {
 
 // StartTributaryRequest 描述从主河道开启一条独立并行支流的请求。
 type StartTributaryRequest struct {
-	SessionID      string           `json:"session_id"`
-	Brief          string           `json:"brief"`
-	Title          string           `json:"title,omitempty"`
-	WorkerProfile  string           `json:"worker_profile,omitempty"`
-	VerifyCommand  []string         `json:"verify_command,omitempty"`
-	SkipAutoVerify bool             `json:"skip_auto_verify,omitempty"`
-	OnDelta        SessionDeltaSink `json:"-"`
+	SessionID      string                           `json:"session_id"`
+	Brief          string                           `json:"brief"`
+	Title          string                           `json:"title,omitempty"`
+	WorkerProfile  string                           `json:"worker_profile,omitempty"`
+	VerifyCommand  []string                         `json:"verify_command,omitempty"`
+	SkipAutoVerify bool                             `json:"skip_auto_verify,omitempty"`
+	OnDelta        SessionDeltaSink                 `json:"-"`
+	OnStarted      func(TributaryView, SessionView) `json:"-"`
 }
 
 // StartTributaryResult 返回支流启动及首轮执行（含后台静默验证与主河道汇流卡）的结果。

@@ -65,13 +65,13 @@ func TestTributaryParallelNonBlockingWithMainStemAndTwoWorktrees(t *testing.T) {
 	}
 
 	var (
-		wg       sync.WaitGroup
-		resA     StartTributaryResult
-		resB     StartTributaryResult
-		errA     error
-		errB     error
-		mainRes  SendSessionMessageResult
-		mainErr  error
+		wg      sync.WaitGroup
+		resA    StartTributaryResult
+		resB    StartTributaryResult
+		errA    error
+		errB    error
+		mainRes SendSessionMessageResult
+		mainErr error
 	)
 
 	wg.Add(1)
@@ -292,5 +292,71 @@ func TestTributaryAbsorbAndAtMentionZeroHookContextHandoff(t *testing.T) {
 	}
 	if !strings.Contains(coordPrompt, tribID) || !strings.Contains(coordPrompt, "internal/adapters/sqlite") {
 		t.Fatalf("expected @mention context injected cleanly into coordinator prompt, got: %s", coordPrompt)
+	}
+}
+
+func TestTributaryOnStartedFiresBeforeWorkerFinishes(t *testing.T) {
+	repo, _, _ := makeRepoFixture(t)
+	workerStarted := make(chan struct{})
+	releaseWorker := make(chan struct{})
+	rt := newFakeSessionRuntime(func(_ context.Context, _ executor.SessionTurnRequest) (executor.InvokeResult, error) {
+		close(workerStarted)
+		<-releaseWorker
+		return executor.InvokeResult{Text: "done after onStarted"}, nil
+	})
+	svc, _ := newSessionTestService(t, rt)
+	created, err := svc.CreateSession(t.Context(), CreateSessionRequest{Repo: repo, ProfileID: "opencode-acp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var (
+		gotStarted  bool
+		startedTrib TributaryView
+		startedMain SessionView
+		startMu     sync.Mutex
+		doneCh      = make(chan error, 1)
+	)
+	const brief = "实时运行态推送验证任务"
+	go func() {
+		_, sErr := svc.StartTributary(t.Context(), StartTributaryRequest{
+			SessionID:      created.Session.ID,
+			Brief:          brief,
+			WorkerProfile:  "codex-cli",
+			SkipAutoVerify: true,
+			OnStarted: func(tv TributaryView, mv SessionView) {
+				startMu.Lock()
+				gotStarted = true
+				startedTrib = tv
+				startedMain = mv
+				startMu.Unlock()
+			},
+		})
+		doneCh <- sErr
+	}()
+
+	<-workerStarted
+	startMu.Lock()
+	ok := gotStarted
+	tv := startedTrib
+	mv := startedMain
+	startMu.Unlock()
+	if !ok {
+		close(releaseWorker)
+		t.Fatalf("expected OnStarted to fire before worker completes")
+	}
+	if tv.Tributary.Status != "running" || tv.Tributary.WorktreePath == "" {
+		t.Fatalf("expected running tributary with worktree path, got %+v", tv.Tributary)
+	}
+	if len(tv.Messages) != 1 || tv.Messages[0].Content != brief {
+		t.Fatalf("expected verbatim brief as message #1, got %+v", tv.Messages)
+	}
+	if len(mv.Tributaries) == 0 || mv.Tributaries[0].ID != tv.Tributary.ID {
+		t.Fatalf("expected main view tributaries to include running node, got %+v", mv.Tributaries)
+	}
+
+	close(releaseWorker)
+	if err := <-doneCh; err != nil {
+		t.Fatalf("StartTributary failed: %v", err)
 	}
 }

@@ -173,9 +173,23 @@ func (s *Service) StartTributary(ctx context.Context, req StartTributaryRequest)
 	tribMu := s.sessionFileMu(tributaryRuntimeKey(mainRec.ID, tribID))
 	tribMu.Lock()
 	appendErr := appendSessionMessage(tribDir, userMsg)
+	if appendErr == nil {
+		trib.MessageCount = 1
+		_ = saveTributaryRecord(tribDir, trib)
+	}
 	tribMu.Unlock()
 	if appendErr != nil {
 		return StartTributaryResult{}, appendErr
+	}
+
+	if req.OnStarted != nil {
+		initTribView := TributaryView{
+			Tributary:     trib,
+			Messages:      []SessionMessage{userMsg},
+			RuntimeStatus: s.sessions.Status(tributaryRuntimeKey(mainRec.ID, tribID)),
+		}
+		mainView, _ := s.InspectSession(mainRec.ID)
+		req.OnStarted(initTribView, mainView)
 	}
 
 	assistantMsg, card, verifyCard, outErr := s.executeTributaryTurn(
