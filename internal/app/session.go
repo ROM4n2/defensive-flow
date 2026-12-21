@@ -52,6 +52,7 @@ type SessionToolEvent struct {
 	Kind    string `json:"kind"`
 	Title   string `json:"title,omitempty"`
 	Summary string `json:"summary,omitempty"`
+	Detail  string `json:"detail,omitempty"`
 	Path    string `json:"path,omitempty"`
 	Status  string `json:"status,omitempty"`
 }
@@ -78,6 +79,7 @@ type SessionDeltaEvent struct {
 	Delta     string    `json:"delta,omitempty"`
 	Title     string    `json:"title,omitempty"`
 	Summary   string    `json:"summary,omitempty"`
+	Detail    string    `json:"detail,omitempty"`
 	Path      string    `json:"path,omitempty"`
 	Status    string    `json:"status,omitempty"`
 	ProfileID string    `json:"profile_id,omitempty"`
@@ -481,7 +483,7 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 		thinkingMs    int64
 	)
 
-	emitDelta := func(kind, delta, title, summary, path, status string) {
+	emitDelta := func(kind, delta, title, summary, detail, path, status string) {
 		if req.OnDelta == nil {
 			return
 		}
@@ -492,6 +494,7 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 			Delta:     delta,
 			Title:     title,
 			Summary:   summary,
+			Detail:    detail,
 			Path:      path,
 			Status:    status,
 			ProfileID: prof.ID,
@@ -511,23 +514,24 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 			}
 			thinkingBuf.WriteString(chunk)
 			thinkingMs = time.Since(thinkingStart).Milliseconds()
-			emitDelta("thinking", chunk, ev.Title, ev.Summary, ev.Path, ev.Status)
+			emitDelta("thinking", chunk, ev.Title, ev.Summary, "", ev.Path, ev.Status)
 		case executor.StreamTextDelta:
 			chunk := ev.Detail
 			if chunk == "" {
 				chunk = ev.Summary
 			}
 			textBuf.WriteString(chunk)
-			emitDelta("text_delta", chunk, ev.Title, ev.Summary, ev.Path, ev.Status)
+			emitDelta("text_delta", chunk, ev.Title, ev.Summary, "", ev.Path, ev.Status)
 		case executor.StreamToolCall, executor.StreamToolResult, executor.StreamCommandOutput, executor.StreamFileChange, executor.StreamPermissionDenied:
 			tools = append(tools, SessionToolEvent{
 				Kind:    string(ev.Kind),
 				Title:   ev.Title,
 				Summary: ev.Summary,
+				Detail:  ev.Detail,
 				Path:    ev.Path,
 				Status:  ev.Status,
 			})
-			emitDelta(string(ev.Kind), "", ev.Title, ev.Summary, ev.Path, ev.Status)
+			emitDelta(string(ev.Kind), "", ev.Title, ev.Summary, ev.Detail, ev.Path, ev.Status)
 		}
 	}
 
@@ -557,16 +561,16 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 		if ctx.Err() != nil {
 			status = "cancelled"
 			errText = "本轮已取消"
-			emitDelta("done", "", "", "已取消", "", "cancelled")
+			emitDelta("done", "", "", "已取消", "", "", "cancelled")
 		} else {
 			status = "error"
 			errText = invErr.Error()
 			code := classifyStepErr(ctx, invErr, "executor")
 			outErr = appErr(code, "协调者回复失败", invErr.Error(), "", true)
-			emitDelta("error", "", "协调者回复失败", errText, "", "error")
+			emitDelta("error", "", "协调者回复失败", errText, "", "", "error")
 		}
 	} else {
-		emitDelta("done", "", "", "", "", "completed")
+		emitDelta("done", "", "", "", "", "", "completed")
 	}
 
 	assistantMsg := SessionMessage{

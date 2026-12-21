@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { AgentEntry, SessionToolEvent, SessionView } from "../types";
+import type { AgentEntry, SessionMessage, SessionToolEvent, SessionView } from "../types";
 import type { StreamingTurnState } from "../useCoordinatorSession";
 
 interface CoordinatorChatProps {
@@ -38,22 +38,74 @@ const STARTER_PROMPTS = [
 ];
 
 const ToolPillsRow: React.FC<{ tools: SessionToolEvent[] }> = ({ tools }) => {
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   if (!tools.length) return null;
+  const visible = tools.slice(-16);
+  const selected = selectedIdx !== null ? visible[selectedIdx] : null;
+  const detailText = selected
+    ? selected.detail ||
+      [selected.path ? `路径: ${selected.path}` : "", selected.summary || "", selected.status ? `状态: ${selected.status}` : ""]
+        .filter(Boolean)
+        .join("\n")
+    : "";
+
   return (
-    <div className="chat-tools-row">
-      {tools.slice(-12).map((t, idx) => {
-        const isErr = t.kind === "permission_denied" || t.status === "failed" || t.status === "error";
-        const label = t.title || t.path || t.summary || t.kind;
-        return (
-          <span key={`${t.kind}-${idx}`} className={`chat-tool-pill${isErr ? " err" : ""}`} title={t.summary || label}>
-            {isErr ? <ShieldAlert size={11} /> : <Wrench size={11} />}
-            <span className="truncate">{label}</span>
-          </span>
-        );
-      })}
+    <div className="chat-tools-wrap">
+      <div className="chat-tools-row">
+        {visible.map((t, idx) => {
+          const isErr = t.kind === "permission_denied" || t.status === "failed" || t.status === "error";
+          const isActive = selectedIdx === idx;
+          const label = t.title || t.path || t.summary || t.kind;
+          return (
+            <button
+              key={`${t.kind}-${idx}`}
+              type="button"
+              className={`chat-tool-pill${isErr ? " err" : ""}${isActive ? " active" : ""}`}
+              title={isActive ? "收起详情" : "点击查看工具输入/输出"}
+              onClick={() => setSelectedIdx(isActive ? null : idx)}
+            >
+              {isErr ? <ShieldAlert size={11} /> : <Wrench size={11} />}
+              <span className="truncate">{label}</span>
+              {isActive ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+            </button>
+          );
+        })}
+      </div>
+      {selected && detailText && (
+        <pre className="chat-tool-detail">{detailText}</pre>
+      )}
     </div>
   );
 };
+
+const HistoryMessageItem = React.memo<{ m: SessionMessage; fallbackProfile: string }>(
+  ({ m, fallbackProfile }) => (
+    <div className={`chat-msg ${m.sender}`}>
+      <div className="chat-msg-meta">
+        <span>{m.sender === "user" ? "你" : m.profile_id || fallbackProfile}</span>
+        {m.status === "cancelled" && <span className="pill">已取消</span>}
+        {m.status === "error" && <span className="pill red">出错</span>}
+      </div>
+      {m.sender === "assistant" ? (
+        <div className="chat-bubble assistant">
+          <ThinkingCollapse thinking={m.thinking ?? ""} thinkingMs={m.thinking_ms} />
+          <ToolPillsRow tools={m.tools ?? []} />
+          {m.content ? (
+            <div className="qa-body md-doc">
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+            </div>
+          ) : m.error ? (
+            <div className="chat-error-text">{m.error}</div>
+          ) : (
+            <div className="muted-sm">（无文本输出）</div>
+          )}
+        </div>
+      ) : (
+        <div className="chat-bubble user">{m.content}</div>
+      )}
+    </div>
+  )
+);
 
 const ThinkingCollapse: React.FC<{
   thinking: string;
@@ -182,30 +234,7 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
         ) : (
           <div className="chat-timeline">
             {messages.map((m) => (
-              <div key={m.id} className={`chat-msg ${m.sender}`}>
-                <div className="chat-msg-meta">
-                  <span>{m.sender === "user" ? "你" : m.profile_id || session.profile_id}</span>
-                  {m.status === "cancelled" && <span className="pill">已取消</span>}
-                  {m.status === "error" && <span className="pill red">出错</span>}
-                </div>
-                {m.sender === "assistant" ? (
-                  <div className="chat-bubble assistant">
-                    <ThinkingCollapse thinking={m.thinking ?? ""} thinkingMs={m.thinking_ms} />
-                    <ToolPillsRow tools={m.tools ?? []} />
-                    {m.content ? (
-                      <div className="qa-body md-doc">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
-                      </div>
-                    ) : m.error ? (
-                      <div className="chat-error-text">{m.error}</div>
-                    ) : (
-                      <div className="muted-sm">（无文本输出）</div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="chat-bubble user">{m.content}</div>
-                )}
-              </div>
+              <HistoryMessageItem key={m.id} m={m} fallbackProfile={session.profile_id} />
             ))}
 
             {optimisticUserText && (

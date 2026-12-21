@@ -756,13 +756,21 @@ code, pre, .mono { font-family: var(--mono); font-variant-ligatures: none; }
   margin: 0; padding: 6px 10px 8px; font-family: var(--mono); font-size: 11px; line-height: 1.5;
   color: var(--ink-2); white-space: pre-wrap; max-height: 200px; overflow-y: auto; border-top: 1px solid var(--hair);
 }
-.chat-tools-row { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.chat-tools-wrap { margin-bottom: 8px; }
+.chat-tools-row { display: flex; flex-wrap: wrap; gap: 5px; }
 .chat-tool-pill {
-  display: inline-flex; align-items: center; gap: 4px; max-width: 240px; padding: 2px 7px;
+  display: inline-flex; align-items: center; gap: 4px; max-width: 260px; padding: 2px 8px;
   border-radius: 999px; border: 1px solid var(--hair-strong); background: rgba(255,255,255,0.85);
-  font-size: 11px; color: var(--ink-2);
+  font-size: 11px; color: var(--ink-2); cursor: pointer; font-family: inherit;
 }
+.chat-tool-pill:hover { border-color: var(--jade); color: var(--jade); }
+.chat-tool-pill.active { border-color: var(--jade); background: var(--jade-soft); color: var(--jade); font-weight: 500; }
 .chat-tool-pill.err { border-color: var(--cinnabar-line); color: var(--cinnabar); }
+.chat-tool-detail {
+  margin: 6px 0 0; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--hair);
+  background: var(--console-bg); color: var(--console-fg); font-family: var(--mono);
+  font-size: 11px; line-height: 1.5; white-space: pre-wrap; max-height: 220px; overflow: auto;
+}
 .chat-error-text { font-size: 12px; color: var(--cinnabar); white-space: pre-wrap; }
 .chat-composer-bar {
   padding: 10px 18px 14px; border-top: 1px solid var(--hair); background: var(--glass-sb); flex-shrink: 0;

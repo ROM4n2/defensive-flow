@@ -20,6 +20,7 @@ export interface SessionToolEvent {
   kind: string;
   title?: string;
   summary?: string;
+  detail?: string;
   path?: string;
   status?: string;
 }
@@ -44,6 +45,7 @@ export interface SessionDeltaEvent {
   delta?: string;
   title?: string;
   summary?: string;
+  detail?: string;
   path?: string;
   status?: string;
   profile_id?: string;

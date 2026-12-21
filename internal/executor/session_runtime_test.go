@@ -20,10 +20,10 @@ func TestACPSessionPoolReusesProcessAndSessionAcrossTurns(t *testing.T) {
 	}
 	t.Setenv("DFS_EXEC_TEST_CHILD", "acp-persistent")
 
-	pool := NewSessionPool(proc.NewOSRunner(), proc.NewOSStarter())
-	t.Cleanup(func() { pool.CloseAll(context.Background()) })
-
 	workDir := t.TempDir()
+	pool := NewSessionPool(proc.NewOSRunner(), proc.NewOSStarter())
+	// 必须在 TempDir() 之后注册 Cleanup（LIFO），确保先终止子进程释放 workDir 句柄再删除临时目录。
+	t.Cleanup(func() { pool.CloseAll(context.Background()) })
 	prof := AgentProfile{
 		ID:       "fake-acp",
 		Protocol: ProtocolACP,
@@ -79,10 +79,10 @@ func TestACPSessionPoolTransparentlyReopensAfterCrash(t *testing.T) {
 	}
 	t.Setenv("DFS_EXEC_TEST_CHILD", "acp-crash-after-first")
 
-	pool := NewSessionPool(proc.NewOSRunner(), proc.NewOSStarter())
-	t.Cleanup(func() { pool.CloseAll(context.Background()) })
-
 	workDir := t.TempDir()
+	pool := NewSessionPool(proc.NewOSRunner(), proc.NewOSStarter())
+	// 必须在 TempDir() 之后注册 Cleanup（LIFO），确保先终止子进程释放 workDir 句柄再删除临时目录。
+	t.Cleanup(func() { pool.CloseAll(context.Background()) })
 	prof := AgentProfile{
 		ID:       "fake-acp",
 		Protocol: ProtocolACP,

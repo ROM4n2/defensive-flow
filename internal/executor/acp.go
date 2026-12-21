@@ -335,9 +335,15 @@ func (c *acpClient) appendChunk(kind StreamEventKind, text string) {
 		c.pendingSince = time.Now()
 	}
 	c.pendingBuf.WriteString(text)
-	shouldFlush := c.pendingBuf.Len() >= 300 ||
-		(strings.Contains(text, "\n") && c.pendingBuf.Len() >= 60) ||
-		time.Since(c.pendingSince) >= 800*time.Millisecond
+	maxBytes := 32
+	maxAge := 45 * time.Millisecond
+	if kind == StreamThinking {
+		maxBytes = 64
+		maxAge = 80 * time.Millisecond
+	}
+	shouldFlush := c.pendingBuf.Len() >= maxBytes ||
+		strings.Contains(text, "\n") ||
+		time.Since(c.pendingSince) >= maxAge
 	if shouldFlush {
 		if ev, ok := c.drainPendingLocked(); ok {
 			toEmit = append(toEmit, ev)
@@ -388,10 +394,17 @@ func (c *acpClient) SessionUpdate(_ context.Context, params acp.SessionNotificat
 	if tc := params.Update.ToolCall; tc != nil {
 		c.flushPending()
 		c.toolEvents.Add(1)
+		path := ""
+		if len(tc.Locations) > 0 {
+			path = tc.Locations[0].Path
+		}
+		detail := formatToolDetail(tc.RawInput, tc.RawOutput, tc.Content, path)
 		c.emitEvent(StreamEvent{
 			Kind:    StreamToolCall,
 			Title:   tc.Title,
 			Summary: string(tc.Kind),
+			Detail:  detail,
+			Path:    path,
 			Status:  string(tc.Status),
 		})
 	}
@@ -405,13 +418,60 @@ func (c *acpClient) SessionUpdate(_ context.Context, params acp.SessionNotificat
 		if v, ok := tcu.Title.Value(); ok {
 			title = v
 		}
+		path := ""
+		if locs, ok := tcu.Locations.Value(); ok && len(locs) > 0 {
+			path = locs[0].Path
+		}
+		var rawIn, rawOut []byte
+		if v, ok := tcu.RawInput.Value(); ok {
+			rawIn = v
+		}
+		if v, ok := tcu.RawOutput.Value(); ok {
+			rawOut = v
+		}
+		var contents []acp.ToolCallContent
+		if v, ok := tcu.Content.Value(); ok {
+			contents = v
+		}
+		detail := formatToolDetail(rawIn, rawOut, contents, path)
 		c.emitEvent(StreamEvent{
 			Kind:   StreamToolResult,
 			Title:  title,
+			Detail: detail,
+			Path:   path,
 			Status: status,
 		})
 	}
 	return nil
+}
+
+const maxToolDetailBytes = 4096
+
+func formatToolDetail(rawIn, rawOut []byte, contents []acp.ToolCallContent, path string) string {
+	var parts []string
+	if strings.TrimSpace(path) != "" {
+		parts = append(parts, "路径: "+path)
+	}
+	if s := strings.TrimSpace(string(rawIn)); s != "" && s != "null" && s != "{}" {
+		parts = append(parts, "输入:\n"+s)
+	}
+	if s := strings.TrimSpace(string(rawOut)); s != "" && s != "null" {
+		parts = append(parts, "输出:\n"+s)
+	}
+	for _, item := range contents {
+		if item.Content != nil && item.Content.Content.Text != nil {
+			if t := strings.TrimSpace(item.Content.Content.Text.Text); t != "" {
+				parts = append(parts, t)
+			}
+		} else if item.Diff != nil {
+			parts = append(parts, "diff: "+item.Diff.Path)
+		}
+	}
+	out := strings.Join(parts, "\n\n")
+	if len(out) > maxToolDetailBytes {
+		return out[:maxToolDetailBytes] + "\n…（已截断）"
+	}
+	return out
 }
 
 func (c *acpClient) RequestPermission(_ context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
