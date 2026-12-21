@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -64,7 +65,7 @@ type SessionToolEvent struct {
 type SessionMessage struct {
 	ID           string              `json:"id"`
 	Sender       string              `json:"sender"` // "user" | "assistant"
-	Kind         string              `json:"kind,omitempty"` // "" / "chat" | "worker_dispatch" | "verify_result"
+	Kind         string              `json:"kind,omitempty"` // "" / "chat" | "worker_dispatch" | "verify_result" | "confluence"
 	ProfileID    string              `json:"profile_id,omitempty"`
 	Content      string              `json:"content"`
 	Thinking     string              `json:"thinking,omitempty"`
@@ -72,6 +73,7 @@ type SessionMessage struct {
 	Tools        []SessionToolEvent  `json:"tools,omitempty"`
 	WorkerResult *WorkerDispatchCard `json:"worker_result,omitempty"`
 	VerifyResult *SessionVerifyCard  `json:"verify_result,omitempty"`
+	Confluence   *ConfluenceCard     `json:"confluence,omitempty"`
 	Status       string              `json:"status,omitempty"` // "completed" | "cancelled" | "error"
 	Error        string              `json:"error,omitempty"`
 	CreatedAt    time.Time           `json:"created_at"`
@@ -80,6 +82,7 @@ type SessionMessage struct {
 // SessionDeltaEvent 描述实时流式推送给前端气泡的单条增量事件。
 type SessionDeltaEvent struct {
 	SessionID string    `json:"session_id"`
+	LaneID    string    `json:"lane_id,omitempty"` // "main" 或具体 tributary ID
 	MessageID string    `json:"message_id"`
 	Kind      string    `json:"kind"` // "thinking" | "text_delta" | "tool_call" | "tool_result" | "done" | "error"
 	Delta     string    `json:"delta,omitempty"`
@@ -107,10 +110,11 @@ type SessionSummary struct {
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
-// SessionView 返回单个会话的完整视图（元数据、消息历史与实时运行时状态）。
+// SessionView 返回单个会话的完整视图（元数据、消息历史、活跃支流摘要与实时运行时状态）。
 type SessionView struct {
 	Session       SessionRecord          `json:"session"`
 	Messages      []SessionMessage       `json:"messages"`
+	Tributaries   []TributarySummary     `json:"tributaries,omitempty"`
 	RuntimeStatus executor.SessionStatus `json:"runtime_status"`
 }
 
@@ -182,6 +186,12 @@ func newMessageID() string {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
 	return "msg-" + hex.EncodeToString(b[:])
+}
+
+func (s *Service) sessionFileMu(sessionID string) *sync.Mutex {
+	key := strings.TrimSpace(sessionID)
+	mu, _ := s.sessionLocks.LoadOrStore(key, &sync.Mutex{})
+	return mu.(*sync.Mutex)
 }
 
 func (s *Service) sessionDirPath(sessionID string) (string, error) {
@@ -332,6 +342,7 @@ func (s *Service) CreateSession(ctx context.Context, req CreateSessionRequest) (
 	return SessionView{
 		Session:       rec,
 		Messages:      []SessionMessage{},
+		Tributaries:   []TributarySummary{},
 		RuntimeStatus: s.sessions.Status(id),
 	}, nil
 }
@@ -405,6 +416,7 @@ func (s *Service) InspectSession(sessionID string) (SessionView, error) {
 	return SessionView{
 		Session:       rec,
 		Messages:      msgs,
+		Tributaries:   s.listTributarySummaries(rec.ID),
 		RuntimeStatus: s.sessions.Status(rec.ID),
 	}, nil
 }
@@ -469,6 +481,9 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 	switchingProfile := rec.ProfileID != "" && rec.ProfileID != profileID
 	rtStatus := s.sessions.Status(rec.ID)
 	prompt := buildCoordinatorPrompt(rec, history, msg, rtStatus.Turns, switchingProfile)
+	if refCtx := s.resolveTributaryMentions(rec.ID, msg); refCtx != "" {
+		prompt = prompt + "\n\n" + refCtx
+	}
 
 	userMsg := SessionMessage{
 		ID:        newMessageID(),
@@ -476,8 +491,12 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 		Content:   msg,
 		CreatedAt: s.now(),
 	}
-	if err := appendSessionMessage(sessionDir, userMsg); err != nil {
-		return SendSessionMessageResult{}, err
+	mu := s.sessionFileMu(rec.ID)
+	mu.Lock()
+	appendErr := appendSessionMessage(sessionDir, userMsg)
+	mu.Unlock()
+	if appendErr != nil {
+		return SendSessionMessageResult{}, appendErr
 	}
 
 	assistantID := newMessageID()
@@ -495,6 +514,7 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 		}
 		req.OnDelta(SessionDeltaEvent{
 			SessionID: rec.ID,
+			LaneID:    "main",
 			MessageID: assistantID,
 			Kind:      kind,
 			Delta:     delta,
@@ -591,31 +611,41 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 		Error:      errText,
 		CreatedAt:  s.now(),
 	}
-	// 即使本轮被取消，也使用同步文件写入保存已收到的部分内容。
+	// 即使本轮被取消，也使用同步文件写入保存已收到的部分内容；持锁重新读取最新消息避免与并发支流汇流竞争。
+	mu.Lock()
 	_ = appendSessionMessage(sessionDir, assistantMsg)
-
-	rec.ProfileID = prof.ID
+	latestMsgs, loadErr := loadSessionMessages(sessionDir)
+	if loadErr != nil {
+		latestMsgs = append(history, userMsg, assistantMsg)
+	}
+	latestRec, recErr := loadSessionRecord(sessionDir)
+	if recErr != nil {
+		latestRec = rec
+	}
+	latestRec.ProfileID = prof.ID
 	if res.SessionID != "" {
-		rec.ProviderSessionID = res.SessionID
+		latestRec.ProviderSessionID = res.SessionID
 	} else if switchingProfile {
-		rec.ProviderSessionID = ""
+		latestRec.ProviderSessionID = ""
 	}
-	if rec.Title == "" || rec.Title == defaultSessionTitle {
-		rec.Title = clipTitleRunes(msg, 48)
+	if latestRec.Title == "" || latestRec.Title == defaultSessionTitle {
+		latestRec.Title = clipTitleRunes(msg, 48)
 	}
-	allMsgs := append(history, userMsg, assistantMsg)
-	rec.MessageCount = len(allMsgs)
-	rec.UpdatedAt = s.now()
-	if err := saveSessionRecord(sessionDir, rec); err != nil {
+	latestRec.MessageCount = len(latestMsgs)
+	latestRec.UpdatedAt = s.now()
+	saveErr := saveSessionRecord(sessionDir, latestRec)
+	mu.Unlock()
+	if saveErr != nil {
 		if outErr == nil {
-			return SendSessionMessageResult{}, err
+			return SendSessionMessageResult{}, saveErr
 		}
 	}
 
 	view := SessionView{
-		Session:       rec,
-		Messages:      allMsgs,
-		RuntimeStatus: s.sessions.Status(rec.ID),
+		Session:       latestRec,
+		Messages:      latestMsgs,
+		Tributaries:   s.listTributarySummaries(latestRec.ID),
+		RuntimeStatus: s.sessions.Status(latestRec.ID),
 	}
 	return SendSessionMessageResult{
 		View:    view,

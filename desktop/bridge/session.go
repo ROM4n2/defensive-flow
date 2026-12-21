@@ -66,7 +66,7 @@ func (s *WorkbenchService) InspectSession(sessionID string) SessionResponse {
 // SendSessionMessage 向协调者长会话发送消息，并通过 session:delta 实时推送增量事件。
 func (s *WorkbenchService) SendSessionMessage(req app.SendSessionMessageRequest) SendSessionMessageResponse {
 	start := time.Now()
-	key := "session:" + strings.TrimSpace(req.SessionID)
+	key := "session:" + strings.TrimSpace(req.SessionID) + ":main"
 	ctx, cancel := context.WithCancelCause(context.Background())
 	entry := &activeStep{cancel: cancel, done: make(chan struct{})}
 	s.mu.Lock()
@@ -102,9 +102,9 @@ func (s *WorkbenchService) SendSessionMessage(req app.SendSessionMessageRequest)
 	return SendSessionMessageResponse{Result: &res}
 }
 
-// CancelSessionTurn 取消指定会话当前正在进行的流式回复。
+// CancelSessionTurn 取消指定会话主河道当前正在进行的流式回复。
 func (s *WorkbenchService) CancelSessionTurn(sessionID string) CancelResponse {
-	key := "session:" + strings.TrimSpace(sessionID)
+	key := "session:" + strings.TrimSpace(sessionID) + ":main"
 	s.mu.Lock()
 	entry := s.active[key]
 	s.mu.Unlock()
@@ -144,7 +144,7 @@ type RunSessionVerifyResponse struct {
 // DispatchWorker 显式派发任务到会话隔离 Worktree 执行，并流式推送增量事件与结果卡片。
 func (s *WorkbenchService) DispatchWorker(req app.DispatchWorkerRequest) DispatchWorkerResponse {
 	start := time.Now()
-	key := "session:" + strings.TrimSpace(req.SessionID)
+	key := "session:" + strings.TrimSpace(req.SessionID) + ":legacy_worker"
 	ctx, cancel := context.WithCancelCause(context.Background())
 	entry := &activeStep{cancel: cancel, done: make(chan struct{})}
 	s.mu.Lock()

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -26,6 +27,7 @@ type Service struct {
 	invoker          executor.Invoker
 	sessions         executor.SessionRuntime
 	sessionsDir      string
+	sessionLocks     sync.Map
 	verifiers        verifier.Verifier
 	proc             proc.Runner
 	starter          proc.Starter

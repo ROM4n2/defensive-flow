@@ -296,19 +296,38 @@ func (s *Service) DispatchWorker(ctx context.Context, req DispatchWorkerRequest)
 		Error:        errText,
 		CreatedAt:    s.now(),
 	}
+	mu := s.sessionFileMu(rec.ID)
+	mu.Lock()
 	_ = appendSessionMessage(sessionDir, msg)
-
-	rec.DispatchCount++
-	allMsgs := append(history, msg)
-	rec.MessageCount = len(allMsgs)
-	rec.UpdatedAt = s.now()
-	if err := saveSessionRecord(sessionDir, rec); err != nil && outErr == nil {
-		return DispatchWorkerResult{}, err
+	allMsgs, loadErr := loadSessionMessages(sessionDir)
+	if loadErr != nil {
+		allMsgs = append(history, msg)
+	}
+	latestRec, recErr := loadSessionRecord(sessionDir)
+	if recErr != nil {
+		latestRec = rec
+	}
+	if rec.WorktreePath != "" {
+		latestRec.WorktreePath = rec.WorktreePath
+		latestRec.WorktreeBranch = rec.WorktreeBranch
+		latestRec.BaseSHA = rec.BaseSHA
+	}
+	if card.CommitSHA != "" {
+		latestRec.LatestCommitSHA = card.CommitSHA
+	}
+	latestRec.DispatchCount++
+	latestRec.MessageCount = len(allMsgs)
+	latestRec.UpdatedAt = s.now()
+	saveErr := saveSessionRecord(sessionDir, latestRec)
+	mu.Unlock()
+	if saveErr != nil && outErr == nil {
+		return DispatchWorkerResult{}, saveErr
 	}
 	view := SessionView{
-		Session:       rec,
+		Session:       latestRec,
 		Messages:      allMsgs,
-		RuntimeStatus: s.sessions.Status(rec.ID),
+		Tributaries:   s.listTributarySummaries(latestRec.ID),
+		RuntimeStatus: s.sessions.Status(latestRec.ID),
 	}
 	return DispatchWorkerResult{View: view, Message: msg, Card: card}, outErr
 }
@@ -375,19 +394,33 @@ func (s *Service) RunSessionVerify(ctx context.Context, req RunSessionVerifyRequ
 		Status:       "completed",
 		CreatedAt:    s.now(),
 	}
-	if err := appendSessionMessage(sessionDir, msg); err != nil {
-		return RunSessionVerifyResult{}, err
+	mu := s.sessionFileMu(rec.ID)
+	mu.Lock()
+	appendErr := appendSessionMessage(sessionDir, msg)
+	if appendErr != nil {
+		mu.Unlock()
+		return RunSessionVerifyResult{}, appendErr
 	}
-	allMsgs := append(history, msg)
-	rec.MessageCount = len(allMsgs)
-	rec.UpdatedAt = s.now()
-	if err := saveSessionRecord(sessionDir, rec); err != nil {
-		return RunSessionVerifyResult{}, err
+	allMsgs, loadErr := loadSessionMessages(sessionDir)
+	if loadErr != nil {
+		allMsgs = append(history, msg)
+	}
+	latestRec, recErr := loadSessionRecord(sessionDir)
+	if recErr != nil {
+		latestRec = rec
+	}
+	latestRec.MessageCount = len(allMsgs)
+	latestRec.UpdatedAt = s.now()
+	saveErr := saveSessionRecord(sessionDir, latestRec)
+	mu.Unlock()
+	if saveErr != nil {
+		return RunSessionVerifyResult{}, saveErr
 	}
 	view := SessionView{
-		Session:       rec,
+		Session:       latestRec,
 		Messages:      allMsgs,
-		RuntimeStatus: s.sessions.Status(rec.ID),
+		Tributaries:   s.listTributarySummaries(latestRec.ID),
+		RuntimeStatus: s.sessions.Status(latestRec.ID),
 	}
 	return RunSessionVerifyResult{View: view, Message: msg, Card: card}, nil
 }
