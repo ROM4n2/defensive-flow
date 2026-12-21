@@ -125,3 +125,15 @@ type Manager interface {
 	ReadCommitGraph(ctx context.Context, repo string, opts GraphOptions) (CommitGraphResult, error)
 	ReadCommitDetail(ctx context.Context, repo, sha string, maxBytes int64) (CommitDetail, error)
 }
+
+type allowDirtySourceKey struct{}
+
+// WithAllowDirtySource 允许在源仓库存在未跟踪/未提交改动时创建与使用隔离 Worktree（支流/派工场景）。
+func WithAllowDirtySource(ctx context.Context) context.Context {
+	return context.WithValue(ctx, allowDirtySourceKey{}, true)
+}
+
+func allowDirtySource(ctx context.Context) bool {
+	v, _ := ctx.Value(allowDirtySourceKey{}).(bool)
+	return v
+}

@@ -142,7 +142,7 @@ func (s *Service) DispatchWorker(ctx context.Context, req DispatchWorkerRequest)
 		if err := writeAtomicJSON(filepath.Join(wtOutDir, "task.json"), task); err != nil {
 			return DispatchWorkerResult{}, appErr("git", "写入 Worktree 任务快照失败", err.Error(), wtOutDir, false)
 		}
-		wsSess, err = s.workspaces.Prepare(ctx, rec.Repo, wtOutDir, rec.ID, task)
+		wsSess, err = s.workspaces.Prepare(workspace.WithAllowDirtySource(ctx), rec.Repo, wtOutDir, rec.ID, task)
 		if err != nil {
 			return DispatchWorkerResult{}, appErr("git", "创建隔离 Worktree 失败", err.Error(), rec.Repo, false)
 		}

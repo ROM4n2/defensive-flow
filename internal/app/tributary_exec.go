@@ -134,7 +134,7 @@ func (s *Service) StartTributary(ctx context.Context, req StartTributaryRequest)
 	if err := writeAtomicJSON(filepath.Join(wtOutDir, "task.json"), task); err != nil {
 		return StartTributaryResult{}, appErr("git", "写入支流 Worktree 任务快照失败", err.Error(), wtOutDir, false)
 	}
-	wsSess, err := s.workspaces.Prepare(ctx, mainRec.Repo, wtOutDir, mainRec.ID+"-"+tribID, task)
+	wsSess, err := s.workspaces.Prepare(workspace.WithAllowDirtySource(ctx), mainRec.Repo, wtOutDir, mainRec.ID+"-"+tribID, task)
 	if err != nil {
 		return StartTributaryResult{}, appErr("git", "创建支流隔离 Worktree 失败", err.Error(), mainRec.Repo, false)
 	}

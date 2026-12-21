@@ -110,6 +110,7 @@ export function useCoordinatorSession(
     });
 
     const offUpdated = onSessionUpdatedEvent((next) => {
+      if (!next?.session?.id) return;
       setActiveSession((curr) =>
         curr && curr.session.id === next.session.id ? next : curr
       );
@@ -169,7 +170,7 @@ export function useCoordinatorSession(
           message: trimmed,
           override_profile: overrideProfile || undefined
         });
-        if (res.result?.view) {
+        if (res.result?.view?.session?.id) {
           setActiveSession(res.result.view);
         }
         if (res.error) {
@@ -261,7 +262,7 @@ export function useCoordinatorSession(
           brief: trimmed,
           worker_profile: workerProfile || undefined
         });
-        if (res.result?.view) {
+        if (res.result?.view?.session?.id) {
           setActiveSession(res.result.view);
         }
         if (res.error) {

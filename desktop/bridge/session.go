@@ -96,7 +96,11 @@ func (s *WorkbenchService) SendSessionMessage(req app.SendSessionMessageRequest)
 	if err != nil {
 		ae := toAppError("executor", err)
 		s.traceCall("SendSessionMessage", start, map[string]string{"session_id": req.SessionID}, ae)
-		return SendSessionMessageResponse{Result: &res, Error: ae}
+		var out *app.SendSessionMessageResult
+		if res.View.Session.ID != "" {
+			out = &res
+		}
+		return SendSessionMessageResponse{Result: out, Error: ae}
 	}
 	s.traceCall("SendSessionMessage", start, map[string]string{"session_id": req.SessionID}, nil)
 	return SendSessionMessageResponse{Result: &res}
@@ -174,7 +178,11 @@ func (s *WorkbenchService) DispatchWorker(req app.DispatchWorkerRequest) Dispatc
 	if err != nil {
 		ae := toAppError("executor", err)
 		s.traceCall("DispatchWorker", start, map[string]string{"session_id": req.SessionID, "worker": req.WorkerProfile}, ae)
-		return DispatchWorkerResponse{Result: &res, Error: ae}
+		var out *app.DispatchWorkerResult
+		if res.View.Session.ID != "" {
+			out = &res
+		}
+		return DispatchWorkerResponse{Result: out, Error: ae}
 	}
 	s.traceCall("DispatchWorker", start, map[string]string{"session_id": req.SessionID, "worker": req.WorkerProfile}, nil)
 	return DispatchWorkerResponse{Result: &res}

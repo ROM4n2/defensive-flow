@@ -28,7 +28,7 @@ export function useRiverFlow(
 
   useEffect(() => {
     const offTrib = onTributaryUpdatedEvent((tv) => {
-      if (!sessionId || tv.tributary.session_id !== sessionId) return;
+      if (!sessionId || !tv?.tributary?.id || tv.tributary.session_id !== sessionId) return;
       setTributaryViews((prev) => ({ ...prev, [tv.tributary.id]: tv }));
     });
     return () => {
@@ -75,11 +75,11 @@ export function useRiverFlow(
         title: title.trim() || undefined,
         worker_profile: workerProfile || undefined
       });
-      if (res.result?.view) {
+      if (res.result?.view?.tributary?.id) {
         const tv = res.result.view;
         setTributaryViews((prev) => ({ ...prev, [tv.tributary.id]: tv }));
       }
-      if (res.result?.main_view) {
+      if (res.result?.main_view?.session?.id) {
         onMainViewUpdate(res.result.main_view);
       }
       if (res.error) {

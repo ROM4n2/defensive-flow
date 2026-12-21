@@ -360,3 +360,59 @@ func TestTributaryOnStartedFiresBeforeWorkerFinishes(t *testing.T) {
 		t.Fatalf("StartTributary failed: %v", err)
 	}
 }
+
+func TestTributaryStartsAndCommitsWhenSourceRepoHasUntrackedFiles(t *testing.T) {
+	repo, _, _ := makeRepoFixture(t)
+	untracked := filepath.Join(repo, "untracked.tmp")
+	if err := os.WriteFile(untracked, []byte("wip\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	turn := 0
+	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
+		turn++
+		name := "trib-turn1.txt"
+		if turn > 1 {
+			name = "trib-turn2.txt"
+		}
+		if err := os.WriteFile(filepath.Join(req.WorkDir, name), []byte("ok\n"), 0o600); err != nil {
+			return executor.InvokeResult{}, err
+		}
+		return executor.InvokeResult{Text: "done"}, nil
+	})
+	svc, _ := newSessionTestService(t, rt)
+	created, err := svc.CreateSession(t.Context(), CreateSessionRequest{Repo: repo, ProfileID: "opencode-acp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	started, err := svc.StartTributary(t.Context(), StartTributaryRequest{
+		SessionID:      created.Session.ID,
+		Brief:          "在有未跟踪文件的源仓库上开支流",
+		WorkerProfile:  "codex-cli",
+		SkipAutoVerify: true,
+	})
+	if err != nil {
+		t.Fatalf("StartTributary should succeed when source repo has untracked files: %v", err)
+	}
+	if started.View.Tributary.LatestCommitSHA == "" {
+		t.Fatalf("expected committed edit in tributary worktree, got %+v", started.View.Tributary)
+	}
+
+	follow, err := svc.SendTributaryMessage(t.Context(), SendTributaryMessageRequest{
+		SessionID:      created.Session.ID,
+		TributaryID:    started.View.Tributary.ID,
+		Message:        "继续补充",
+		SkipAutoVerify: true,
+	})
+	if err != nil {
+		t.Fatalf("SendTributaryMessage should succeed when source repo has untracked files: %v", err)
+	}
+	if follow.View.Tributary.LatestCommitSHA == started.View.Tributary.LatestCommitSHA {
+		t.Fatalf("expected new commit SHA after follow-up")
+	}
+	// 主仓库未跟踪文件必须完好无损。
+	if data, rErr := os.ReadFile(untracked); rErr != nil || string(data) != "wip\n" {
+		t.Fatalf("expected source repo untracked file untouched, got err=%v data=%q", rErr, string(data))
+	}
+}

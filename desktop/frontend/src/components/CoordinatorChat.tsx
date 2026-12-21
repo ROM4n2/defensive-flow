@@ -162,7 +162,8 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
   onRefreshSessions,
   onError
 }) => {
-  const { session, messages, runtime_status: rt } = sessionView;
+  const { session, runtime_status: rt } = sessionView;
+  const messages = sessionView.messages ?? [];
   const [draftMain, setDraftMain] = useState("");
   const [draftByTrib, setDraftByTrib] = useState<Record<string, string>>({});
   const [selectedProfile, setSelectedProfile] = useState(session.profile_id);

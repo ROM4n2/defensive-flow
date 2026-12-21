@@ -60,6 +60,9 @@ func TestBridgeTributaryValidationErrors(t *testing.T) {
 	if badStart.Error == nil || badStart.Error.Code != "input" {
 		t.Fatalf("expected input error for blank brief, got %+v", badStart)
 	}
+	if badStart.Result != nil {
+		t.Fatalf("expected nil Result on early StartTributary error to prevent empty MainView overwrite, got %+v", badStart.Result)
+	}
 	badInspect := wb.InspectTributary(sessID, "invalid/id")
 	if badInspect.Error == nil || badInspect.Error.Code != "input" {
 		t.Fatalf("expected input error for invalid tributary id, got %+v", badInspect)

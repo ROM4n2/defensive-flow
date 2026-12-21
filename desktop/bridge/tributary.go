@@ -87,7 +87,11 @@ func (s *WorkbenchService) StartTributary(req app.StartTributaryRequest) StartTr
 	if err != nil {
 		ae := toAppError("executor", err)
 		s.traceCall("StartTributary", start, map[string]string{"session_id": req.SessionID, "worker": req.WorkerProfile}, ae)
-		return StartTributaryResponse{Result: &res, Error: ae}
+		var out *app.StartTributaryResult
+		if res.View.Tributary.ID != "" || res.MainView.Session.ID != "" {
+			out = &res
+		}
+		return StartTributaryResponse{Result: out, Error: ae}
 	}
 	s.traceCall("StartTributary", start, map[string]string{"session_id": req.SessionID, "tributary_id": res.View.Tributary.ID}, nil)
 	return StartTributaryResponse{Result: &res}
@@ -135,7 +139,11 @@ func (s *WorkbenchService) SendTributaryMessage(req app.SendTributaryMessageRequ
 	if err != nil {
 		ae := toAppError("executor", err)
 		s.traceCall("SendTributaryMessage", start, map[string]string{"session_id": req.SessionID, "tributary_id": req.TributaryID}, ae)
-		return SendTributaryMessageResponse{Result: &res, Error: ae}
+		var out *app.SendTributaryMessageResult
+		if res.View.Tributary.ID != "" {
+			out = &res
+		}
+		return SendTributaryMessageResponse{Result: out, Error: ae}
 	}
 	s.traceCall("SendTributaryMessage", start, map[string]string{"session_id": req.SessionID, "tributary_id": req.TributaryID}, nil)
 	return SendTributaryMessageResponse{Result: &res}

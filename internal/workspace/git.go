@@ -38,14 +38,15 @@ func NewGitManager(runner proc.Runner) *GitManager {
 }
 
 type gitSession struct {
-	Source  string
-	Common  string
-	Branch  string
-	RootDir string `json:"Root"`
-	Builder string
-	Out     string
-	RunID   string
-	Task    workflow.Task
+	Source           string
+	Common           string
+	Branch           string
+	RootDir          string `json:"Root"`
+	Builder          string
+	Out              string
+	RunID            string
+	Task             workflow.Task
+	AllowDirtySource bool `json:"allow_dirty_source,omitempty"`
 
 	manager *GitManager
 	parent  string
@@ -285,17 +286,18 @@ func (m *GitManager) Prepare(ctx context.Context, repo, outDir, runID string, ta
 		return nil, fmt.Errorf("missing repo identity")
 	}
 	s := &gitSession{
-		Source:  source,
-		Common:  fields[0],
-		Branch:  fields[1],
-		RootDir: root,
-		Builder: filepath.Join(root, "builder"),
-		Out:     out,
-		RunID:   runID,
-		Task:    task,
-		manager: m,
-		parent:  task.BaseSHA,
-		round:   1,
+		Source:           source,
+		Common:           fields[0],
+		Branch:           fields[1],
+		RootDir:          root,
+		Builder:          filepath.Join(root, "builder"),
+		Out:              out,
+		RunID:            runID,
+		Task:             task,
+		AllowDirtySource: allowDirtySource(ctx),
+		manager:          m,
+		parent:           task.BaseSHA,
+		round:            1,
 	}
 	if err := s.CheckSource(ctx); err != nil {
 		return nil, err
@@ -401,6 +403,23 @@ func (s *gitSession) check(ctx context.Context, dir, head, branch string, clean,
 }
 
 func (s *gitSession) CheckSource(ctx context.Context) error {
+	if s.AllowDirtySource {
+		info, err := s.manager.git(ctx, s.Source, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel")
+		if err != nil {
+			return err
+		}
+		fields := revParseLines(info)
+		if len(fields) != 2 {
+			return fmt.Errorf("unexpected git rev-parse identity: expected two fields")
+		}
+		if !sameDirectory(s.Common, fields[0]) {
+			return fmt.Errorf("unexpected git common directory")
+		}
+		if !sameDirectory(s.Source, fields[1]) {
+			return fmt.Errorf("unexpected git worktree root")
+		}
+		return nil
+	}
 	return s.check(ctx, s.Source, s.Task.BaseSHA, s.Branch, true, false)
 }
 

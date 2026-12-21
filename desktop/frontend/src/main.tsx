@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { workbenchApi } from "./api";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import "./styles.css";
 import "./river.css";
 
@@ -34,6 +35,8 @@ window.addEventListener("unhandledrejection", (ev) => {
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </React.StrictMode>
 );

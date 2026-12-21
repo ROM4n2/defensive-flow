@@ -217,7 +217,7 @@ export const ComposerWithCompletion: React.FC<ComposerWithCompletionProps> = ({
                     ? "显式将协调者最近一条回复填入任务框"
                     : "当前尚无协调者回复可引用"
                 }
-                onClick={() => setBranchBrief(lastCoordinatorReply.slice(0, 1200))}
+                onClick={() => setBranchBrief(lastCoordinatorReply)}
               >
                 <Quote size={12} />
                 <span>引用协调者最近回复</span>
