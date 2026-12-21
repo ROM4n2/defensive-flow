@@ -278,6 +278,8 @@ type Dependencies struct {
 	Workspaces     workspace.Manager
 	Profiles       *executor.ProfileRegistry
 	Invoker        executor.Invoker
+	Sessions       executor.SessionRuntime
+	SessionsDir    string
 	Verifiers      verifier.Verifier
 	Proc           proc.Runner
 	Starter        proc.Starter

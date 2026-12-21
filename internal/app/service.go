@@ -24,6 +24,8 @@ type Service struct {
 	workspaces       workspace.Manager
 	profiles         *executor.ProfileRegistry
 	invoker          executor.Invoker
+	sessions         executor.SessionRuntime
+	sessionsDir      string
 	verifiers        verifier.Verifier
 	proc             proc.Runner
 	starter          proc.Starter
@@ -71,6 +73,10 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 	if inv == nil {
 		inv = executor.NewRoleRouter(runner, starter)
 	}
+	sessRT := deps.Sessions
+	if sessRT == nil {
+		sessRT = executor.NewSessionPool(runner, starter)
+	}
 	ver := deps.Verifiers
 	if ver == nil {
 		ver = verifier.NewRouter(runner)
@@ -103,6 +109,8 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 		workspaces:     ws,
 		profiles:       profiles,
 		invoker:        inv,
+		sessions:       sessRT,
+		sessionsDir:    strings.TrimSpace(deps.SessionsDir),
 		verifiers:      ver,
 		proc:           runner,
 		starter:        starter,
