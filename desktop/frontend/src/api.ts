@@ -16,6 +16,7 @@ import type {
   DiffRequest,
   DiffResponse,
   DigestResponse,
+  DiscardWorkingTreeFileRequest,
   DismissBranchProposalRequest,
   DispatchWorkerRequest,
   DispatchWorkerResponse,
@@ -34,6 +35,7 @@ import type {
   ProgressEvent,
   ProjectResponse,
   ReadFileRequest,
+  RepoDiffRequest,
   RepoResponse,
   ReturnPlanRequest,
   ReturnRequest,
@@ -74,6 +76,8 @@ import type {
   UnlockResponse,
   UpdateDraftRequest,
   UpdateSettingsRequest,
+  WorkingTreeDiffRequest,
+  WorkingTreeDiffResponse,
   WorkspaceFilesRequest,
   WorkspaceFilesResponse,
   WriteFileRequest
@@ -212,7 +216,13 @@ export const workbenchApi = {
   launchBranchProposal: (req: LaunchBranchProposalRequest) =>
     invoke<StartTributaryResponse>("LaunchBranchProposal", req),
   dismissBranchProposal: (req: DismissBranchProposalRequest) =>
-    invoke<SessionResponse>("DismissBranchProposal", req)
+    invoke<SessionResponse>("DismissBranchProposal", req),
+  readWorkingTreeDiff: (req: WorkingTreeDiffRequest) =>
+    invoke<WorkingTreeDiffResponse>("ReadWorkingTreeDiff", req),
+  discardWorkingTreeFile: (req: DiscardWorkingTreeFileRequest) =>
+    invoke<WorkingTreeDiffResponse>("DiscardWorkingTreeFile", req),
+  readRepoDiff: (req: RepoDiffRequest) =>
+    invoke<DiffResponse>("ReadRepoDiff", req)
 };
 
 export function onProgressEvent(handler: (ev: ProgressEvent) => void): () => void {

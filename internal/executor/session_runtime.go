@@ -39,6 +39,7 @@ type SessionTurnRequest struct {
 	IdleTimeout    time.Duration
 	CeilingTimeout time.Duration
 	ResumeID       string
+	MCPServers     []MCPServerEndpoint
 }
 
 func (r SessionTurnRequest) effectivePermission() PermissionMode {
@@ -57,8 +58,9 @@ type SessionStatus struct {
 	State      SessionState `json:"state"`
 	ProfileID  string       `json:"profile_id,omitempty"`
 	SessionID  string       `json:"session_id,omitempty"`
-	Turns      int          `json:"turns"`
-	Version    string       `json:"version,omitempty"`
+	Turns       int                     `json:"turns"`
+	Version     string                  `json:"version,omitempty"`
+	Containment *RuntimeContainmentInfo `json:"containment,omitempty"`
 }
 
 // SessionRuntime 抽象有状态 Agent 会话运行时（借鉴 gastownhall/gascity runtime.Provider 分层）。
@@ -84,12 +86,14 @@ type SessionPool struct {
 type liveACPSession struct {
 	turnMu sync.Mutex
 
-	key        string
-	profileID  string
-	workDir    string
-	permission PermissionMode
-	version    string
-	sessionID  acp.SessionId
+	key         string
+	profileID   string
+	workDir     string
+	permission  PermissionMode
+	mcpSig      string
+	version     string
+	sessionID   acp.SessionId
+	containment *RuntimeContainmentInfo
 
 	proc       proc.Process
 	conn       *acp.ClientSideConnection
@@ -217,8 +221,11 @@ func (p *SessionPool) promptACP(ctx context.Context, key string, req SessionTurn
 
 	sess.stateMu.Lock()
 	sess.turns++
+	containment := cloneContainmentInfo(sess.containment)
 	sess.stateMu.Unlock()
-	return sess.client.result(sess.version, string(sess.sessionID)), nil
+	res := sess.client.result(sess.version, string(sess.sessionID))
+	res.Containment = containment
+	return res, nil
 }
 
 func (p *SessionPool) acquireACPSession(
@@ -227,12 +234,14 @@ func (p *SessionPool) acquireACPSession(
 	perm PermissionMode,
 	req SessionTurnRequest,
 ) (*liveACPSession, error) {
+	reqMCP := mcpServersSignature(req.MCPServers)
 	p.mu.Lock()
 	existing := p.acp[key]
 	if existing != nil {
 		same := existing.profileID == req.Profile.ID &&
 			existing.workDir == absWork &&
 			existing.permission == perm &&
+			existing.mcpSig == reqMCP &&
 			!existing.isDead()
 		if same {
 			p.mu.Unlock()
@@ -279,11 +288,12 @@ func (p *SessionPool) openACPSession(
 	if ceiling <= 0 {
 		ceiling = defaultExecutorCeiling
 	}
+	env, envSandbox := buildACPSessionEnv(req.Profile, perm)
 	pr, err := p.starter.Start(ctx, proc.Spec{
 		Path:           bin,
 		Args:           req.Profile.Args,
 		Dir:            absWork,
-		Env:            mergeProfileEnv(req.Profile.Env),
+		Env:            env,
 		IdleTimeout:    req.IdleTimeout,
 		CeilingTimeout: ceiling,
 		GracePeriod:    2 * time.Second,
@@ -297,6 +307,7 @@ func (p *SessionPool) openACPSession(
 		profileID:  req.Profile.ID,
 		workDir:    absWork,
 		permission: perm,
+		mcpSig:     mcpServersSignature(req.MCPServers),
 		proc:       pr,
 		stderrDone: make(chan struct{}),
 		diagWriter: req.DiagnosticLog,
@@ -360,15 +371,23 @@ func (p *SessionPool) openACPSession(
 	}
 	pr.TouchActivity()
 
-	sessResp, err := conn.NewSession(ctx, acp.NewSessionRequest{
-		Cwd:        absWork,
-		McpServers: []acp.McpServer{},
-	})
+	acpMCPServers := buildACPMCPServers(initResp.AgentCapabilities, req.MCPServers)
+	setup, err := openOrResumeACPSession(ctx, conn, initResp.AgentCapabilities, absWork, req.ResumeID, acpMCPServers)
 	if err != nil {
 		sess.close(context.WithoutCancel(ctx))
 		return nil, fmt.Errorf("acp new_session: %w", err)
 	}
-	sess.sessionID = sessResp.SessionId
+	sess.sessionID = setup.sessionID
+	if perm == PermReadOnly {
+		sess.containment = applyACPReadOnlyMode(ctx, conn, setup, initResp.AgentCapabilities, envSandbox, len(acpMCPServers) > 0)
+	} else {
+		sess.containment = &RuntimeContainmentInfo{
+			Mode:            "worktree-write",
+			Sandbox:         "isolated-worktree",
+			ResumeSupported: initResp.AgentCapabilities.SessionCapabilities.Resume != nil || initResp.AgentCapabilities.LoadSession,
+			MCPAttached:     len(acpMCPServers) > 0,
+		}
+	}
 	pr.TouchActivity()
 	return sess, nil
 }
@@ -603,12 +622,13 @@ func (p *SessionPool) Status(sessionKey string) SessionStatus {
 			state = SessionBusy
 		}
 		return SessionStatus{
-			SessionKey: key,
-			State:      state,
-			ProfileID:  sess.profileID,
-			SessionID:  string(sess.sessionID),
-			Turns:      turns,
-			Version:    sess.version,
+			SessionKey:  key,
+			State:       state,
+			ProfileID:   sess.profileID,
+			SessionID:   string(sess.sessionID),
+			Turns:       turns,
+			Version:     sess.version,
+			Containment: cloneContainmentInfo(sess.containment),
 		}
 	}
 	if rec != nil {

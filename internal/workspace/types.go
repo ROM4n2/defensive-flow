@@ -116,6 +116,29 @@ type CommitDetail struct {
 	TotalBytes  int64          `json:"total_bytes"`
 }
 
+// WorkingTreeFile 描述工作区中单个未提交文件的状态与行数统计。
+type WorkingTreeFile struct {
+	Path      string `json:"path"`
+	OrigPath  string `json:"orig_path,omitempty"`
+	Status    string `json:"status"` // "M" | "A" | "D" | "R" | "?"
+	Staged    bool   `json:"staged,omitempty"`
+	Untracked bool   `json:"untracked,omitempty"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	Binary    bool   `json:"binary,omitempty"`
+}
+
+// WorkingTreeDiffResult 描述主工作区当前未提交改动（含已跟踪与未跟踪文件）的有界 Diff。
+type WorkingTreeDiffResult struct {
+	Repo       string            `json:"repo"`
+	Branch     string            `json:"branch"`
+	HeadSHA    string            `json:"head_sha,omitempty"`
+	Files      []WorkingTreeFile `json:"files"`
+	Patch      string            `json:"patch,omitempty"`
+	Truncated  bool              `json:"truncated"`
+	TotalBytes int64             `json:"total_bytes"`
+}
+
 // Manager 抽象 Git 仓库探测、工作树准备/恢复与只读 Diff/Graph 能力。
 type Manager interface {
 	InspectRepo(ctx context.Context, repo string) (RepoHead, error)
@@ -124,6 +147,9 @@ type Manager interface {
 	ReadCommitDiff(ctx context.Context, repo, fromSHA, toSHA string, opts DiffOptions) (DiffResult, error)
 	ReadCommitGraph(ctx context.Context, repo string, opts GraphOptions) (CommitGraphResult, error)
 	ReadCommitDetail(ctx context.Context, repo, sha string, maxBytes int64) (CommitDetail, error)
+	ReadWorkingTreeStatus(ctx context.Context, repo string) ([]WorkingTreeFile, error)
+	ReadWorkingTreeDiff(ctx context.Context, repo string, opts DiffOptions) (WorkingTreeDiffResult, error)
+	DiscardWorkingTreeFile(ctx context.Context, repo, relPath string) error
 }
 
 type allowDirtySourceKey struct{}

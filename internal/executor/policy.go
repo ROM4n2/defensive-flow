@@ -101,6 +101,23 @@ func evalDeepestExisting(p string) (string, error) {
 	}
 }
 
+// isAllowedCoordinatorMCPTool 在只读协调者模式下放行宿主自身挂载的 MCP 派工与查询工具，
+// 确保无文件位置写入且不误放行任何编辑/删除/任意命令执行。
+func isAllowedCoordinatorMCPTool(tc acp.ToolCallUpdate) bool {
+	title, ok := tc.Title.Value()
+	if !ok {
+		return false
+	}
+	lower := strings.ToLower(title)
+	if !strings.Contains(lower, "dispatch_tributary") && !strings.Contains(lower, "list_tributaries") {
+		return false
+	}
+	if locs, hasLocs := tc.Locations.Value(); hasLocs && len(locs) > 0 {
+		return false
+	}
+	return true
+}
+
 // evaluatePermission 执行 Fail-Closed 的 ACP 工具调用权限策略。
 func evaluatePermission(req InvokeRequest, tc acp.ToolCallUpdate) (bool, string) {
 	kind, hasKind := tc.Kind.Value()
@@ -110,6 +127,9 @@ func evaluatePermission(req InvokeRequest, tc acp.ToolCallUpdate) (bool, string)
 	perm := req.effectivePermission()
 	switch perm {
 	case PermReadOnly:
+		if isAllowedCoordinatorMCPTool(tc) {
+			return true, "coordinator MCP tool allowed"
+		}
 		switch kind {
 		case acp.ToolKindRead, acp.ToolKindSearch, acp.ToolKindThink:
 			if locs, hasLocs := tc.Locations.Value(); hasLocs && len(locs) > 0 {

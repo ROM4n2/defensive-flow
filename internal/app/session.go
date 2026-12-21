@@ -73,9 +73,10 @@ type SessionMessage struct {
 	Tools           []SessionToolEvent  `json:"tools,omitempty"`
 	WorkerResult    *WorkerDispatchCard `json:"worker_result,omitempty"`
 	VerifyResult    *SessionVerifyCard  `json:"verify_result,omitempty"`
-	Confluence      *ConfluenceCard     `json:"confluence,omitempty"`
-	BranchProposals []BranchProposal    `json:"branch_proposals,omitempty"`
-	Status          string              `json:"status,omitempty"` // "completed" | "cancelled" | "error"
+	Confluence           *ConfluenceCard     `json:"confluence,omitempty"`
+	BranchProposals      []BranchProposal    `json:"branch_proposals,omitempty"`
+	UnexpectedDirtyFiles []string            `json:"unexpected_dirty_files,omitempty"`
+	Status               string              `json:"status,omitempty"` // "completed" | "cancelled" | "error"
 	Error           string              `json:"error,omitempty"`
 	CreatedAt       time.Time           `json:"created_at"`
 }
@@ -422,13 +423,17 @@ func (s *Service) InspectSession(sessionID string) (SessionView, error) {
 	}, nil
 }
 
-func buildCoordinatorPrompt(rec SessionRecord, history []SessionMessage, userMsg string, runtimeTurns int, switchingProfile bool) string {
+func buildCoordinatorPrompt(rec SessionRecord, history []SessionMessage, userMsg string, runtimeTurns int, switchingProfile bool, mcpAttached bool) string {
 	if runtimeTurns > 0 && !switchingProfile {
 		return userMsg
 	}
 	var b strings.Builder
-	b.WriteString("你是当前项目的对话式协调者（Coordinator，当前为只读讨论与规划态）。请直接、自然地用中文 Markdown 与用户沟通：了解项目现状、分析问题、讨论思路，并在用户需要时给出清晰方案。严禁直接修改文件、提交代码或执行写操作。\n")
-	b.WriteString("当用户明确要求或同意将任务派发给并行隔离支流（Worktree Worker）实施或调研时，请在回复末尾附加一个或多个 ```dfs-branch 代码块，内容为 JSON 对象（例如：{\"title\":\"简短标题\",\"worker\":\"可选Worker ID\",\"brief\":\"完整、自包含、可直接执行的任务说明\"}）；纯讨论阶段不要输出该代码块。\n")
+	b.WriteString("你是当前项目的对话式协调者（Coordinator，严格只读讨论与规划态）。请直接、自然地用中文 Markdown 与用户沟通：了解项目现状、分析问题、讨论思路，并在用户需要时给出清晰方案。严禁直接修改文件、提交代码或执行写操作。\n")
+	if mcpAttached {
+		b.WriteString("严禁直接修改主工作区文件或私自派生隐藏子代理；当用户要求拆分并行任务或同意派发时，请直接调用 MCP 工具 `dispatch_tributary`（该工具仅向宿主提交安全派工提案、不改动主工作区），可用 `list_tributaries` 查看当前支流状态。\n")
+	} else {
+		b.WriteString("当用户明确要求或同意将任务派发给并行隔离支流（Worktree Worker）实施或调研时，请在回复末尾附加一个或多个 ```dfs-branch 代码块，内容为 JSON 对象（例如：{\"title\":\"简短标题\",\"worker\":\"可选Worker ID\",\"brief\":\"完整、自包含、可直接执行的任务说明\"}）；纯讨论阶段不要输出该代码块。\n")
+	}
 	if len(history) > 0 {
 		start := 0
 		if len(history) > 10 {
@@ -480,9 +485,21 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 		return SendSessionMessageResult{}, err
 	}
 
+	var (
+		mcpEP      *coordinatorMCPEndpoint
+		mcpServers []executor.MCPServerEndpoint
+	)
+	if prof.Protocol == executor.ProtocolACP || prof.Driver == "acp" {
+		if ep, mErr := s.ensureCoordinatorMCP(rec.ID); mErr == nil {
+			mcpEP = ep
+			mcpEP.beginTurn()
+			mcpServers = []executor.MCPServerEndpoint{ep.endpoint()}
+		}
+	}
+
 	switchingProfile := rec.ProfileID != "" && rec.ProfileID != profileID
 	rtStatus := s.sessions.Status(rec.ID)
-	prompt := buildCoordinatorPrompt(rec, history, msg, rtStatus.Turns, switchingProfile)
+	prompt := buildCoordinatorPrompt(rec, history, msg, rtStatus.Turns, switchingProfile, mcpEP != nil)
 	if refCtx := s.resolveTributaryMentions(rec.ID, msg); refCtx != "" {
 		prompt = prompt + "\n\n" + refCtx
 	}
@@ -567,6 +584,7 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 	if switchingProfile {
 		resumeID = ""
 	}
+	beforeDirty := snapshotWorkingTree(ctx, s.workspaces, rec.Repo)
 	res, invErr := s.sessions.Prompt(ctx, executor.SessionTurnRequest{
 		SessionKey: rec.ID,
 		Role:       workflow.RolePlanner,
@@ -576,7 +594,10 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 		Prompt:     prompt,
 		OnEvent:    onEvent,
 		ResumeID:   resumeID,
+		MCPServers: mcpServers,
 	})
+	afterDirty := snapshotWorkingTree(context.WithoutCancel(ctx), s.workspaces, rec.Repo)
+	unexpectedDirty := diffWorkingTreeSnapshots(beforeDirty, afterDirty)
 
 	finalText := strings.TrimSpace(res.Text)
 	if finalText == "" {
@@ -601,22 +622,28 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 		emitDelta("done", "", "", "", "", "", "completed")
 	}
 
-	cleanText, proposals := ParseBranchProposals(finalText)
+	var mcpProposals []BranchProposal
+	if mcpEP != nil {
+		mcpProposals = mcpEP.drainProposals()
+	}
+	cleanText, fenceProposals := ParseBranchProposals(finalText)
+	proposals := mergeBranchProposals(mcpProposals, fenceProposals)
 	if cleanText == "" && len(proposals) > 0 {
 		cleanText = "已生成并行支流派发方案。"
 	}
 	assistantMsg := SessionMessage{
-		ID:              assistantID,
-		Sender:          "assistant",
-		ProfileID:       prof.ID,
-		Content:         cleanText,
-		Thinking:        thinkingBuf.String(),
-		ThinkingMs:      thinkingMs,
-		Tools:           tools,
-		BranchProposals: proposals,
-		Status:          status,
-		Error:           errText,
-		CreatedAt:       s.now(),
+		ID:                   assistantID,
+		Sender:               "assistant",
+		ProfileID:            prof.ID,
+		Content:              cleanText,
+		Thinking:             thinkingBuf.String(),
+		ThinkingMs:           thinkingMs,
+		Tools:                tools,
+		BranchProposals:      proposals,
+		UnexpectedDirtyFiles: unexpectedDirty,
+		Status:               status,
+		Error:                errText,
+		CreatedAt:            s.now(),
 	}
 	// 即使本轮被取消，也使用同步文件写入保存已收到的部分内容；持锁重新读取最新消息避免与并发支流汇流竞争。
 	mu.Lock()
@@ -676,13 +703,15 @@ func (s *Service) DeleteSession(ctx context.Context, sessionID string) error {
 		return err
 	}
 	_ = s.sessions.Close(context.WithoutCancel(ctx), strings.TrimSpace(sessionID))
+	s.closeCoordinatorMCP(ctx, sessionID)
 	if err := os.RemoveAll(sessionDir); err != nil {
 		return appErr("evidence", "删除会话目录失败", err.Error(), sessionDir, false)
 	}
 	return nil
 }
 
-// CloseSessions 在应用退出时优雅回收所有活跃长驻会话子进程。
+// CloseSessions 在应用退出时优雅回收所有活跃长驻会话子进程与临时 MCP 端点。
 func (s *Service) CloseSessions(ctx context.Context) {
+	s.closeAllCoordinatorMCPs(ctx)
 	s.sessions.CloseAll(context.WithoutCancel(ctx))
 }

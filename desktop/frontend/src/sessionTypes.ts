@@ -41,6 +41,7 @@ export interface SessionMessage {
   verify_result?: SessionVerifyCard;
   confluence?: ConfluenceCard;
   branch_proposals?: BranchProposal[];
+  unexpected_dirty_files?: string[];
   status?: "completed" | "cancelled" | "error" | string;
   error?: string;
   created_at: string;
@@ -72,6 +73,14 @@ export interface SessionSummary {
   updated_at: string;
 }
 
+export interface RuntimeContainmentInfo {
+  mode?: string;
+  sandbox?: string;
+  resume_supported?: boolean;
+  mcp_attached?: boolean;
+  warnings?: string[];
+}
+
 export interface SessionRuntimeStatus {
   session_key: string;
   state: "idle" | "busy" | "closed" | string;
@@ -79,6 +88,7 @@ export interface SessionRuntimeStatus {
   session_id?: string;
   turns: number;
   version?: string;
+  containment?: RuntimeContainmentInfo;
 }
 
 export interface SessionView {

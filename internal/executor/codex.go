@@ -173,6 +173,19 @@ func (c *Codex) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, er
 		c.invalidateProbe(bin)
 		return out, fmt.Errorf("codex exec: %w", err)
 	}
+	if req.effectivePermission() == PermReadOnly {
+		out.Containment = &RuntimeContainmentInfo{
+			Mode:            "read-only",
+			Sandbox:         "codex-read-only",
+			ResumeSupported: true,
+		}
+	} else {
+		out.Containment = &RuntimeContainmentInfo{
+			Mode:            "worktree-write",
+			Sandbox:         "codex-workspace-write",
+			ResumeSupported: true,
+		}
+	}
 	return out, nil
 }
 
@@ -206,6 +219,9 @@ func codexRoleArgs(req InvokeRequest) []string {
 		args = append(args, "--ephemeral")
 	}
 	args = append(args, "--sandbox", sandbox, "-C", req.WorkDir)
+	if sandbox == "read-only" {
+		args = append(args, "--no-subagents")
+	}
 	if req.OnEvent != nil || req.PersistSession {
 		args = append(args, "--json")
 	}

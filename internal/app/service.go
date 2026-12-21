@@ -28,6 +28,7 @@ type Service struct {
 	sessions         executor.SessionRuntime
 	sessionsDir      string
 	sessionLocks     sync.Map
+	sessionMCPs      sync.Map
 	verifiers        verifier.Verifier
 	proc             proc.Runner
 	starter          proc.Starter

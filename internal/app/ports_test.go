@@ -39,6 +39,15 @@ func (f fakeWS) ReadCommitGraph(context.Context, string, workspace.GraphOptions)
 func (f fakeWS) ReadCommitDetail(context.Context, string, string, int64) (workspace.CommitDetail, error) {
 	return workspace.CommitDetail{}, nil
 }
+func (f fakeWS) ReadWorkingTreeStatus(context.Context, string) ([]workspace.WorkingTreeFile, error) {
+	return nil, nil
+}
+func (f fakeWS) ReadWorkingTreeDiff(context.Context, string, workspace.DiffOptions) (workspace.WorkingTreeDiffResult, error) {
+	return workspace.WorkingTreeDiffResult{}, nil
+}
+func (f fakeWS) DiscardWorkingTreeFile(context.Context, string, string) error {
+	return nil
+}
 
 type fakeSess struct {
 	root   string

@@ -9,6 +9,7 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@git-diff-view/react": "0.1.8",
     "@wailsio/runtime": "3.0.0",
     "cmdk": "^1.1.1",
     "lucide-react": "^1.94.0",

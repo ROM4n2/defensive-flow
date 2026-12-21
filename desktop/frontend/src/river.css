@@ -599,3 +599,158 @@
 .settings-mode-card.active strong {
   color: #125847;
 }
+
+/* M5c: 脏区守卫、只读隔离胶囊与工作区 Diff 徽标/操作 */
+.tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  margin-left: 5px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: rgba(217, 119, 6, 0.16);
+  color: #b45309;
+}
+
+.containment-pill {
+  background: rgba(25, 118, 96, 0.1);
+  color: #125847;
+  border: 1px solid rgba(25, 118, 96, 0.22);
+}
+
+.dirty-guard-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12px;
+}
+
+.diff-file-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.diff-file-toggle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+}
+
+.diff-status-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.diff-status-pill.st-m { background: #fef3c7; color: #b45309; }
+.diff-status-pill.st-a,
+.diff-status-pill.st-u { background: #dcfce7; color: #15803d; }
+.diff-status-pill.st-d { background: #fee2e2; color: #b91c1c; }
+.diff-status-pill.st-r { background: #dbeafe; color: #1d4ed8; }
+
+.diff-discard-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(185, 28, 28, 0.25);
+  background: #fff;
+  color: #b91c1c;
+  font-size: 11px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.diff-discard-btn:hover:not(:disabled) {
+  background: #fef2f2;
+}
+.diff-discard-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.diff-gdv-wrap {
+  overflow-x: auto;
+  border-top: 1px solid rgba(25, 35, 45, 0.08);
+}
+
+@keyframes dfs-spin {
+  to { transform: rotate(360deg); }
+}
+.spin {
+  animation: dfs-spin 0.8s linear infinite;
+}
+
+.sync-stamp {
+  font-size: 10.5px;
+  color: #7b8794;
+  margin-right: 4px;
+  white-space: nowrap;
+}
+
+.wt-scope-tag {
+  padding: 5px 10px;
+  font-size: 11px;
+  color: #52606d;
+  border-bottom: 1px solid rgba(25, 35, 45, 0.06);
+  background: rgba(25, 118, 96, 0.04);
+}
+
+.diff-compare-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(25, 35, 45, 0.08);
+  background: #f8fafc;
+}
+
+.diff-compare-label {
+  font-size: 11px;
+  color: #616e7c;
+  flex-shrink: 0;
+}
+
+.diff-compare-select {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(25, 35, 45, 0.16);
+  background: #fff;
+  color: #1f2933;
+  font-size: 11px;
+}
+
+.diff-swap-btn {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}

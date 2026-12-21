@@ -442,3 +442,53 @@ func (s *WorkbenchService) WriteWorkspaceFile(req app.WriteFileRequest) FileCont
 	s.traceCall("WriteWorkspaceFile", start, map[string]string{"path": req.Path}, nil)
 	return FileContentResponse{File: &file}
 }
+
+// WorkingTreeDiffResponse 封装主工作区未提交改动 Diff 结果。
+type WorkingTreeDiffResponse struct {
+	Diff  *app.WorkingTreeDiffResult `json:"diff,omitempty"`
+	Error *app.AppError              `json:"error,omitempty"`
+}
+
+// ReadWorkingTreeDiff 只读返回指定仓库主工作区相对 HEAD 的全部未提交改动。
+func (s *WorkbenchService) ReadWorkingTreeDiff(req app.WorkingTreeDiffRequest) WorkingTreeDiffResponse {
+	start := time.Now()
+	diff, err := s.svc.ReadWorkingTreeDiff(context.Background(), req)
+	if err != nil {
+		ae := toAppError("git", err)
+		s.traceCall("ReadWorkingTreeDiff", start, map[string]string{"repo": req.Repo}, ae)
+		return WorkingTreeDiffResponse{Error: ae}
+	}
+	s.traceCall("ReadWorkingTreeDiff", start, map[string]string{"repo": diff.Repo}, nil)
+	return WorkingTreeDiffResponse{Diff: &diff}
+}
+
+// DiscardWorkingTreeFile 安全放弃单个未提交文件改动，并返回刷新后的工作区 Diff。
+func (s *WorkbenchService) DiscardWorkingTreeFile(req app.DiscardWorkingTreeFileRequest) WorkingTreeDiffResponse {
+	start := time.Now()
+	if err := s.svc.DiscardWorkingTreeFile(context.Background(), req); err != nil {
+		ae := toAppError("git", err)
+		s.traceCall("DiscardWorkingTreeFile", start, map[string]string{"repo": req.Repo, "path": req.Path}, ae)
+		return WorkingTreeDiffResponse{Error: ae}
+	}
+	diff, err := s.svc.ReadWorkingTreeDiff(context.Background(), app.WorkingTreeDiffRequest{Repo: req.Repo})
+	if err != nil {
+		ae := toAppError("git", err)
+		s.traceCall("DiscardWorkingTreeFile", start, map[string]string{"repo": req.Repo, "path": req.Path}, ae)
+		return WorkingTreeDiffResponse{Error: ae}
+	}
+	s.traceCall("DiscardWorkingTreeFile", start, map[string]string{"repo": diff.Repo, "path": req.Path}, nil)
+	return WorkingTreeDiffResponse{Diff: &diff}
+}
+
+// ReadRepoDiff 只读对比指定仓库中任意两个已提交 SHA（支流、main/HEAD 或历史提交）。
+func (s *WorkbenchService) ReadRepoDiff(req app.RepoDiffRequest) DiffResponse {
+	start := time.Now()
+	diff, err := s.svc.ReadRepoDiff(context.Background(), req)
+	if err != nil {
+		ae := toAppError("git", err)
+		s.traceCall("ReadRepoDiff", start, map[string]string{"repo": req.Repo, "from": req.FromSHA, "to": req.ToSHA}, ae)
+		return DiffResponse{Error: ae}
+	}
+	s.traceCall("ReadRepoDiff", start, map[string]string{"repo": diff.RunDir, "from": diff.FromSHA, "to": diff.ToSHA}, nil)
+	return DiffResponse{Diff: &diff}
+}

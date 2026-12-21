@@ -46,6 +46,9 @@ interface CoordinatorChatProps {
   onRunVerify: () => Promise<boolean>;
   onInspectWorkerDiff: (card: WorkerDispatchCard) => void;
   onInspectConfluenceDiff: (card: ConfluenceCard) => void;
+  onSyncTributaryDiff?: (card: WorkerDispatchCard) => void;
+  onLaneContextChange?: (ctx: { lane: string; workDir: string; label: string; commitSHA?: string }) => void;
+  onOpenWorkingTreeDiff?: () => void;
   onCopyText: (text: string, label: string) => void;
   onCancelTurn: () => void;
   onMainViewUpdate: (view: SessionView) => void;
@@ -68,6 +71,9 @@ const HistoryMessageItem = React.memo<{
   onDismissProposal: (messageId: string, proposalId: string) => Promise<boolean>;
   onInspectWorkerDiff: (card: WorkerDispatchCard) => void;
   onInspectConfluenceDiff: (card: ConfluenceCard) => void;
+  onSyncTributaryDiff?: (card: WorkerDispatchCard) => void;
+  onLaneContextChange?: (ctx: { lane: string; workDir: string; label: string; commitSHA?: string }) => void;
+  onOpenWorkingTreeDiff?: () => void;
   onDiveInTributary: (tribId: string) => void;
   onAbsorbTributary: (tribId: string) => Promise<boolean>;
   onRunTributaryVerify: (tribId: string) => Promise<boolean>;
@@ -84,6 +90,7 @@ const HistoryMessageItem = React.memo<{
     onDismissProposal,
     onInspectWorkerDiff,
     onInspectConfluenceDiff,
+    onOpenWorkingTreeDiff,
     onDiveInTributary,
     onAbsorbTributary,
     onRunTributaryVerify,
@@ -149,6 +156,17 @@ const HistoryMessageItem = React.memo<{
                 />
               )}
               {m.verify_result && <VerifyResultCardView card={m.verify_result} />}
+              {m.unexpected_dirty_files && m.unexpected_dirty_files.length > 0 && (
+                <div className="dirty-guard-bar">
+                  <span>检测到本轮主工作区有未提交变动（{m.unexpected_dirty_files.length} 文件）：</span>
+                  <span className="mono">{m.unexpected_dirty_files.slice(0, 4).join(", ")}{m.unexpected_dirty_files.length > 4 ? "…" : ""}</span>
+                  {onOpenWorkingTreeDiff && (
+                    <button className="btn sm" type="button" onClick={onOpenWorkingTreeDiff}>
+                      查看未提交改动
+                    </button>
+                  )}
+                </div>
+              )}
             </>
           )}
         </div>
@@ -177,6 +195,9 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
   onRunVerify,
   onInspectWorkerDiff,
   onInspectConfluenceDiff,
+  onSyncTributaryDiff,
+  onLaneContextChange,
+  onOpenWorkingTreeDiff,
   onCopyText,
   onCancelTurn,
   onMainViewUpdate,
@@ -251,6 +272,79 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
     return found?.content ?? "";
   }, [messages]);
 
+  // 使用 ref + 去重 key 彻底避免内联回调触发 React #185 无限重渲染。
+  const syncDiffRef = useRef(onSyncTributaryDiff);
+  syncDiffRef.current = onSyncTributaryDiff;
+  const lastSyncedDiffKeyRef = useRef("");
+
+  const laneCtxRef = useRef(onLaneContextChange);
+  laneCtxRef.current = onLaneContextChange;
+  const lastLaneKeyRef = useRef("");
+
+  useEffect(() => {
+    const fn = laneCtxRef.current;
+    if (!fn) return;
+    const workDir = isMainLane
+      ? session.repo
+      : activeTribView?.tributary.worktree_path || activeTribSummary?.worktree_path || session.repo;
+    const label = isMainLane
+      ? "主仓库"
+      : activeTribView?.tributary.title || activeTribSummary?.title || "支流 Worktree";
+    const commitSHA = isMainLane
+      ? undefined
+      : activeTribView?.tributary.latest_commit_sha || activeTribSummary?.latest_commit_sha;
+    const key = `${river.activeLane}|${workDir}|${commitSHA ?? ""}`;
+    if (lastLaneKeyRef.current === key) return;
+    lastLaneKeyRef.current = key;
+    fn({ lane: river.activeLane, workDir, label, commitSHA });
+  }, [
+    isMainLane,
+    river.activeLane,
+    session.repo,
+    activeTribView?.tributary.worktree_path,
+    activeTribView?.tributary.title,
+    activeTribView?.tributary.latest_commit_sha,
+    activeTribSummary?.worktree_path,
+    activeTribSummary?.title,
+    activeTribSummary?.latest_commit_sha
+  ]);
+
+  // 潜入支流时自动同步该支流最新的改动 Diff 到右侧检查器（不强制抢焦点切标签）。
+  useEffect(() => {
+    const fn = syncDiffRef.current;
+    if (!fn) return;
+    let card: WorkerDispatchCard | undefined;
+    if (!isMainLane) {
+      const latest = [...(activeTribView?.messages ?? [])]
+        .reverse()
+        .find((m) => m.worker_result && ((m.worker_result.files?.length ?? 0) > 0 || m.worker_result.patch));
+      card = latest?.worker_result;
+    } else {
+      const latestConf = [...messages]
+        .reverse()
+        .find((m) => m.confluence && ((m.confluence.files?.length ?? 0) > 0 || m.confluence.patch));
+      if (latestConf?.confluence) {
+        card = {
+          profile_id: latestConf.confluence.worker_profile,
+          brief: latestConf.confluence.title,
+          worktree_dir: latestConf.confluence.worktree_dir,
+          base_sha: latestConf.confluence.base_sha,
+          commit_sha: latestConf.confluence.commit_sha,
+          files: latestConf.confluence.files,
+          patch: latestConf.confluence.patch,
+          truncated: latestConf.confluence.truncated,
+          no_edit: latestConf.confluence.no_edit,
+          duration_ms: latestConf.confluence.duration_ms
+        };
+      }
+    }
+    if (!card) return;
+    const syncKey = `${river.activeLane}|${card.commit_sha ?? ""}|${card.files?.length ?? 0}|${card.patch?.length ?? 0}`;
+    if (lastSyncedDiffKeyRef.current === syncKey) return;
+    lastSyncedDiffKeyRef.current = syncKey;
+    fn(card);
+  }, [isMainLane, river.activeLane, activeTribView?.messages, messages]);
+
   const handleSend = async () => {
     const trimmed = activeDraft.trim();
     if (!trimmed || activeSending) return;
@@ -312,6 +406,23 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
           {rt.turns > 0 && (
             <span className="pill jade mono" title={rt.session_id ? `session: ${rt.session_id}` : undefined}>
               长会话 · 第 {rt.turns} 轮
+            </span>
+          )}
+          {rt.containment?.mode && (
+            <span
+              className="pill containment-pill mono"
+              title={[
+                rt.containment.sandbox ? `沙箱: ${rt.containment.sandbox}` : "",
+                rt.containment.mcp_attached ? "MCP 派工已挂载" : "MCP 未挂载（围栏兜底）",
+                ...(rt.containment.warnings ?? [])
+              ].filter(Boolean).join(" | ")}
+            >
+              {rt.containment.mode === "tool-policy" || rt.containment.mode === "acp-policy" || rt.containment.mode === "read-only"
+                ? "只读护栏"
+                : rt.containment.mode === "plan"
+                  ? "只读 · plan"
+                  : rt.containment.mode}
+              {rt.containment.mcp_attached ? " · MCP" : ""}
             </span>
           )}
         </div>
@@ -442,6 +553,7 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
                     : activeTribView?.tributary.worker_profile || workerProfile
                 }
                 onInspectWorkerDiff={onInspectWorkerDiff}
+                onOpenWorkingTreeDiff={onOpenWorkingTreeDiff}
                 builderOptions={builderOptions}
                 defaultWorker={workerProfile}
                 onLaunchProposal={async (messageId, proposalId, wp) => {
@@ -480,7 +592,7 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
                 onDiveInTributary={(id) => river.selectLane(id)}
                 onAbsorbTributary={river.absorbTributary}
                 onRunTributaryVerify={river.runTributaryVerify}
-                onRunVerify={onRunVerify}
+                onRunVerify={isMainLane ? onRunVerify : () => river.runTributaryVerify(river.activeLane)}
                 onOpenWorktreeTerminal={onOpenWorktreeTerminal}
                 onCopyText={onCopyText}
               />

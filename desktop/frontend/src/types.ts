@@ -303,6 +303,48 @@ export interface DiffFileStat {
   binary?: boolean;
 }
 
+export interface WorkingTreeFile extends DiffFileStat {
+  orig_path?: string;
+  staged?: boolean;
+  untracked?: boolean;
+}
+
+export interface WorkingTreeDiffResult {
+  repo: string;
+  branch: string;
+  head_sha?: string;
+  files: WorkingTreeFile[];
+  patch?: string;
+  truncated: boolean;
+  total_bytes: number;
+}
+
+export interface WorkingTreeDiffRequest {
+  repo: string;
+  path?: string;
+  stat_only?: boolean;
+  max_bytes?: number;
+}
+
+export interface WorkingTreeDiffResponse {
+  diff?: WorkingTreeDiffResult;
+  error?: AppError;
+}
+
+export interface DiscardWorkingTreeFileRequest {
+  repo: string;
+  path: string;
+}
+
+export interface RepoDiffRequest {
+  repo: string;
+  from_sha: string;
+  to_sha: string;
+  path?: string;
+  stat_only?: boolean;
+  max_bytes?: number;
+}
+
 export interface DiffView {
   run_dir: string;
   attempt: number;

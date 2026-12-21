@@ -6,8 +6,10 @@
 
 - **形态甲「河道并行支流与分级汇流」工作台**（见 [ADR 0011](adr/0011-river-flow-parallel-tributaries-and-confluence.md)）：
   - **M5a（已完成，`af79136`）**：后端独立支流存储、非阻塞并行 Worktree、后台静默 Verifier 与 L0/L1/L2 分级汇流、`@` 引用零 Hook 摘要拼接。
-  - **M5a-fix（进行中）**：`StartTributaryRequest.OnStarted` 启动即推送运行态，统一首轮取消键 `session:<id>:trib:<tribID>`。
-  - **M5b（进行中）**：前端接入 `remend` / `marked` / `sonner`（复用已有 `cmdk`），落地河道地图条、运行中活体水牌、潜入支流视图、L0/L1/L2 汇流卡、合并折叠「执行过程」栏、`/` & `@` 补全、空态派工抽屉与按钮防连点反馈。
+  - **M5a-fix（已完成，`f0f7390`）**：`StartTributaryRequest.OnStarted` 启动即推送运行态，统一首轮取消键 `session:<id>:trib:<tribID>`。
+  - **M5b（已完成，`67e7184`）**：前端接入 `remend` / `marked` / `sonner`（复用已有 `cmdk`），落地河道地图条、运行中活体水牌、潜入支流视图、L0/L1/L2 汇流卡、合并折叠「执行过程」栏、`/` & `@` 补全、空态派工抽屉与按钮防连点反馈。
+  - **M5b 补丁（已完成，`6182676` / `0320e5e`）**：允许脏源仓库创建支流 Worktree、防白屏崩溃；协调者主动派发并行支流 V1（`dfs-branch` JSON 围栏 + 全局 `branch_dispatch_mode: auto | confirm`）。
+  - **M5c（已完成，`dirsnapper` 真机验证通过，[ADR 0012](adr/0012-coordinator-containment-ephemeral-mcp-and-working-tree-diff.md) accepted）**：基于 `weather`/`dirsnapper` dogfood 复盘与 `opencode 1.19.6`/`agy 1.6.1`/`codex-cli 0.179.0` 实测，落地能力级只读工具权限护栏（`edit:deny`/`task:deny`/只读 `bash` 白名单）+ ACP 会话续接、基于官方 `modelcontextprotocol/go-sdk@v1.9.1` 的每会话临时 Streamable HTTP MCP 派工（`dispatch_tributary` / `list_tributaries`，附 `ReadOnlyHint`）、Worktree 感知自动刷新、基于 `@git-diff-view/react@0.1.8` 的未提交改动审阅面板（统一/分栏切换 + 单文件安全回滚）及 PR 式 `基准 ⇄ 目标` Diff 对比栏。
 
 ## 下一阶段（M6 · 旧双轨整块退场）
 
@@ -22,9 +24,11 @@
 2. **形态甲左栏「插件（Plugins）」生态落地**：基于 ADR-0009 声明式扩展注册表，逐步支持自定义面板、命令、生命周期钩子与仓库技术栈探测器；待出现真实外部插件需求后再评估进程外插件宿主。
 3. **L2 体系进化闭环一键化**：当支流上浮 `【体系改进建议】` 时，支持一键检索上游 `gh issue list` 去重、生成脱敏最小复现 Issue 草稿，或快捷追加至本文件 / `AGENTS.md`。
 4. **路线 C 多会话 / 多支流并列分屏 ADE 视图**：在现有 `Project -> Session -> Tributaries` 底座上放开同项目多面板并列浏览与编辑。
-5. **自主协调者派工（MCP / Tool 插槽）**：待各家 ACP / CLI 的 Tool / MCP 注册标准稳定后，启用 `WorkerDispatcher` 插槽允许协调者按需自动发起并行支流。
+5. **自主协调者派工（MCP / Tool 插槽）**：*已提升至 M5c（见 [ADR 0012](adr/0012-coordinator-containment-ephemeral-mcp-and-working-tree-diff.md)）*，经 ACP `NewSessionRequest.McpServers` 注入每会话临时 loopback HTTP MCP，CLI 继续保留 ```` ```dfs-branch ```` 兜底。
 6. **按需强化的可选后台安全带**：仅在真机观察到 Agent 脱离沙箱或 Worktree 越界时，启用严格 commit SHA 验收、不可变证据链与路径越界拦截。
 7. **可插拔内置 PTY 终端插件**：经 `TerminalPort` 按需接入 ConPTY / TUI 交互式终端面板。
+8. **Diff 行级评论回喂主河道 / 支流**：借鉴 Codex App 与 Conductor / Vibe Kanban，在右侧 Diff 面板支持点击行号添加批注并一键回喂对应会话上下文。
+9. **协调者按需只读 Worktree 沙箱选项**：在高敏仓库场景下允许将协调者会话挂载至分离/只读 Worktree，默认仍保留读取主工作区以感知未提交改动。
 
 ## 上游工具链跟踪（`ROM4n2/defensive-cli`）
 

@@ -10,9 +10,11 @@ import type {
   LogChunk,
   PanelContribution,
   RunArtifactsResult,
+  TributarySummary,
+  WorkingTreeDiffResult,
   WorkspaceFileEntry
 } from "../types";
-import { DiffViewerTab } from "./DiffViewerTab";
+import { DiffViewerTab, type DiffSourceMode } from "./DiffViewerTab";
 import { FilesSummaryTab } from "./FilesSummaryTab";
 import { GitGraphTab } from "./GitGraphTab";
 import { TestOutputTab, type LogStream } from "./TestOutputTab";
@@ -35,6 +37,17 @@ interface RightInspectorProps {
   diff: DiffView | null;
   diffLoading: boolean;
   diffError?: string;
+  diffSourceMode?: DiffSourceMode;
+  onChangeDiffSourceMode?: (mode: DiffSourceMode) => void;
+  wtDiff?: WorkingTreeDiffResult | null;
+  wtLoading?: boolean;
+  wtError?: string;
+  wtScopeLabel?: string;
+  lastRefreshedAt?: string;
+  discardingPath?: string;
+  tributaries?: TributarySummary[];
+  onCompareCommits?: (fromSHA: string, toSHA: string) => void;
+  onDiscardWorkingTreeFile?: (path: string) => void;
   artifacts: RunArtifactsResult | null;
   artifactsLoading: boolean;
   openFileRequest?: { path: string; nonce: number } | null;
@@ -61,7 +74,7 @@ interface RightInspectorProps {
 
 const DEFAULT_PANELS: PanelContribution[] = [
   { id: "graph", title: "Git Graph", scope: "both", order: 10, built_in: true },
-  { id: "diff", title: "改动 Diff", scope: "run", order: 20, built_in: true },
+  { id: "diff", title: "改动 Diff", scope: "both", order: 20, built_in: true },
   { id: "files", title: "文件与摘要", scope: "both", order: 30, built_in: true },
   { id: "logs", title: "测试输出", scope: "run", order: 40, built_in: true }
 ];
@@ -71,11 +84,13 @@ export const RightInspector: React.FC<RightInspectorProps> = (props) => {
   const visibleTabs = sourcePanels.filter((p) => {
     if (p.id !== "graph" && p.id !== "diff" && p.id !== "files" && p.id !== "logs") return false;
     if (!props.runDir) {
-      if (p.id === "diff" && props.diff) return true;
+      if (p.id === "diff" && (props.repo || props.diff)) return true;
       return p.scope === "both" || p.scope === "project";
     }
     return true;
   });
+  const wtCount = props.wtDiff?.files.length ?? 0;
+  const isRefreshing = Boolean(props.graphLoading || props.diffLoading || props.wtLoading || props.artifactsLoading);
   const activeTab: InspectorTab = visibleTabs.some((t) => t.id === props.tab)
     ? props.tab
     : ((visibleTabs[0]?.id as InspectorTab) ?? "graph");
@@ -92,12 +107,24 @@ export const RightInspector: React.FC<RightInspectorProps> = (props) => {
               onClick={() => props.onChangeTab(t.id as InspectorTab)}
             >
               {!props.runDir && t.id === "files" ? "项目文件" : t.title}
+              {t.id === "diff" && wtCount > 0 && <span className="tab-badge">{wtCount}</span>}
             </button>
           ))}
         </div>
         <div className="head-tools">
-          <button className="icon-btn" type="button" onClick={props.onRefresh} title="刷新当前面板">
-            <RefreshCw size={14} />
+          {(isRefreshing || props.lastRefreshedAt) && (
+            <span className="sync-stamp mono">
+              {isRefreshing ? "刷新中…" : `同步 ${props.lastRefreshedAt}`}
+            </span>
+          )}
+          <button
+            className="icon-btn"
+            type="button"
+            disabled={isRefreshing}
+            onClick={props.onRefresh}
+            title={isRefreshing ? "正在刷新…" : "刷新当前面板"}
+          >
+            <RefreshCw size={14} className={isRefreshing ? "spin" : undefined} />
           </button>
           <button
             className="icon-btn"
@@ -139,6 +166,17 @@ export const RightInspector: React.FC<RightInspectorProps> = (props) => {
             diff={props.diff}
             loading={props.diffLoading}
             error={props.diffError}
+            sourceMode={props.diffSourceMode}
+            onChangeSourceMode={props.onChangeDiffSourceMode}
+            wtDiff={props.wtDiff}
+            wtLoading={props.wtLoading}
+            wtError={props.wtError}
+            wtScopeLabel={props.wtScopeLabel}
+            discardingPath={props.discardingPath}
+            onDiscardFile={props.onDiscardWorkingTreeFile}
+            graph={props.graph}
+            tributaries={props.tributaries}
+            onCompareCommits={props.onCompareCommits}
             onChangeAttempt={props.onChangeAttempt}
             onChangeAgainst={props.onChangeDiffAgainst}
           />

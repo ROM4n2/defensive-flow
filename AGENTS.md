@@ -37,22 +37,22 @@
 - **对话优先与零 Hook 污染（ADR-0010/0011）**：以流式对话与河道支流为主，不将后台审计暴露为强制打卡；交接用轻量摘要、`@<tribID>` 与隔离 Worktree，严禁 Hook/Skill 污染模型上下文。
 - **前端流式与轻交互（ADR-0011）**：Markdown 用 `remend` + `marked.lexer`（`React.memo` 缓存）+ `react-markdown`；反馈用 `sonner`；`/` 与 `@` 复用 `cmdk`。禁用 Tailwind `streamdown` 与 JS 定时器打字机。
 - **有状态会话优先（ADR 0010）**：优先复用长驻 ACP 会话或 CLI `resume` 与一次性探测缓存，避免每轮冷启动子进程与丢失上下文。
-- **旧硬状态机冻结（渐进退场，ADR 0010）**：现有 `internal/workflow` 硬阶段闸门与 `task.json` / `spec_sha256` 强制冻结路径仅维持过渡期可编译可测试，不再在其上继续堆叠新交互补丁；待新协调者链路真机跑通后整块清理，不保留长期双轨。
-- **禁止上帝包与双轨包袱**：严禁把工作树、执行器、验收器、进程控制、证据校验和主循环揉进单个包或超长函数；项目未发版前不保留已淘汰旧路径的双份执行逻辑，优先收敛为单一、干净、可维护的架构。
+- **旧硬状态机冻结（ADR 0010）**：`internal/workflow` 硬闸门与 `task.json` / `spec_sha256` 冻结路径仅维持过渡期可编译，不再堆叠补丁；M6 整块清理。
+- **禁止上帝包与双轨包袱**：严禁揉成单包或超长函数，未发版前优先收敛为单一架构。
 - **渐进式披露与单向依赖 DAG**：
-  - 入口层（`cmd/dfs-flow`、`desktop/bridge`）只依赖 `internal/app` 及必要值类型，严禁穿透引用底层适配器包。
-  - 编排层（`internal/app`）只依赖清晰接口（Ports）与纯领域状态机（`internal/workflow`），不硬编码具体执行器、验收器或 OS 细节。
-  - 领域层（`internal/workflow`）保持纯内存零 I/O；叶子适配器包（`proc` / `workspace` / `executor` / `verifier` / `evidence`）职责单一、彼此正交、禁止反向依赖 `internal/app`。
-  - 扩展新执行器、新验收器或新运行时能力时，必须通过插槽接口与注册表接入，不得直接修改核心编排主循环。
-- **统一子进程出口**：重构落地后，所有外部子进程（Git / Agent CLI / Verifier）统一通过 `internal/proc` 启动，确保优雅取消、跨平台进程树回收与活动感知超时，业务包禁止散落裸调 `os/exec.Command`。
-- **对标开源、不重复造脆弱轮子**：新增基础能力前先检索成熟开源方案；严禁从 AGPL-3.0 仓库复制代码。
+  - 入口层（`cmd/dfs-flow`、`desktop/bridge`）仅依赖 `internal/app` 及值类型，禁穿透底层包。
+  - 编排层（`internal/app`）依赖接口（Ports）与纯领域层，不硬编码适配器或 OS 细节。
+  - 领域层（`internal/workflow`）零 I/O；叶子包（`proc`/`workspace`/`executor`/`verifier`/`evidence`）职责单一、禁止反向依赖 `internal/app`。
+  - 扩展新执行器、验收器或运行时能力须经插槽与注册表接入。
+- **统一子进程出口**：外部子进程（Git/Agent/Verifier）统一经 `internal/proc` 启动，禁裸调 `os/exec.Command`。
+- **开源复用前置门禁（OSS Reuse Gate）**：协议层（MCP/ACP/JSON-RPC/SSE）、解析与渲染（Diff/Markdown/高亮）及可复用 UI/运行时，动手前须经 `go list`/`pnpm view`/`context7` 核查并在 ADR/计划附**「开源依赖复用核查表」**；严禁借“标准库优先”手搓脆弱协议栈或正则解析器，严禁从 AGPL-3.0 复制代码。
 
-## 依赖准入策略（务实分级评审制，见 ADR 0009，修订 ADR 0006）
+## 依赖准入策略（ADR 0009）
 
-1. **L1 标准库优先**：Go 标准库能清晰、简短表达且无脆弱底层绑定时优先使用标准库。
-2. **L2 常规轻量库斟酌直引**：官方 `golang.org/x/*` 以及成熟小体量开源库（MIT / Apache-2.0 / BSD / ISC，维护活跃、传递依赖克制、无 CGO 或重型黑盒运行时）经人工评估性价比后可直接引入，不再在 `internal/arch_test.go` 硬编码模块名白名单。
-3. **L3 重型或架构级依赖 ADR 审批**：引入重型框架、CGO 原生绑定、改变持久化/协议底座或带来显著传递依赖面的库，须先在 `docs/adr/` 论证必要性与替代方案。
-4. **MIT 高内聚模块裁剪移植与红线**：若上游模块位于 `internal/` 或附带重型运行时，可裁剪移植并保留上游 MIT 声明与来源 commit SHA；严禁从 AGPL-3.0 仓库复制代码或使用未审视的 `replace` 指令。
+1. **L1 标准库优先（仅限胶水与薄编排）**：标准协议与复杂解析/渲染组件优先复用成熟开源库。
+2. **L2 常规轻量库直引**：官方 `golang.org/x/*` 与维护活跃、无 CGO、传递依赖克制的 MIT/Apache-2.0/BSD/ISC 库经评估后直引。
+3. **L3 重型/架构级依赖 ADR 审批**：重型框架、CGO 原生绑定或变更底座须先在 `docs/adr/` 论证。
+4. **MIT 裁剪与红线**：裁剪移植须保留 MIT 声明与来源 commit SHA；禁 AGPL-3.0 复制与未审视 `replace`。
 
 ## 编码与协作约定
 

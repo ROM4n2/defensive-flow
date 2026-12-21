@@ -213,5 +213,18 @@ func (c *Claude) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, e
 		c.invalidateProbe(bin)
 		return out, fmt.Errorf("claude invoke: %w", err)
 	}
+	if req.effectivePermission() == PermReadOnly {
+		out.Containment = &RuntimeContainmentInfo{
+			Mode:            "read-only",
+			Sandbox:         "claude-tools-allowlist",
+			ResumeSupported: true,
+		}
+	} else {
+		out.Containment = &RuntimeContainmentInfo{
+			Mode:            "worktree-write",
+			Sandbox:         "claude-accept-edits",
+			ResumeSupported: true,
+		}
+	}
 	return out, nil
 }

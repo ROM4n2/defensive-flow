@@ -29,6 +29,8 @@ import { commitDetailToDiffView, confluenceCardToDiffView, dispatchWorkbenchComm
 import { appendCoalescedStreamEvent } from "./streamCoalesce";
 import { useAgentsState } from "./useAgentsState";
 import { useCoordinatorSession } from "./useCoordinatorSession";
+import { useWorkingTreeDiff } from "./useWorkingTreeDiff";
+import type { DiffSourceMode } from "./components/DiffViewerTab";
 import type {
   AppError,
   CommitDetail,
@@ -103,6 +105,17 @@ export default function App() {
   const [diff, setDiff] = useState<DiffView | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
   const [diffError, setDiffError] = useState("");
+  const [diffSourceMode, setDiffSourceMode] = useState<DiffSourceMode>("working");
+  const [wtRefreshNonce, setWtRefreshNonce] = useState(0);
+  const [laneCtx, setLaneCtx] = useState<{ lane: string; workDir: string; label: string }>({ lane: "main", workDir: "", label: "主仓库" });
+  const handleRepoMutation = useCallback(() => { if (!view && selectedRepo) void loadRepoGraph(selectedRepo); }, [view, selectedRepo]);
+  const handleSyncTributaryDiff = useCallback((card: Parameters<typeof workerCardToDiffView>[0]) => { setDiff(workerCardToDiffView(card, coord.activeSession?.session.repo ?? "")); setDiffError(""); }, [coord.activeSession?.session.repo]);
+  const handleCompareCommits = useCallback(async (fromSHA: string, toSHA: string) => {
+    const targetRepo = view?.repo || selectedRepo; if (!targetRepo || !fromSHA || !toSHA) return;
+    setDiffLoading(true); setDiffError("");
+    try { const r = await workbenchApi.readRepoDiff({ repo: targetRepo, from_sha: fromSHA, to_sha: toSHA }); if (r.error) setDiffError(r.error.message || "对比提交失败"); else if (r.diff) setDiff(r.diff); } finally { setDiffLoading(false); }
+  }, [view?.repo, selectedRepo]);
+  const wt = useWorkingTreeDiff(laneCtx.workDir || view?.repo || selectedRepo, !demoMode, wtRefreshNonce + (coord.activeSession?.session.updated_at ? coord.activeSession.messages.length : 0), handleRepoMutation);
 
   const [artifacts, setArtifacts] = useState<RunArtifactsResult | null>(null);
   const [artifactsLoading, setArtifactsLoading] = useState(false);
@@ -370,23 +383,22 @@ export default function App() {
     }
   }, [demoMode, view?.run_dir, view?.updated_at, inspectorTab, selectedAttempt, diffAgainst, logStream, loadGraph, loadArtifacts, loadDiff, loadLog]);
 
-  const handleRefreshInspector = () => {
-    if (demoMode) {
-      showToast("演示模式下已加载示例数据");
-      return;
-    }
-    if (!view && selectedRepo) {
-      void loadRepoGraph(selectedRepo);
-      void workbenchApi.inspectProject(selectedRepo).then((res) => {
-        if (res.project) setSelectedProjectInfo(res.project);
-      });
-      return;
-    }
-    if (!view) return;
-    if (inspectorTab === "graph") void loadGraph(view.run_dir);
-    if (inspectorTab === "diff") void loadDiff(view.run_dir, selectedAttempt, diffAgainst);
-    if (inspectorTab === "files") void loadArtifacts(view.run_dir);
-    if (inspectorTab === "logs") void loadLog(view.run_dir, selectedAttempt, logStream, false, 0);
+  const handleRefreshInspector = async () => {
+    if (demoMode) { showToast("演示模式下已加载示例数据"); return; }
+    const tid = sonnerToast.loading("正在刷新右侧面板…");
+    try {
+      const tasks: Array<Promise<unknown>> = [wt.refreshWorkingTree()];
+      if (!view && selectedRepo) {
+        tasks.push(loadRepoGraph(selectedRepo), workbenchApi.inspectProject(selectedRepo).then((r) => { if (r.project) setSelectedProjectInfo(r.project); }));
+      } else if (view) {
+        if (inspectorTab === "graph") tasks.push(loadGraph(view.run_dir));
+        if (inspectorTab === "diff") tasks.push(loadDiff(view.run_dir, selectedAttempt, diffAgainst));
+        if (inspectorTab === "files") tasks.push(loadArtifacts(view.run_dir));
+        if (inspectorTab === "logs") tasks.push(loadLog(view.run_dir, selectedAttempt, logStream, false, 0));
+      }
+      await Promise.all(tasks);
+      sonnerToast.success("右侧面板已刷新", { id: tid });
+    } catch { sonnerToast.error("刷新失败，请稍后重试", { id: tid }); }
   };
 
   const handleAddProject = async () => {
@@ -452,27 +464,18 @@ export default function App() {
   };
 
   const handleOpenSession = async (sessionId: string) => {
-    setView(null);
-    setActiveView("run");
+    setView(null); setActiveView("run"); setLaneCtx({ lane: "main", workDir: "", label: "主仓库" });
     const sess = await coord.openSession(sessionId);
-    if (sess) {
-      setSelectedRepo(sess.session.repo);
-      void loadRepoGraph(sess.session.repo);
-    }
+    if (sess) { setSelectedRepo(sess.session.repo); void loadRepoGraph(sess.session.repo); }
   };
 
   const handleStartSession = async (repo: string, openingMsg = "") => {
     if (!repo) return;
-    setDraftBusy(true);
-    setView(null);
-    setActiveView("run");
-    setSelectedRepo(repo);
+    setDraftBusy(true); setView(null); setActiveView("run"); setSelectedRepo(repo); setLaneCtx({ lane: "main", workDir: "", label: "主仓库" });
     try {
       const created = await coord.startSessionInProject(repo, openingMsg, overridePlanner || undefined);
       if (created) void loadRepoGraph(repo);
-    } finally {
-      setDraftBusy(false);
-    }
+    } finally { setDraftBusy(false); }
   };
 
   const handleCommand = (commandId: string) => {
@@ -805,8 +808,11 @@ export default function App() {
                   }}
                   onSendMessage={(msg, ov) => coord.sendMessage(coord.activeSession!.session.id, msg, ov)}
                   onRunVerify={() => coord.runSessionVerify(coord.activeSession!.session.id)}
-                  onInspectWorkerDiff={(card) => { setDiff(workerCardToDiffView(card, coord.activeSession?.session.repo ?? "")); setDiffError(""); setInspectorTab("diff"); setRightCollapsed(false); }}
-                  onInspectConfluenceDiff={(card) => { setDiff(confluenceCardToDiffView(card, coord.activeSession?.session.repo ?? "")); setDiffError(""); setInspectorTab("diff"); setRightCollapsed(false); }}
+                  onInspectWorkerDiff={(card) => { setDiff(workerCardToDiffView(card, coord.activeSession?.session.repo ?? "")); setDiffError(""); setDiffSourceMode("compare"); setInspectorTab("diff"); setRightCollapsed(false); }}
+                  onInspectConfluenceDiff={(card) => { setDiff(confluenceCardToDiffView(card, coord.activeSession?.session.repo ?? "")); setDiffError(""); setDiffSourceMode("compare"); setInspectorTab("diff"); setRightCollapsed(false); }}
+                  onSyncTributaryDiff={handleSyncTributaryDiff}
+                  onLaneContextChange={setLaneCtx}
+                  onOpenWorkingTreeDiff={() => { setWtRefreshNonce((n) => n + 1); setDiffSourceMode("working"); setInspectorTab("diff"); setRightCollapsed(false); }}
                   onCopyText={copyText}
                   onCancelTurn={() => void coord.cancelTurn()}
                   onMainViewUpdate={coord.setActiveSessionView}
@@ -907,9 +913,11 @@ export default function App() {
                   graphError={graphError}
                   selectedCommitSHA={selectedCommitSHA}
                   diffAgainst={diffAgainst}
-                  diff={diff}
-                  diffLoading={diffLoading}
-                  diffError={diffError}
+                  diff={diff} diffLoading={diffLoading} diffError={diffError}
+                  diffSourceMode={diffSourceMode} onChangeDiffSourceMode={setDiffSourceMode}
+                  wtDiff={wt.wtDiff} wtLoading={wt.wtLoading} wtError={wt.wtError} wtScopeLabel={laneCtx.label} lastRefreshedAt={wt.lastRefreshedAt}
+                  discardingPath={wt.discardingPath} onDiscardWorkingTreeFile={(p) => void wt.discardFile(p)}
+                  tributaries={coord.activeSession?.tributaries} onCompareCommits={(f, t) => void handleCompareCommits(f, t)}
                   artifacts={artifacts}
                   artifactsLoading={artifactsLoading}
                   openFileRequest={openFileRequest}
@@ -920,24 +928,18 @@ export default function App() {
                   logMeta={logMeta}
                   logFilter={logFilter}
                   logLoading={logLoading}
-                  onChangeTab={setInspectorTab}
+                  onChangeTab={(t) => { setInspectorTab(t); if (t === "diff") setWtRefreshNonce((n) => n + 1); if (t === "graph" && !view && selectedRepo) void loadRepoGraph(selectedRepo); }}
                   onToggleMaximize={() => setRightMaximized((m) => !m)}
-                  onClose={() => {
-                    setRightCollapsed(true);
-                    setRightMaximized(false);
-                  }}
+                  onClose={() => { setRightCollapsed(true); setRightMaximized(false); }}
                   onRefresh={handleRefreshInspector}
                   onSelectCommit={handleSelectCommit}
                   onOpenCommitInDiff={(detail: CommitDetail) => {
                     setDiff(commitDetailToDiffView(detail, view?.run_dir ?? ""));
-                    setDiffError("");
-                    setInspectorTab("diff");
-                    setRightCollapsed(false);
+                    setDiffError(""); setDiffSourceMode("compare"); setInspectorTab("diff"); setRightCollapsed(false);
                   }}
                   onOpenRepoFile={(filePath: string) => {
                     setOpenFileRequest({ path: filePath, nonce: Date.now() });
-                    setInspectorTab("files");
-                    setRightCollapsed(false);
+                    setInspectorTab("files"); setRightCollapsed(false);
                   }}
                   onChangeAttempt={setSelectedAttempt}
                   onChangeDiffAgainst={setDiffAgainst}

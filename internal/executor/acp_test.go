@@ -40,6 +40,9 @@ type fakeACPAgent struct {
 	promptCount int
 	cancelCount int
 	cancelCh    chan struct{}
+	activeMode  string
+	mcpCount    int
+	resumedID   string
 }
 
 func (a *fakeACPAgent) Authenticate(context.Context, acp.AuthenticateRequest) (acp.AuthenticateResponse, error) {
@@ -71,13 +74,29 @@ func (a *fakeACPAgent) DeleteSession(context.Context, acp.DeleteSessionRequest) 
 func (a *fakeACPAgent) ListSessions(context.Context, acp.ListSessionsRequest) (acp.ListSessionsResponse, error) {
 	return acp.ListSessionsResponse{}, nil
 }
-func (a *fakeACPAgent) ResumeSession(context.Context, acp.ResumeSessionRequest) (acp.ResumeSessionResponse, error) {
-	return acp.ResumeSessionResponse{}, nil
+func (a *fakeACPAgent) ResumeSession(_ context.Context, req acp.ResumeSessionRequest) (acp.ResumeSessionResponse, error) {
+	if a.mode == "acp-resume" && string(req.SessionId) == "known-sess-1" {
+		a.mu.Lock()
+		a.cwd = req.Cwd
+		a.resumedID = string(req.SessionId)
+		a.mcpCount = len(req.McpServers)
+		a.mu.Unlock()
+		return acp.ResumeSessionResponse{}, nil
+	}
+	return acp.ResumeSessionResponse{}, errors.New("session not found")
 }
-func (a *fakeACPAgent) SetSessionConfigOption(context.Context, acp.SetSessionConfigOptionRequest) (acp.SetSessionConfigOptionResponse, error) {
+func (a *fakeACPAgent) SetSessionConfigOption(_ context.Context, req acp.SetSessionConfigOptionRequest) (acp.SetSessionConfigOptionResponse, error) {
+	if req.ValueId != nil {
+		a.mu.Lock()
+		a.activeMode = string(req.ValueId.Value)
+		a.mu.Unlock()
+	}
 	return acp.SetSessionConfigOptionResponse{}, nil
 }
-func (a *fakeACPAgent) SetSessionMode(context.Context, acp.SetSessionModeRequest) (acp.SetSessionModeResponse, error) {
+func (a *fakeACPAgent) SetSessionMode(_ context.Context, req acp.SetSessionModeRequest) (acp.SetSessionModeResponse, error) {
+	a.mu.Lock()
+	a.activeMode = string(req.ModeId)
+	a.mu.Unlock()
 	return acp.SetSessionModeResponse{}, nil
 }
 
@@ -85,8 +104,16 @@ func (a *fakeACPAgent) Initialize(context.Context, acp.InitializeRequest) (acp.I
 	a.mu.Lock()
 	a.initCount++
 	a.mu.Unlock()
+	caps := acp.AgentCapabilities{}
+	if a.mode == "acp-mode-config" {
+		caps.McpCapabilities = acp.McpCapabilities{Http: true}
+	}
+	if a.mode == "acp-resume" {
+		caps.SessionCapabilities = acp.SessionCapabilities{Resume: &acp.SessionResumeCapabilities{}}
+	}
 	return acp.InitializeResponse{
-		ProtocolVersion: acp.ProtocolVersionNumber,
+		ProtocolVersion:   acp.ProtocolVersionNumber,
+		AgentCapabilities: caps,
 		AgentInfo: &acp.Implementation{
 			Name:    "fake-acp",
 			Version: "0.1.0",
@@ -99,8 +126,44 @@ func (a *fakeACPAgent) NewSession(_ context.Context, req acp.NewSessionRequest) 
 	a.cwd = req.Cwd
 	a.sessCount++
 	n := a.sessCount
+	a.mcpCount = len(req.McpServers)
 	a.mu.Unlock()
-	return acp.NewSessionResponse{SessionId: acp.SessionId(fmt.Sprintf("sess-%d", n))}, nil
+	resp := acp.NewSessionResponse{SessionId: acp.SessionId(fmt.Sprintf("sess-%d", n))}
+	switch a.mode {
+	case "acp-mode-config":
+		cat := acp.SessionConfigOptionCategory("mode")
+		opts := acp.SessionConfigSelectOptionsUngrouped{
+			{Value: "build", Name: "build"},
+			{Value: "plan", Name: "plan"},
+		}
+		a.mu.Lock()
+		a.activeMode = "build"
+		a.mu.Unlock()
+		resp.ConfigOptions = []acp.SessionConfigOption{
+			{
+				Select: &acp.SessionConfigOptionSelect{
+					Id:           "mode",
+					Name:         "Session Mode",
+					Category:     &cat,
+					Type:         "select",
+					CurrentValue: "build",
+					Options:      acp.SessionConfigSelectOptions{Ungrouped: &opts},
+				},
+			},
+		}
+	case "acp-mode-legacy":
+		a.mu.Lock()
+		a.activeMode = "default"
+		a.mu.Unlock()
+		resp.Modes = &acp.SessionModeState{
+			CurrentModeId: "default",
+			AvailableModes: []acp.SessionMode{
+				{Id: "default", Name: "Default"},
+				{Id: "plan", Name: "Plan"},
+			},
+		}
+	}
+	return resp, nil
 }
 
 func permOptions() []acp.PermissionOption {
@@ -114,6 +177,24 @@ func (a *fakeACPAgent) Prompt(ctx context.Context, req acp.PromptRequest) (acp.P
 	a.mu.Lock()
 	cwd := a.cwd
 	a.mu.Unlock()
+
+	if a.mode == "acp-mode-config" || a.mode == "acp-mode-legacy" || a.mode == "acp-resume" {
+		a.mu.Lock()
+		mode := a.activeMode
+		mcpCount := a.mcpCount
+		resumed := a.resumedID
+		a.mu.Unlock()
+		_ = a.conn.SessionUpdate(ctx, acp.SessionNotification{
+			SessionId: req.SessionId,
+			Update: acp.SessionUpdate{
+				AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
+					SessionUpdate: "agent_message_chunk",
+					Content:       acp.TextBlock(fmt.Sprintf("mode=%s mcp=%d resumed=%s sess=%s", mode, mcpCount, resumed, req.SessionId)),
+				},
+			},
+		})
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+	}
 
 	if a.mode == "acp-persistent" {
 		promptText := ""
