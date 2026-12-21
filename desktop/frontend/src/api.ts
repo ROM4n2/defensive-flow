@@ -15,6 +15,8 @@ import type {
   DiffRequest,
   DiffResponse,
   DigestResponse,
+  DispatchWorkerRequest,
+  DispatchWorkerResponse,
   ExtensionsResponse,
   FileContentResponse,
   GitGraphResponse,
@@ -37,6 +39,8 @@ import type {
   RoleMessageResponse,
   RunArtifactsResponse,
   RunResponse,
+  RunSessionVerifyRequest,
+  RunSessionVerifyResponse,
   RunsResponse,
   RunView,
   SendSessionMessageRequest,
@@ -177,7 +181,11 @@ export const workbenchApi = {
   cancelSessionTurn: (sessionId: string) =>
     invoke<CancelResponse>("CancelSessionTurn", sessionId),
   deleteSession: (sessionId: string) =>
-    invoke<CancelResponse>("DeleteSession", sessionId)
+    invoke<CancelResponse>("DeleteSession", sessionId),
+  dispatchWorker: (req: DispatchWorkerRequest) =>
+    invoke<DispatchWorkerResponse>("DispatchWorker", req),
+  runSessionVerify: (req: RunSessionVerifyRequest) =>
+    invoke<RunSessionVerifyResponse>("RunSessionVerify", req)
 };
 
 export function onProgressEvent(handler: (ev: ProgressEvent) => void): () => void {

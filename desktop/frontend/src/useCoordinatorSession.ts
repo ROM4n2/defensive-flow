@@ -239,6 +239,68 @@ export function useCoordinatorSession(
     setOptimisticUserText(null);
   }, []);
 
+  const dispatchWorker = useCallback(
+    async (sessionId: string, brief: string, workerProfile?: string): Promise<boolean> => {
+      const trimmed = brief.trim();
+      if (!trimmed || sessionSending) return false;
+      onError(null);
+      setSessionSending(true);
+      setStreamingTurn({
+        sessionId,
+        messageId: "pending-worker",
+        profileId: workerProfile ?? "",
+        thinking: "",
+        text: "",
+        tools: [],
+        startedAt: Date.now()
+      });
+      try {
+        const res = await workbenchApi.dispatchWorker({
+          session_id: sessionId,
+          brief: trimmed,
+          worker_profile: workerProfile || undefined
+        });
+        if (res.result?.view) {
+          setActiveSession(res.result.view);
+        }
+        if (res.error) {
+          onError(res.error);
+          return false;
+        }
+        void refreshSessions();
+        return true;
+      } finally {
+        pendingDeltasRef.current = [];
+        if (rafRef.current !== null) {
+          cancelAnimationFrame(rafRef.current);
+          rafRef.current = null;
+        }
+        setStreamingTurn(null);
+        setSessionSending(false);
+      }
+    },
+    [sessionSending, onError, refreshSessions]
+  );
+
+  const runSessionVerify = useCallback(
+    async (sessionId: string, command?: string[]): Promise<boolean> => {
+      onError(null);
+      const res = await workbenchApi.runSessionVerify({
+        session_id: sessionId,
+        command: command && command.length > 0 ? command : undefined
+      });
+      if (res.error) {
+        onError(res.error);
+        return false;
+      }
+      if (res.result?.view) {
+        setActiveSession(res.result.view);
+      }
+      return true;
+    },
+    [onError]
+  );
+
   return {
     sessions,
     activeSession,
@@ -249,6 +311,8 @@ export function useCoordinatorSession(
     openSession,
     startSessionInProject,
     sendMessage,
+    dispatchWorker,
+    runSessionVerify,
     cancelTurn,
     deleteSession,
     clearActiveSession

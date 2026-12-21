@@ -1,4 +1,4 @@
-import type { AppError } from "./types";
+import type { AppError, DiffFileStat } from "./types";
 
 // ADR-0010 Project -> Session -> Workspace 协调者长会话契约
 export interface SessionRecord {
@@ -11,6 +11,9 @@ export interface SessionRecord {
   provider_session_id?: string;
   worktree_path?: string;
   worktree_branch?: string;
+  base_sha?: string;
+  latest_commit_sha?: string;
+  dispatch_count?: number;
   message_count: number;
   created_at: string;
   updated_at: string;
@@ -28,11 +31,14 @@ export interface SessionToolEvent {
 export interface SessionMessage {
   id: string;
   sender: "user" | "assistant" | string;
+  kind?: string;
   profile_id?: string;
   content: string;
   thinking?: string;
   thinking_ms?: number;
   tools?: SessionToolEvent[];
+  worker_result?: WorkerDispatchCard;
+  verify_result?: SessionVerifyCard;
   status?: "completed" | "cancelled" | "error" | string;
   error?: string;
   created_at: string;
@@ -112,5 +118,62 @@ export interface SessionsListResponse {
 
 export interface SendSessionMessageResponse {
   result?: SendSessionMessageResult;
+  error?: AppError;
+}
+
+export interface WorkerDispatchCard {
+  profile_id: string;
+  brief: string;
+  worktree_dir?: string;
+  base_sha?: string;
+  commit_sha?: string;
+  files?: DiffFileStat[];
+  patch?: string;
+  truncated?: boolean;
+  no_edit?: boolean;
+  duration_ms: number;
+  error?: string;
+}
+
+export interface SessionVerifyCard {
+  command: string[];
+  worktree_dir: string;
+  commit_sha?: string;
+  passed: boolean;
+  exit_code: number;
+  output?: string;
+  duration_ms: number;
+}
+
+export interface DispatchWorkerRequest {
+  session_id: string;
+  brief: string;
+  worker_profile?: string;
+}
+
+export interface DispatchWorkerResult {
+  view: SessionView;
+  message: SessionMessage;
+  card: WorkerDispatchCard;
+}
+
+export interface DispatchWorkerResponse {
+  result?: DispatchWorkerResult;
+  error?: AppError;
+}
+
+export interface RunSessionVerifyRequest {
+  session_id: string;
+  command?: string[];
+}
+
+export interface RunSessionVerifyResult {
+  view: SessionView;
+  message: SessionMessage;
+  card: SessionVerifyCard;
+}
+
+export interface RunSessionVerifyResponse {
+  result?: RunSessionVerifyResult;
   error?: AppError;
 }

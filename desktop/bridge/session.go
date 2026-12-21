@@ -128,3 +128,68 @@ func (s *WorkbenchService) DeleteSession(sessionID string) CancelResponse {
 func (s *WorkbenchService) CloseSessions() {
 	s.svc.CloseSessions(context.Background())
 }
+
+// DispatchWorkerResponse 封装 Worker 隔离派工结果与最新会话视图。
+type DispatchWorkerResponse struct {
+	Result *app.DispatchWorkerResult `json:"result,omitempty"`
+	Error  *app.AppError             `json:"error,omitempty"`
+}
+
+// RunSessionVerifyResponse 封装可选验证结果与最新会话视图。
+type RunSessionVerifyResponse struct {
+	Result *app.RunSessionVerifyResult `json:"result,omitempty"`
+	Error  *app.AppError               `json:"error,omitempty"`
+}
+
+// DispatchWorker 显式派发任务到会话隔离 Worktree 执行，并流式推送增量事件与结果卡片。
+func (s *WorkbenchService) DispatchWorker(req app.DispatchWorkerRequest) DispatchWorkerResponse {
+	start := time.Now()
+	key := "session:" + strings.TrimSpace(req.SessionID)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	entry := &activeStep{cancel: cancel, done: make(chan struct{})}
+	s.mu.Lock()
+	if _, busy := s.active[key]; busy {
+		s.mu.Unlock()
+		cancel(nil)
+		ae := &app.AppError{Code: "run_locked", Message: "当前会话正在执行中，请稍候或先中止", Retryable: true}
+		return DispatchWorkerResponse{Error: ae}
+	}
+	s.active[key] = entry
+	s.mu.Unlock()
+	defer func() {
+		cancel(nil)
+		s.mu.Lock()
+		delete(s.active, key)
+		s.mu.Unlock()
+		close(entry.done)
+	}()
+
+	req.OnDelta = func(ev app.SessionDeltaEvent) {
+		s.emitEvent(eventSessionDelta, ev)
+	}
+	res, err := s.svc.DispatchWorker(ctx, req)
+	if res.View.Session.ID != "" {
+		s.emitEvent(eventSessionUpdated, res.View)
+	}
+	if err != nil {
+		ae := toAppError("executor", err)
+		s.traceCall("DispatchWorker", start, map[string]string{"session_id": req.SessionID, "worker": req.WorkerProfile}, ae)
+		return DispatchWorkerResponse{Result: &res, Error: ae}
+	}
+	s.traceCall("DispatchWorker", start, map[string]string{"session_id": req.SessionID, "worker": req.WorkerProfile}, nil)
+	return DispatchWorkerResponse{Result: &res}
+}
+
+// RunSessionVerify 在会话隔离 Worktree 上按需运行测试或验证命令。
+func (s *WorkbenchService) RunSessionVerify(req app.RunSessionVerifyRequest) RunSessionVerifyResponse {
+	start := time.Now()
+	res, err := s.svc.RunSessionVerify(context.Background(), req)
+	if err != nil {
+		ae := toAppError("verify", err)
+		s.traceCall("RunSessionVerify", start, map[string]string{"session_id": req.SessionID}, ae)
+		return RunSessionVerifyResponse{Error: ae}
+	}
+	s.emitEvent(eventSessionUpdated, res.View)
+	s.traceCall("RunSessionVerify", start, map[string]string{"session_id": req.SessionID}, nil)
+	return RunSessionVerifyResponse{Result: &res}
+}

@@ -24,7 +24,7 @@ import { RunWorkspace } from "./components/RunWorkspace";
 import { Sidebar } from "./components/Sidebar";
 import { TopBanners } from "./components/TopBanners";
 import type { LogStream } from "./components/TestOutputTab";
-import { commitDetailToDiffView, dispatchWorkbenchCommand } from "./commands";
+import { commitDetailToDiffView, dispatchWorkbenchCommand, workerCardToDiffView } from "./commands";
 import { appendCoalescedStreamEvent } from "./streamCoalesce";
 import { useAgentsState } from "./useAgentsState";
 import { useCoordinatorSession } from "./useCoordinatorSession";
@@ -801,9 +801,21 @@ export default function App() {
                     setRightMaximized(false);
                   }}
                   onOpenTerminal={() => void handleOpenTerminal("repo")}
+                  onOpenWorktreeTerminal={(dir) => void workbenchApi.openWorktreeTerminal({ repo: dir, target: "repo" })}
                   onSendMessage={(msg, ov) =>
                     coord.sendMessage(coord.activeSession!.session.id, msg, ov)
                   }
+                  onDispatchWorker={(brief, worker) =>
+                    coord.dispatchWorker(coord.activeSession!.session.id, brief, worker)
+                  }
+                  onRunVerify={() => coord.runSessionVerify(coord.activeSession!.session.id)}
+                  onInspectWorkerDiff={(card) => {
+                    setDiff(workerCardToDiffView(card, coord.activeSession?.session.repo ?? ""));
+                    setDiffError("");
+                    setInspectorTab("diff");
+                    setRightCollapsed(false);
+                  }}
+                  onCopyText={copyText}
                   onCancelTurn={() => void coord.cancelTurn()}
                 />
               ) : !view && selectedRepo ? (

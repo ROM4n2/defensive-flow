@@ -42,6 +42,9 @@ type SessionRecord struct {
 	ProviderSessionID string    `json:"provider_session_id,omitempty"`
 	WorktreePath      string    `json:"worktree_path,omitempty"`
 	WorktreeBranch    string    `json:"worktree_branch,omitempty"`
+	BaseSHA           string    `json:"base_sha,omitempty"`
+	LatestCommitSHA   string    `json:"latest_commit_sha,omitempty"`
+	DispatchCount     int       `json:"dispatch_count,omitempty"`
 	MessageCount      int       `json:"message_count"`
 	CreatedAt         time.Time `json:"created_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
@@ -59,16 +62,19 @@ type SessionToolEvent struct {
 
 // SessionMessage 描述会话时间线中的一条持久化消息。
 type SessionMessage struct {
-	ID         string             `json:"id"`
-	Sender     string             `json:"sender"` // "user" | "assistant"
-	ProfileID  string             `json:"profile_id,omitempty"`
-	Content    string             `json:"content"`
-	Thinking   string             `json:"thinking,omitempty"`
-	ThinkingMs int64              `json:"thinking_ms,omitempty"`
-	Tools      []SessionToolEvent `json:"tools,omitempty"`
-	Status     string             `json:"status,omitempty"` // "completed" | "cancelled" | "error"
-	Error      string             `json:"error,omitempty"`
-	CreatedAt  time.Time          `json:"created_at"`
+	ID           string              `json:"id"`
+	Sender       string              `json:"sender"` // "user" | "assistant"
+	Kind         string              `json:"kind,omitempty"` // "" / "chat" | "worker_dispatch" | "verify_result"
+	ProfileID    string              `json:"profile_id,omitempty"`
+	Content      string              `json:"content"`
+	Thinking     string              `json:"thinking,omitempty"`
+	ThinkingMs   int64               `json:"thinking_ms,omitempty"`
+	Tools        []SessionToolEvent  `json:"tools,omitempty"`
+	WorkerResult *WorkerDispatchCard `json:"worker_result,omitempty"`
+	VerifyResult *SessionVerifyCard  `json:"verify_result,omitempty"`
+	Status       string              `json:"status,omitempty"` // "completed" | "cancelled" | "error"
+	Error        string              `json:"error,omitempty"`
+	CreatedAt    time.Time           `json:"created_at"`
 }
 
 // SessionDeltaEvent 描述实时流式推送给前端气泡的单条增量事件。

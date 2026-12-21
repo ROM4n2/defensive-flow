@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
+  GitBranch,
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
@@ -9,12 +10,14 @@ import {
   ShieldAlert,
   Square,
   Terminal,
-  Wrench
+  Wrench,
+  X
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { AgentEntry, SessionMessage, SessionToolEvent, SessionView } from "../types";
+import type { AgentEntry, SessionMessage, SessionToolEvent, SessionView, WorkerDispatchCard } from "../types";
 import type { StreamingTurnState } from "../useCoordinatorSession";
+import { VerifyResultCardView, WorkerResultCardView } from "./SessionResultCards";
 
 interface CoordinatorChatProps {
   sessionView: SessionView;
@@ -27,7 +30,12 @@ interface CoordinatorChatProps {
   onExpandLeft: () => void;
   onToggleRight: () => void;
   onOpenTerminal: () => void;
+  onOpenWorktreeTerminal: (dir: string) => void;
   onSendMessage: (message: string, overrideProfile?: string) => Promise<boolean>;
+  onDispatchWorker: (brief: string, workerProfile: string) => Promise<boolean>;
+  onRunVerify: () => Promise<boolean>;
+  onInspectWorkerDiff: (card: WorkerDispatchCard) => void;
+  onCopyText: (text: string, label: string) => void;
   onCancelTurn: () => void;
 }
 
@@ -78,34 +86,51 @@ const ToolPillsRow: React.FC<{ tools: SessionToolEvent[] }> = ({ tools }) => {
   );
 };
 
-const HistoryMessageItem = React.memo<{ m: SessionMessage; fallbackProfile: string }>(
-  ({ m, fallbackProfile }) => (
-    <div className={`chat-msg ${m.sender}`}>
-      <div className="chat-msg-meta">
-        <span>{m.sender === "user" ? "你" : m.profile_id || fallbackProfile}</span>
-        {m.status === "cancelled" && <span className="pill">已取消</span>}
-        {m.status === "error" && <span className="pill red">出错</span>}
-      </div>
-      {m.sender === "assistant" ? (
-        <div className="chat-bubble assistant">
-          <ThinkingCollapse thinking={m.thinking ?? ""} thinkingMs={m.thinking_ms} />
-          <ToolPillsRow tools={m.tools ?? []} />
-          {m.content ? (
-            <div className="qa-body md-doc">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
-            </div>
-          ) : m.error ? (
-            <div className="chat-error-text">{m.error}</div>
-          ) : (
-            <div className="muted-sm">（无文本输出）</div>
-          )}
-        </div>
-      ) : (
-        <div className="chat-bubble user">{m.content}</div>
-      )}
+const HistoryMessageItem = React.memo<{
+  m: SessionMessage;
+  fallbackProfile: string;
+  onInspectWorkerDiff: (card: WorkerDispatchCard) => void;
+  onRunVerify: () => void;
+  onOpenWorktreeTerminal: (dir: string) => void;
+  onCopyText: (text: string, label: string) => void;
+}>(({ m, fallbackProfile, onInspectWorkerDiff, onRunVerify, onOpenWorktreeTerminal, onCopyText }) => (
+  <div className={`chat-msg ${m.sender}`}>
+    <div className="chat-msg-meta">
+      <span>{m.sender === "user" ? "你" : m.profile_id || fallbackProfile}</span>
+      {m.kind === "worker_dispatch" && <span className="pill jade">Worker 派工</span>}
+      {m.kind === "verify_result" && <span className="pill">可选验证</span>}
+      {m.status === "cancelled" && <span className="pill">已取消</span>}
+      {m.status === "error" && <span className="pill red">出错</span>}
     </div>
-  )
-);
+    {m.sender === "assistant" ? (
+      <div className="chat-bubble assistant">
+        <ThinkingCollapse thinking={m.thinking ?? ""} thinkingMs={m.thinking_ms} />
+        <ToolPillsRow tools={m.tools ?? []} />
+        {m.content ? (
+          <div className="qa-body md-doc">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+          </div>
+        ) : m.error && !m.worker_result ? (
+          <div className="chat-error-text">{m.error}</div>
+        ) : !m.worker_result && !m.verify_result ? (
+          <div className="muted-sm">（无文本输出）</div>
+        ) : null}
+        {m.worker_result && (
+          <WorkerResultCardView
+            card={m.worker_result}
+            onInspectDiff={onInspectWorkerDiff}
+            onRunVerify={onRunVerify}
+            onOpenWorktreeTerminal={onOpenWorktreeTerminal}
+            onCopyText={onCopyText}
+          />
+        )}
+        {m.verify_result && <VerifyResultCardView card={m.verify_result} />}
+      </div>
+    ) : (
+      <div className="chat-bubble user">{m.content}</div>
+    )}
+  </div>
+));
 
 const ThinkingCollapse: React.FC<{
   thinking: string;
@@ -147,12 +172,21 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
   onExpandLeft,
   onToggleRight,
   onOpenTerminal,
+  onOpenWorktreeTerminal,
   onSendMessage,
+  onDispatchWorker,
+  onRunVerify,
+  onInspectWorkerDiff,
+  onCopyText,
   onCancelTurn
 }) => {
   const { session, messages, runtime_status: rt } = sessionView;
   const [draft, setDraft] = useState("");
   const [selectedProfile, setSelectedProfile] = useState(session.profile_id);
+  const [showDispatch, setShowDispatch] = useState(false);
+  const [dispatchBrief, setDispatchBrief] = useState("");
+  const builderOptions = agents.filter((a) => a.profile.roles.includes("builder"));
+  const [workerProfile, setWorkerProfile] = useState(builderOptions[0]?.profile.id ?? "codex-cli");
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -170,9 +204,31 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
   const hasLiveTurn = Boolean(optimisticUserText || (streamingTurn && streamingTurn.sessionId === session.id));
   const activeStream = streamingTurn && streamingTurn.sessionId === session.id ? streamingTurn : null;
 
+  const openDispatchDrawer = () => {
+    const lastAssistant = [...messages].reverse().find((m) => m.sender === "assistant" && m.content);
+    setDispatchBrief(draft.trim() || lastAssistant?.content.slice(0, 600) || "");
+    setShowDispatch(true);
+  };
+
+  const handleDispatchSubmit = async () => {
+    const trimmed = dispatchBrief.trim();
+    if (!trimmed || sending) return;
+    setShowDispatch(false);
+    const ok = await onDispatchWorker(trimmed, workerProfile);
+    if (!ok) setShowDispatch(true);
+  };
+
   const handleSend = async () => {
     const trimmed = draft.trim();
     if (!trimmed || sending) return;
+    if (trimmed.startsWith("/dispatch ")) {
+      const brief = trimmed.slice("/dispatch ".length).trim();
+      if (brief) {
+        setDraft("");
+        await onDispatchWorker(brief, workerProfile);
+        return;
+      }
+    }
     setDraft("");
     const override = selectedProfile !== session.profile_id ? selectedProfile : undefined;
     const ok = await onSendMessage(trimmed, override);
@@ -234,7 +290,15 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
         ) : (
           <div className="chat-timeline">
             {messages.map((m) => (
-              <HistoryMessageItem key={m.id} m={m} fallbackProfile={session.profile_id} />
+              <HistoryMessageItem
+                key={m.id}
+                m={m}
+                fallbackProfile={session.profile_id}
+                onInspectWorkerDiff={onInspectWorkerDiff}
+                onRunVerify={() => void onRunVerify()}
+                onOpenWorktreeTerminal={onOpenWorktreeTerminal}
+                onCopyText={onCopyText}
+              />
             ))}
 
             {optimisticUserText && (
@@ -277,6 +341,47 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
       </div>
 
       <div className="chat-composer-bar">
+        {showDispatch && (
+          <div className="dispatch-drawer">
+            <div className="dispatch-drawer-head">
+              <span className="worker-card-title">
+                <GitBranch size={13} />
+                <span>派工到隔离 Worktree（零 Hook 污染）</span>
+              </span>
+              <button className="mini-icon-btn" type="button" onClick={() => setShowDispatch(false)}>
+                <X size={13} />
+              </button>
+            </div>
+            <textarea
+              className="dispatch-input"
+              rows={3}
+              value={dispatchBrief}
+              onChange={(e) => setDispatchBrief(e.target.value)}
+              placeholder="简述要让 Worker 在隔离 Worktree 中完成什么改动…"
+            />
+            <div className="dispatch-drawer-foot">
+              <label className="chip-select">
+                <span>Worker</span>
+                <select value={workerProfile} onChange={(e) => setWorkerProfile(e.target.value)}>
+                  {builderOptions.map((a) => (
+                    <option key={a.profile.id} value={a.profile.id}>
+                      {a.profile.id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className="btn sm primary"
+                type="button"
+                disabled={!dispatchBrief.trim() || sending}
+                onClick={() => void handleDispatchSubmit()}
+              >
+                <GitBranch size={12} />
+                <span>派给 Worker 实现</span>
+              </button>
+            </div>
+          </div>
+        )}
         <div className="chat-composer-box">
           <textarea
             className="composer-input"
@@ -289,26 +394,38 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
                 void handleSend();
               }
             }}
-            placeholder={`向 ${selectedProfile} 发送消息…（Enter 发送，Shift+Enter 换行）`}
+            placeholder={`向 ${selectedProfile} 发送消息…（Enter 发送，输入 /dispatch 任务说明 可直接派工）`}
           />
           <div className="chat-composer-foot">
-            <label className="chip-select" title="协调者模型（可随时切换，历史保留）">
-              <span>协调者</span>
-              <select
-                value={selectedProfile}
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <label className="chip-select" title="协调者模型（可随时切换，历史保留）">
+                <span>协调者</span>
+                <select
+                  value={selectedProfile}
+                  disabled={sending}
+                  onChange={(e) => setSelectedProfile(e.target.value)}
+                >
+                  {coordinatorOptions.map((a) => (
+                    <option key={a.profile.id} value={a.profile.id}>
+                      {a.profile.id}
+                    </option>
+                  ))}
+                  {!coordinatorOptions.some((a) => a.profile.id === selectedProfile) && (
+                    <option value={selectedProfile}>{selectedProfile}</option>
+                  )}
+                </select>
+              </label>
+              <button
+                className="btn sm ghost-btn"
+                type="button"
                 disabled={sending}
-                onChange={(e) => setSelectedProfile(e.target.value)}
+                title="将当前思路派给 Worker 在隔离 Worktree 中实现"
+                onClick={openDispatchDrawer}
               >
-                {coordinatorOptions.map((a) => (
-                  <option key={a.profile.id} value={a.profile.id}>
-                    {a.profile.id}
-                  </option>
-                ))}
-                {!coordinatorOptions.some((a) => a.profile.id === selectedProfile) && (
-                  <option value={selectedProfile}>{selectedProfile}</option>
-                )}
-              </select>
-            </label>
+                <GitBranch size={12} />
+                <span>派工到 Worktree</span>
+              </button>
+            </div>
             {sending ? (
               <button className="btn sm primary" type="button" onClick={onCancelTurn}>
                 <Square size={11} />

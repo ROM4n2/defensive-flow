@@ -1,4 +1,4 @@
-import type { CommitDetail, DiffView } from "./types";
+import type { CommitDetail, DiffView, WorkerDispatchCard } from "./types";
 
 export interface CommandActions {
   addProject: () => void;
@@ -63,5 +63,20 @@ export function commitDetailToDiffView(detail: CommitDetail, runDir: string): Di
     patch: detail.patch,
     truncated: detail.truncated,
     total_bytes: detail.total_bytes
+  };
+}
+
+export function workerCardToDiffView(card: WorkerDispatchCard, runDir: string): DiffView {
+  const patch = card.patch ?? "";
+  return {
+    run_dir: runDir,
+    attempt: 0,
+    against: "base",
+    from_sha: card.base_sha ?? "",
+    to_sha: card.commit_sha ?? "",
+    files: card.files ?? [],
+    patch,
+    truncated: Boolean(card.truncated),
+    total_bytes: patch.length
   };
 }
