@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Copy, Download, FolderOpen, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { workbenchApi } from "../api";
-import type { DiagLogView, UpdateSettingsRequest, WorkbenchSettings } from "../types";
+import type { BranchDispatchMode, DiagLogView, UpdateSettingsRequest, WorkbenchSettings } from "../types";
 
 interface SettingsModalProps {
   settings: WorkbenchSettings | null;
@@ -22,6 +22,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [defaultRunsDir, setDefaultRunsDir] = useState(settings?.default_runs_dir ?? "");
   const [scanRoots, setScanRoots] = useState<string[]>(settings?.scan_roots ?? []);
+  const [branchDispatchMode, setBranchDispatchMode] = useState<BranchDispatchMode>(
+    settings?.branch_dispatch_mode === "confirm" ? "confirm" : "auto"
+  );
   const [saving, setSaving] = useState(false);
 
   const [diagLog, setDiagLog] = useState<DiagLogView | null>(null);
@@ -32,6 +35,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     setDefaultRunsDir(settings?.default_runs_dir ?? "");
     setScanRoots(settings?.scan_roots ?? []);
+    setBranchDispatchMode(settings?.branch_dispatch_mode === "confirm" ? "confirm" : "auto");
   }, [settings]);
 
   const loadDiagLog = useCallback(async () => {
@@ -107,7 +111,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     try {
       await onSave({
         default_runs_dir: defaultRunsDir.trim(),
-        scan_roots: scanRoots
+        scan_roots: scanRoots,
+        branch_dispatch_mode: branchDispatchMode
       });
       onClose();
     } finally {
@@ -175,6 +180,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               ))}
             </div>
           )}
+        </div>
+
+        <div className="field" style={{ marginTop: 14 }}>
+          <label>协调者派发并行支流模式（branch_dispatch_mode）</label>
+          <div className="settings-mode-grid">
+            <button
+              type="button"
+              className={`settings-mode-card${branchDispatchMode === "auto" ? " active" : ""}`}
+              onClick={() => setBranchDispatchMode("auto")}
+            >
+              <strong>全自动派发（推荐）</strong>
+              <span>协调者输出并行派工方案后，后台立即自动拉起隔离支流并弹出活体水牌，零手动搬运。</span>
+            </button>
+            <button
+              type="button"
+              className={`settings-mode-card${branchDispatchMode === "confirm" ? " active" : ""}`}
+              onClick={() => setBranchDispatchMode("confirm")}
+            >
+              <strong>半自动确认卡</strong>
+              <span>在协调者回复下方展示拟派支流确认卡片（完整任务书与可选 Worker），点击后再启动。</span>
+            </button>
+          </div>
         </div>
 
         <div className="field" style={{ marginTop: 16 }}>

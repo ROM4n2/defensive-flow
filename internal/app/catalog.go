@@ -51,27 +51,37 @@ type RecentEntry struct {
 }
 
 // RunIndex 描述本地版本化工作台索引、已注册项目与用户目录偏好。
+const (
+	// BranchDispatchAuto 表示协调者产出结构化派工块后，后台自动并发拉起并行支流。
+	BranchDispatchAuto = "auto"
+	// BranchDispatchConfirm 表示在协调者回复下方展示拟派支流确认卡，用户点击后再启动。
+	BranchDispatchConfirm = "confirm"
+)
+
 type RunIndex struct {
-	SchemaVersion  int            `json:"schema_version"`
-	DefaultRunsDir string         `json:"default_runs_dir,omitempty"`
-	ScanRoots      []string       `json:"scan_roots,omitempty"`
-	Projects       []ProjectEntry `json:"projects,omitempty"`
-	HiddenRuns     []string       `json:"hidden_runs,omitempty"`
-	Entries        []RecentEntry  `json:"entries,omitempty"`
+	SchemaVersion      int            `json:"schema_version"`
+	DefaultRunsDir     string         `json:"default_runs_dir,omitempty"`
+	ScanRoots          []string       `json:"scan_roots,omitempty"`
+	BranchDispatchMode string         `json:"branch_dispatch_mode,omitempty"`
+	Projects           []ProjectEntry `json:"projects,omitempty"`
+	HiddenRuns         []string       `json:"hidden_runs,omitempty"`
+	Entries            []RecentEntry  `json:"entries,omitempty"`
 }
 
-// WorkbenchSettings 返回给前端与 CLI 的工作台目录偏好视图。
+// WorkbenchSettings 返回给前端与 CLI 的工作台目录与支流派发偏好视图。
 type WorkbenchSettings struct {
 	DefaultRunsDir          string   `json:"default_runs_dir"`
 	EffectiveDefaultRunsDir string   `json:"effective_default_runs_dir"`
 	ScanRoots               []string `json:"scan_roots,omitempty"`
+	BranchDispatchMode      string   `json:"branch_dispatch_mode"`
 	IndexPath               string   `json:"index_path,omitempty"`
 }
 
-// UpdateSettingsRequest 更新默认输出目录与额外扫描根目录（指针 nil 表示不修改）。
+// UpdateSettingsRequest 更新默认输出目录、额外扫描根目录与支流派发模式（指针 nil 表示不修改）。
 type UpdateSettingsRequest struct {
-	DefaultRunsDir *string   `json:"default_runs_dir,omitempty"`
-	ScanRoots      *[]string `json:"scan_roots,omitempty"`
+	DefaultRunsDir     *string   `json:"default_runs_dir,omitempty"`
+	ScanRoots          *[]string `json:"scan_roots,omitempty"`
+	BranchDispatchMode *string   `json:"branch_dispatch_mode,omitempty"`
 }
 
 // RunSummary 是面向运行列表侧栏的轻量只读摘要（不重放证据文件或计算 Diff）。
@@ -430,10 +440,15 @@ func (s *Service) effectiveDefaultRunsDir(idx RunIndex) string {
 }
 
 func (s *Service) buildSettings(idx RunIndex) WorkbenchSettings {
+	mode := strings.TrimSpace(idx.BranchDispatchMode)
+	if mode != BranchDispatchConfirm {
+		mode = BranchDispatchAuto
+	}
 	return WorkbenchSettings{
 		DefaultRunsDir:          strings.TrimSpace(idx.DefaultRunsDir),
 		EffectiveDefaultRunsDir: s.effectiveDefaultRunsDir(idx),
 		ScanRoots:               slices.Clone(idx.ScanRoots),
+		BranchDispatchMode:      mode,
 		IndexPath:               s.indexStore.Path(),
 	}
 }
@@ -495,6 +510,16 @@ func (s *Service) UpdateSettings(req UpdateSettingsRequest) (WorkbenchSettings, 
 			cleaned = append(cleaned, filepath.Clean(val))
 		}
 		idx.ScanRoots = cleaned
+	}
+	if req.BranchDispatchMode != nil {
+		mode := strings.TrimSpace(*req.BranchDispatchMode)
+		if mode == "" {
+			mode = BranchDispatchAuto
+		}
+		if mode != BranchDispatchAuto && mode != BranchDispatchConfirm {
+			return WorkbenchSettings{}, appErr("input", "无效的支流派发模式（仅支持 auto / confirm）", mode, "", false)
+		}
+		idx.BranchDispatchMode = mode
 	}
 	if err := s.indexStore.Save(idx); err != nil {
 		return WorkbenchSettings{}, err

@@ -43,6 +43,13 @@ type AbsorbTributaryResponse struct {
 
 // StartTributary 开启一条与主河道和其它支流完全非阻塞并行运行的独立支流。
 func (s *WorkbenchService) StartTributary(req app.StartTributaryRequest) StartTributaryResponse {
+	return s.startTributaryWithHook(req, nil)
+}
+
+func (s *WorkbenchService) startTributaryWithHook(
+	req app.StartTributaryRequest,
+	afterStarted func(app.TributaryView),
+) StartTributaryResponse {
 	start := time.Now()
 	sid := strings.TrimSpace(req.SessionID)
 	// 先用临时启动键登记取消句柄，待 OnStarted 拿到 tribID 后原子重键为统一取消键 session:<id>:trib:<tribID>。
@@ -68,6 +75,9 @@ func (s *WorkbenchService) StartTributary(req app.StartTributaryRequest) StartTr
 			activeKey = nextKey
 			s.active[activeKey] = entry
 			s.mu.Unlock()
+			if afterStarted != nil {
+				afterStarted(tv)
+			}
 			s.emitEvent(eventTributaryUpdated, tv)
 		}
 		if mv.Session.ID != "" {
@@ -174,6 +184,75 @@ func (s *WorkbenchService) RunTributaryVerify(req app.RunTributaryVerifyRequest)
 	s.emitEvent(eventTributaryUpdated, res.View)
 	s.traceCall("RunTributaryVerify", start, map[string]string{"session_id": req.SessionID, "tributary_id": req.TributaryID}, nil)
 	return RunTributaryVerifyResponse{Result: &res}
+}
+
+// LaunchBranchProposalRequest 描述从协调者消息内的支流提案一键或自动拉起支流的请求。
+type LaunchBranchProposalRequest struct {
+	SessionID     string `json:"session_id"`
+	MessageID     string `json:"message_id"`
+	ProposalID    string `json:"proposal_id"`
+	WorkerProfile string `json:"worker_profile,omitempty"`
+}
+
+// DismissBranchProposalRequest 描述忽略协调者消息内某条拟派支流提案的请求。
+type DismissBranchProposalRequest struct {
+	SessionID  string `json:"session_id"`
+	MessageID  string `json:"message_id"`
+	ProposalID string `json:"proposal_id"`
+}
+
+// LaunchBranchProposal 根据协调者消息内的 BranchProposal 启动一条独立并行支流并回写提案状态。
+func (s *WorkbenchService) LaunchBranchProposal(req LaunchBranchProposalRequest) StartTributaryResponse {
+	view, err := s.svc.InspectSession(req.SessionID)
+	if err != nil {
+		return StartTributaryResponse{Error: toAppError("evidence", err)}
+	}
+	var prop *app.BranchProposal
+	for i := range view.Messages {
+		if view.Messages[i].ID != req.MessageID {
+			continue
+		}
+		for j := range view.Messages[i].BranchProposals {
+			if view.Messages[i].BranchProposals[j].ID == req.ProposalID {
+				p := view.Messages[i].BranchProposals[j]
+				prop = &p
+				break
+			}
+		}
+		break
+	}
+	if prop == nil {
+		return StartTributaryResponse{Error: &app.AppError{Code: "input", Message: "未找到对应的并行支流提案", Retryable: false}}
+	}
+	if prop.Status == app.ProposalStatusLaunched && prop.TributaryID != "" {
+		if tv, ierr := s.svc.InspectTributary(req.SessionID, prop.TributaryID); ierr == nil {
+			return StartTributaryResponse{Result: &app.StartTributaryResult{View: tv, MainView: view}}
+		}
+	}
+	worker := strings.TrimSpace(req.WorkerProfile)
+	if worker == "" {
+		worker = prop.WorkerProfile
+	}
+	return s.startTributaryWithHook(app.StartTributaryRequest{
+		SessionID:     req.SessionID,
+		Title:         prop.Title,
+		Brief:         prop.Brief,
+		WorkerProfile: worker,
+	}, func(tv app.TributaryView) {
+		if updated, uerr := s.svc.UpdateBranchProposalStatus(req.SessionID, req.MessageID, req.ProposalID, app.ProposalStatusLaunched, tv.Tributary.ID); uerr == nil {
+			s.emitEvent(eventSessionUpdated, updated)
+		}
+	})
+}
+
+// DismissBranchProposal 将协调者消息内的某条拟派支流提案标记为已忽略。
+func (s *WorkbenchService) DismissBranchProposal(req DismissBranchProposalRequest) SessionResponse {
+	updated, err := s.svc.UpdateBranchProposalStatus(req.SessionID, req.MessageID, req.ProposalID, app.ProposalStatusDismissed, "")
+	if err != nil {
+		return SessionResponse{Error: toAppError("input", err)}
+	}
+	s.emitEvent(eventSessionUpdated, updated)
+	return SessionResponse{Session: &updated}
 }
 
 // AbsorbTributaryToMain 将支流结论显式汇入主线并返回精简上下文摘要。

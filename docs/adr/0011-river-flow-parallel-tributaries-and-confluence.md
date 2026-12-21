@@ -73,6 +73,14 @@ decision-makers: ROM4n2
   - `xyflow` / 任意 Node-Graph 库：违背形态甲「拒绝 Node-Graph 乱麻」原则。
   - ORCA 式侵入式 Hook / Skill 跨 Agent 编排：严重污染模型上下文与注意力。
 
+### 3.5 协调者主动派发并行支流与全局模式（`auto` / `confirm`）
+
+- **问题**：仅靠用户手动复制回复贴进「新支流」抽屉，仍会退化为“人肉搬运工”。
+- **决定**：新增全局设置 `branch_dispatch_mode`（持久化于 `workbench-index.json`）：
+  - **`auto`（默认，全自动派发）**：协调者输出结构化派工块后，桌面桥接层在后台并发拉起对应隔离支流（不阻塞主河道返回），实时弹出活体水牌。
+  - **`confirm`（半自动确认卡）**：协调者回复下方渲染「拟派并行支流」确认卡片（完整任务书、可选 Worker），点击启动后才创建 Worktree。
+- **跨后端零 Hook 载体**：V1 采用 ```` ```dfs-branch ```` JSON 块 + Go 标准库 `encoding/json` 解析，天然兼容 `opencode-acp`、`agy-acp` 与 `codex-cli`/`claude-cli`，无需各家私有 MCP 注入；同时预留平滑升级路径至原生 ACP `NewSessionRequest.McpServers`（`github.com/coder/acp-go-sdk v0.20.0`），复用同一套 `BranchProposal` / `StartTributaryRequest` 契约。
+
 ## 4. 领域模型、事件协议与单源真相（SSOT）
 
 - **数据层级**：`Project -> Session (Main Stem) -> Tributaries[] (Worktree + Branch + SessionKey + JSONL)`。

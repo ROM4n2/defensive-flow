@@ -40,6 +40,7 @@ export interface SessionMessage {
   worker_result?: WorkerDispatchCard;
   verify_result?: SessionVerifyCard;
   confluence?: ConfluenceCard;
+  branch_proposals?: BranchProposal[];
   status?: "completed" | "cancelled" | "error" | string;
   error?: string;
   created_at: string;
@@ -334,4 +335,26 @@ export interface RunTributaryVerifyResponse {
 export interface AbsorbTributaryResponse {
   result?: AbsorbTributaryResult;
   error?: AppError;
+}
+
+export interface BranchProposal {
+  id: string;
+  title: string;
+  worker_profile?: string;
+  brief: string;
+  status: "proposed" | "launched" | "dismissed" | string;
+  tributary_id?: string;
+}
+
+export interface LaunchBranchProposalRequest {
+  session_id: string;
+  message_id: string;
+  proposal_id: string;
+  worker_profile?: string;
+}
+
+export interface DismissBranchProposalRequest {
+  session_id: string;
+  message_id: string;
+  proposal_id: string;
 }

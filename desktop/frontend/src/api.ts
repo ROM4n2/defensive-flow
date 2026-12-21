@@ -16,6 +16,7 @@ import type {
   DiffRequest,
   DiffResponse,
   DigestResponse,
+  DismissBranchProposalRequest,
   DispatchWorkerRequest,
   DispatchWorkerResponse,
   ExtensionsResponse,
@@ -23,6 +24,7 @@ import type {
   GitGraphResponse,
   InitDraftRequest,
   InitRequest,
+  LaunchBranchProposalRequest,
   ListRunsRequest,
   LogRequest,
   LogResponse,
@@ -206,7 +208,11 @@ export const workbenchApi = {
   runTributaryVerify: (req: RunTributaryVerifyRequest) =>
     invoke<RunTributaryVerifyResponse>("RunTributaryVerify", req),
   absorbTributaryToMain: (sessionId: string, tribId: string) =>
-    invoke<AbsorbTributaryResponse>("AbsorbTributaryToMain", sessionId, tribId)
+    invoke<AbsorbTributaryResponse>("AbsorbTributaryToMain", sessionId, tribId),
+  launchBranchProposal: (req: LaunchBranchProposalRequest) =>
+    invoke<StartTributaryResponse>("LaunchBranchProposal", req),
+  dismissBranchProposal: (req: DismissBranchProposalRequest) =>
+    invoke<SessionResponse>("DismissBranchProposal", req)
 };
 
 export function onProgressEvent(handler: (ev: ProgressEvent) => void): () => void {

@@ -63,20 +63,21 @@ type SessionToolEvent struct {
 
 // SessionMessage 描述会话时间线中的一条持久化消息。
 type SessionMessage struct {
-	ID           string              `json:"id"`
-	Sender       string              `json:"sender"` // "user" | "assistant"
-	Kind         string              `json:"kind,omitempty"` // "" / "chat" | "worker_dispatch" | "verify_result" | "confluence"
-	ProfileID    string              `json:"profile_id,omitempty"`
-	Content      string              `json:"content"`
-	Thinking     string              `json:"thinking,omitempty"`
-	ThinkingMs   int64               `json:"thinking_ms,omitempty"`
-	Tools        []SessionToolEvent  `json:"tools,omitempty"`
-	WorkerResult *WorkerDispatchCard `json:"worker_result,omitempty"`
-	VerifyResult *SessionVerifyCard  `json:"verify_result,omitempty"`
-	Confluence   *ConfluenceCard     `json:"confluence,omitempty"`
-	Status       string              `json:"status,omitempty"` // "completed" | "cancelled" | "error"
-	Error        string              `json:"error,omitempty"`
-	CreatedAt    time.Time           `json:"created_at"`
+	ID              string              `json:"id"`
+	Sender          string              `json:"sender"`         // "user" | "assistant"
+	Kind            string              `json:"kind,omitempty"` // "" / "chat" | "worker_dispatch" | "verify_result" | "confluence"
+	ProfileID       string              `json:"profile_id,omitempty"`
+	Content         string              `json:"content"`
+	Thinking        string              `json:"thinking,omitempty"`
+	ThinkingMs      int64               `json:"thinking_ms,omitempty"`
+	Tools           []SessionToolEvent  `json:"tools,omitempty"`
+	WorkerResult    *WorkerDispatchCard `json:"worker_result,omitempty"`
+	VerifyResult    *SessionVerifyCard  `json:"verify_result,omitempty"`
+	Confluence      *ConfluenceCard     `json:"confluence,omitempty"`
+	BranchProposals []BranchProposal    `json:"branch_proposals,omitempty"`
+	Status          string              `json:"status,omitempty"` // "completed" | "cancelled" | "error"
+	Error           string              `json:"error,omitempty"`
+	CreatedAt       time.Time           `json:"created_at"`
 }
 
 // SessionDeltaEvent 描述实时流式推送给前端气泡的单条增量事件。
@@ -427,6 +428,7 @@ func buildCoordinatorPrompt(rec SessionRecord, history []SessionMessage, userMsg
 	}
 	var b strings.Builder
 	b.WriteString("你是当前项目的对话式协调者（Coordinator，当前为只读讨论与规划态）。请直接、自然地用中文 Markdown 与用户沟通：了解项目现状、分析问题、讨论思路，并在用户需要时给出清晰方案。严禁直接修改文件、提交代码或执行写操作。\n")
+	b.WriteString("当用户明确要求或同意将任务派发给并行隔离支流（Worktree Worker）实施或调研时，请在回复末尾附加一个或多个 ```dfs-branch 代码块，内容为 JSON 对象（例如：{\"title\":\"简短标题\",\"worker\":\"可选Worker ID\",\"brief\":\"完整、自包含、可直接执行的任务说明\"}）；纯讨论阶段不要输出该代码块。\n")
 	if len(history) > 0 {
 		start := 0
 		if len(history) > 10 {
@@ -599,17 +601,22 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 		emitDelta("done", "", "", "", "", "", "completed")
 	}
 
+	cleanText, proposals := ParseBranchProposals(finalText)
+	if cleanText == "" && len(proposals) > 0 {
+		cleanText = "已生成并行支流派发方案。"
+	}
 	assistantMsg := SessionMessage{
-		ID:         assistantID,
-		Sender:     "assistant",
-		ProfileID:  prof.ID,
-		Content:    finalText,
-		Thinking:   thinkingBuf.String(),
-		ThinkingMs: thinkingMs,
-		Tools:      tools,
-		Status:     status,
-		Error:      errText,
-		CreatedAt:  s.now(),
+		ID:              assistantID,
+		Sender:          "assistant",
+		ProfileID:       prof.ID,
+		Content:         cleanText,
+		Thinking:        thinkingBuf.String(),
+		ThinkingMs:      thinkingMs,
+		Tools:           tools,
+		BranchProposals: proposals,
+		Status:          status,
+		Error:           errText,
+		CreatedAt:       s.now(),
 	}
 	// 即使本轮被取消，也使用同步文件写入保存已收到的部分内容；持锁重新读取最新消息避免与并发支流汇流竞争。
 	mu.Lock()

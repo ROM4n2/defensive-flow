@@ -398,16 +398,20 @@ export type StatusBucket =
   | "stopped"
   | "missing";
 
+export type BranchDispatchMode = "auto" | "confirm";
+
 export interface WorkbenchSettings {
   default_runs_dir: string;
   effective_default_runs_dir: string;
   scan_roots?: string[];
+  branch_dispatch_mode?: BranchDispatchMode;
   index_path?: string;
 }
 
 export interface UpdateSettingsRequest {
   default_runs_dir?: string;
   scan_roots?: string[];
+  branch_dispatch_mode?: BranchDispatchMode;
 }
 
 export interface RunSummary {

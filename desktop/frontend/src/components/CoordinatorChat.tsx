@@ -20,6 +20,8 @@ import type {
 } from "../types";
 import type { StreamingTurnState } from "../useCoordinatorSession";
 import { useRiverFlow } from "../useRiverFlow";
+import { workbenchApi } from "../api";
+import { BranchProposalCards } from "./BranchProposalCards";
 import { ComposerWithCompletion } from "./ComposerWithCompletion";
 import { ConfluenceCardView } from "./ConfluenceCardView";
 import { ExecutionProcessBar } from "./ExecutionProcessBar";
@@ -60,6 +62,10 @@ const STARTER_PROMPTS = [
 const HistoryMessageItem = React.memo<{
   m: SessionMessage;
   fallbackProfile: string;
+  builderOptions: AgentEntry[];
+  defaultWorker: string;
+  onLaunchProposal: (messageId: string, proposalId: string, workerProfile: string) => Promise<boolean>;
+  onDismissProposal: (messageId: string, proposalId: string) => Promise<boolean>;
   onInspectWorkerDiff: (card: WorkerDispatchCard) => void;
   onInspectConfluenceDiff: (card: ConfluenceCard) => void;
   onDiveInTributary: (tribId: string) => void;
@@ -72,6 +78,10 @@ const HistoryMessageItem = React.memo<{
   ({
     m,
     fallbackProfile,
+    builderOptions,
+    defaultWorker,
+    onLaunchProposal,
+    onDismissProposal,
     onInspectWorkerDiff,
     onInspectConfluenceDiff,
     onDiveInTributary,
@@ -115,9 +125,20 @@ const HistoryMessageItem = React.memo<{
                 <StreamingMarkdown content={m.content} streaming={false} />
               ) : m.error && !m.worker_result ? (
                 <div className="chat-error-text">{m.error}</div>
-              ) : !m.worker_result && !m.verify_result ? (
+              ) : !m.worker_result && !m.verify_result && !(m.branch_proposals?.length) ? (
                 <div className="muted-sm">（无文本输出）</div>
               ) : null}
+              {m.branch_proposals && m.branch_proposals.length > 0 && (
+                <BranchProposalCards
+                  messageId={m.id}
+                  proposals={m.branch_proposals}
+                  builderOptions={builderOptions}
+                  defaultWorker={defaultWorker}
+                  onLaunch={onLaunchProposal}
+                  onDismiss={onDismissProposal}
+                  onDiveIn={onDiveInTributary}
+                />
+              )}
               {m.worker_result && (
                 <WorkerResultCardView
                   card={m.worker_result}
@@ -421,6 +442,40 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
                     : activeTribView?.tributary.worker_profile || workerProfile
                 }
                 onInspectWorkerDiff={onInspectWorkerDiff}
+                builderOptions={builderOptions}
+                defaultWorker={workerProfile}
+                onLaunchProposal={async (messageId, proposalId, wp) => {
+                  const res = await workbenchApi.launchBranchProposal({
+                    session_id: session.id,
+                    message_id: messageId,
+                    proposal_id: proposalId,
+                    worker_profile: wp || undefined
+                  });
+                  if (res.result?.main_view?.session?.id) {
+                    onMainViewUpdate(res.result.main_view);
+                  }
+                  if (res.error) {
+                    onError(res.error);
+                    return false;
+                  }
+                  onRefreshSessions();
+                  return true;
+                }}
+                onDismissProposal={async (messageId, proposalId) => {
+                  const res = await workbenchApi.dismissBranchProposal({
+                    session_id: session.id,
+                    message_id: messageId,
+                    proposal_id: proposalId
+                  });
+                  if (res.error) {
+                    onError(res.error);
+                    return false;
+                  }
+                  if (res.session?.session?.id) {
+                    onMainViewUpdate(res.session);
+                  }
+                  return true;
+                }}
                 onInspectConfluenceDiff={onInspectConfluenceDiff}
                 onDiveInTributary={(id) => river.selectLane(id)}
                 onAbsorbTributary={river.absorbTributary}

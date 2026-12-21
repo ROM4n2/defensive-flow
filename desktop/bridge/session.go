@@ -103,6 +103,22 @@ func (s *WorkbenchService) SendSessionMessage(req app.SendSessionMessageRequest)
 		return SendSessionMessageResponse{Result: out, Error: ae}
 	}
 	s.traceCall("SendSessionMessage", start, map[string]string{"session_id": req.SessionID}, nil)
+	if len(res.Message.BranchProposals) > 0 {
+		if settings, serr := s.svc.GetSettings(); serr == nil && settings.BranchDispatchMode == app.BranchDispatchAuto {
+			sid := req.SessionID
+			mid := res.Message.ID
+			for _, p := range res.Message.BranchProposals {
+				go func(prop app.BranchProposal) {
+					_ = s.LaunchBranchProposal(LaunchBranchProposalRequest{
+						SessionID:     sid,
+						MessageID:     mid,
+						ProposalID:    prop.ID,
+						WorkerProfile: prop.WorkerProfile,
+					})
+				}(p)
+			}
+		}
+	}
 	return SendSessionMessageResponse{Result: &res}
 }
 
