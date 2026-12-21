@@ -2,11 +2,13 @@ import React from "react";
 import { Maximize2, Minimize2, RefreshCw, X } from "lucide-react";
 import type {
   AttemptView,
+  CommitDetail,
   DiffView,
   FileContentView,
   GitGraphNode,
   GitGraphView,
   LogChunk,
+  PanelContribution,
   RunArtifactsResult,
   WorkspaceFileEntry
 } from "../types";
@@ -21,6 +23,8 @@ interface RightInspectorProps {
   tab: InspectorTab;
   maximized: boolean;
   runDir: string;
+  repo?: string;
+  panels?: PanelContribution[];
   attempts: AttemptView[];
   selectedAttempt: number;
   graph: GitGraphView | null;
@@ -33,6 +37,7 @@ interface RightInspectorProps {
   diffError?: string;
   artifacts: RunArtifactsResult | null;
   artifactsLoading: boolean;
+  openFileRequest?: { path: string; nonce: number } | null;
   demoEntries?: WorkspaceFileEntry[];
   demoFiles?: Record<string, FileContentView>;
   logStream: LogStream;
@@ -45,6 +50,8 @@ interface RightInspectorProps {
   onClose: () => void;
   onRefresh: () => void;
   onSelectCommit: (node: GitGraphNode) => void;
+  onOpenCommitInDiff?: (detail: CommitDetail) => void;
+  onOpenRepoFile?: (path: string) => void;
   onChangeAttempt: (attempt: number) => void;
   onChangeDiffAgainst: (against: "base" | "prev") => void;
   onChangeLogStream: (stream: LogStream) => void;
@@ -52,26 +59,39 @@ interface RightInspectorProps {
   onLoadMoreLog: () => void;
 }
 
-const TABS: { id: InspectorTab; label: string }[] = [
-  { id: "graph", label: "Git Graph" },
-  { id: "diff", label: "改动 Diff" },
-  { id: "files", label: "文件与摘要" },
-  { id: "logs", label: "测试输出" }
+const DEFAULT_PANELS: PanelContribution[] = [
+  { id: "graph", title: "Git Graph", scope: "both", order: 10, built_in: true },
+  { id: "diff", title: "改动 Diff", scope: "run", order: 20, built_in: true },
+  { id: "files", title: "文件与摘要", scope: "both", order: 30, built_in: true },
+  { id: "logs", title: "测试输出", scope: "run", order: 40, built_in: true }
 ];
 
 export const RightInspector: React.FC<RightInspectorProps> = (props) => {
+  const sourcePanels = props.panels && props.panels.length > 0 ? props.panels : DEFAULT_PANELS;
+  const visibleTabs = sourcePanels.filter((p) => {
+    if (p.id !== "graph" && p.id !== "diff" && p.id !== "files" && p.id !== "logs") return false;
+    if (!props.runDir) {
+      if (p.id === "diff" && props.diff) return true;
+      return p.scope === "both" || p.scope === "project";
+    }
+    return true;
+  });
+  const activeTab: InspectorTab = visibleTabs.some((t) => t.id === props.tab)
+    ? props.tab
+    : ((visibleTabs[0]?.id as InspectorTab) ?? "graph");
+
   return (
     <aside className="col col-right">
       <div className="rt-head">
         <div className="rt-tabs">
-          {TABS.map((t) => (
+          {visibleTabs.map((t) => (
             <button
               key={t.id}
               type="button"
-              className={`rt-tab${props.tab === t.id ? " active" : ""}`}
-              onClick={() => props.onChangeTab(t.id)}
+              className={`rt-tab${activeTab === t.id ? " active" : ""}`}
+              onClick={() => props.onChangeTab(t.id as InspectorTab)}
             >
-              {t.label}
+              {!props.runDir && t.id === "files" ? "项目文件" : t.title}
             </button>
           ))}
         </div>
@@ -94,16 +114,24 @@ export const RightInspector: React.FC<RightInspectorProps> = (props) => {
       </div>
 
       <div className="rt-body">
-        {props.tab === "graph" && (
+        {activeTab === "graph" && (
           <GitGraphTab
             graph={props.graph}
+            repo={props.repo}
+            runDir={props.runDir}
             loading={props.graphLoading}
             error={props.graphError}
             selectedSHA={props.selectedCommitSHA}
             onSelectCommit={props.onSelectCommit}
+            onOpenAttemptDiff={(attempt) => {
+              props.onChangeAttempt(attempt);
+              props.onChangeTab("diff");
+            }}
+            onOpenCommitInDiff={props.onOpenCommitInDiff}
+            onOpenRepoFile={props.onOpenRepoFile}
           />
         )}
-        {props.tab === "diff" && (
+        {activeTab === "diff" && (
           <DiffViewerTab
             attempts={props.attempts}
             selectedAttempt={props.selectedAttempt}
@@ -115,17 +143,19 @@ export const RightInspector: React.FC<RightInspectorProps> = (props) => {
             onChangeAgainst={props.onChangeDiffAgainst}
           />
         )}
-        {props.tab === "files" && (
+        {activeTab === "files" && (
           <FilesSummaryTab
             runDir={props.runDir}
+            repo={props.repo}
             artifacts={props.artifacts}
             artifactsLoading={props.artifactsLoading}
             onRefreshArtifacts={props.onRefresh}
+            openFileRequest={props.openFileRequest}
             demoEntries={props.demoEntries}
             demoFiles={props.demoFiles}
           />
         )}
-        {props.tab === "logs" && (
+        {activeTab === "logs" && (
           <TestOutputTab
             attempts={props.attempts}
             selectedAttempt={props.selectedAttempt}

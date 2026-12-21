@@ -4,13 +4,20 @@ import type {
   AgentsCatalogResponse,
   AgentsResponse,
   CancelResponse,
+  CommitDetailResponse,
   ConfirmPlanRequest,
+  DiagLogAckResponse,
+  DiagLogEntry,
+  DiagLogExportResponse,
+  DiagLogResponse,
   DialogueResponse,
   DiffRequest,
   DiffResponse,
   DigestResponse,
+  ExtensionsResponse,
   FileContentResponse,
   GitGraphResponse,
+  InitDraftRequest,
   InitRequest,
   ListRunsRequest,
   LogRequest,
@@ -19,6 +26,7 @@ import type {
   PathResponse,
   PlanRequest,
   ProgressEvent,
+  ProjectResponse,
   ReadFileRequest,
   RepoResponse,
   ReturnPlanRequest,
@@ -42,9 +50,11 @@ import type {
   TerminalLaunchResponse,
   UnlockRequest,
   UnlockResponse,
+  UpdateDraftRequest,
   UpdateSettingsRequest,
   WorkspaceFilesRequest,
-  WorkspaceFilesResponse
+  WorkspaceFilesResponse,
+  WriteFileRequest
 } from "./types";
 
 const SERVICE = "github.com/ROM4n2/defensive-flow/desktop/bridge.WorkbenchService";
@@ -59,7 +69,18 @@ async function invoke<T>(method: string, ...args: unknown[]): Promise<T> {
   }
   try {
     return (await Call.ByName(`${SERVICE}.${method}`, ...args)) as T;
-  } catch {
+  } catch (err) {
+    if (method !== "RecordClientLog") {
+      const msg = err instanceof Error ? err.message : String(err);
+      void Call.ByName(`${SERVICE}.RecordClientLog`, {
+        source: "frontend",
+        level: "error",
+        op: `invoke.${method}`,
+        ok: false,
+        code: "bridge_invoke",
+        message: msg
+      } satisfies DiagLogEntry).catch(() => {});
+    }
     return {} as T;
   }
 }
@@ -119,7 +140,25 @@ export const workbenchApi = {
   readCandidateDiff: (req: DiffRequest) => invoke<DiffResponse>("ReadCandidateDiff", req),
   unlock: (req: UnlockRequest) => invoke<UnlockResponse>("Unlock", req),
   pickDirectory: (title: string) => invoke<PathResponse>("PickDirectory", title),
-  pickSpecFile: (title: string) => invoke<PathResponse>("PickSpecFile", title)
+  pickSpecFile: (title: string) => invoke<PathResponse>("PickSpecFile", title),
+  recordClientLog: (entry: DiagLogEntry) =>
+    invoke<DiagLogAckResponse>("RecordClientLog", entry),
+  readDiagLog: (limit = 100) => invoke<DiagLogResponse>("ReadDiagLog", limit),
+  exportDiagLog: (destPath = "") => invoke<DiagLogExportResponse>("ExportDiagLog", destPath),
+  addProject: (repoPath: string) => invoke<ProjectResponse>("AddProject", repoPath),
+  removeProject: (repoPath: string) => invoke<SettingsResponse>("RemoveProject", repoPath),
+  inspectProject: (repoPath: string) => invoke<ProjectResponse>("InspectProject", repoPath),
+  initDraft: (req: InitDraftRequest) => invoke<RunResponse>("InitDraft", req),
+  updateDraft: (req: UpdateDraftRequest) => invoke<RunResponse>("UpdateDraft", req),
+  listExtensions: () => invoke<ExtensionsResponse>("ListExtensions"),
+  readRepoGitGraph: (repo: string, limit = 80) =>
+    invoke<GitGraphResponse>("ReadRepoGitGraph", repo, limit),
+  readCommitDetail: (repo: string, runDir: string, sha: string) =>
+    invoke<CommitDetailResponse>("ReadCommitDetail", repo, runDir, sha),
+  deleteRun: (runDir: string, deleteDisk = true) =>
+    invoke<SettingsResponse>("DeleteRun", runDir, deleteDisk),
+  writeWorkspaceFile: (req: WriteFileRequest) =>
+    invoke<FileContentResponse>("WriteWorkspaceFile", req)
 };
 
 export function onProgressEvent(handler: (ev: ProgressEvent) => void): () => void {

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
-import { AlertCircle, X } from "lucide-react";
 import { onProgressEvent, onStreamEvent, onUpdatedEvent, workbenchApi } from "./api";
 import {
   DEMO_AGENTS,
@@ -17,35 +16,44 @@ import {
   DEMO_VIEW
 } from "./demoData";
 import { AgentsView } from "./components/AgentsView";
+import { CommandPalette } from "./components/CommandPalette";
+import { ProjectHome } from "./components/ProjectHome";
+import { ReturnModal } from "./components/ReturnModal";
 import { RightInspector, type InspectorTab } from "./components/RightInspector";
 import { RunWorkspace } from "./components/RunWorkspace";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
+import { TopBanners } from "./components/TopBanners";
 import type { LogStream } from "./components/TestOutputTab";
 import { NewRunModal } from "./NewRunModal";
+import { commitDetailToDiffView, dispatchWorkbenchCommand } from "./commands";
+import { useAgentsState } from "./useAgentsState";
 import type {
-  AgentEntry,
-  AgentProfile,
   AppError,
+  CommitDetail,
+  ConfirmPlanRequest,
   DialogueMessage,
   DiffView,
+  ExtensionCatalog,
   GitGraphNode,
   GitGraphView,
   LogChunk,
   ProgressEvent,
   ProjectGroup,
+  ProjectInfo,
   Role,
-  RoleBindings,
   RunArtifactsResult,
   RunView,
   StreamEvent,
   TerminalCapabilities,
+  UpdateDraftRequest,
   UpdateSettingsRequest,
   WorkbenchSettings
 } from "./types";
 
 export default function App() {
   const [activeView, setActiveView] = useState<"run" | "agents">("run");
+  const [openFileRequest, setOpenFileRequest] = useState<{ path: string; nonce: number } | null>(null);
   const [demoMode, setDemoMode] = useState(false);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
@@ -53,19 +61,36 @@ export default function App() {
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("graph");
 
   const [projects, setProjects] = useState<ProjectGroup[]>([]);
+  const [selectedRepo, setSelectedRepo] = useState("");
+  const [selectedProjectInfo, setSelectedProjectInfo] = useState<ProjectInfo | null>(null);
+  const [extensions, setExtensions] = useState<ExtensionCatalog | null>(null);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [draftBusy, setDraftBusy] = useState(false);
   const [settings, setSettings] = useState<WorkbenchSettings | null>(null);
   const [loadingRuns, setLoadingRuns] = useState(false);
 
-  const [agents, setAgents] = useState<AgentEntry[]>([]);
-  const [defaultRoles, setDefaultRoles] = useState<RoleBindings>({
-    planner: "claude-cli",
-    builder: "codex-cli",
-    reviewer: "claude-cli"
-  });
-  const [agentConfigPath, setAgentConfigPath] = useState<string>("");
-  const [agentsBusy, setAgentsBusy] = useState(false);
-  const [terminalCaps, setTerminalCaps] = useState<TerminalCapabilities | null>(null);
+  const [bannerError, setBannerError] = useState<AppError | null>(null);
+  const [toast, setToast] = useState("");
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((curr) => (curr === msg ? "" : curr));
+    }, 2200);
+  }, []);
 
+  const {
+    agents,
+    setAgents,
+    defaultRoles,
+    agentConfigPath,
+    agentsBusy,
+    refreshAgents,
+    handleSaveDefaultRoles,
+    handleSaveCustomAgent,
+    handleDeleteCustomAgent
+  } = useAgentsState(setBannerError, showToast);
+
+  const [terminalCaps, setTerminalCaps] = useState<TerminalCapabilities | null>(null);
   const [view, setView] = useState<RunView | null>(null);
   const [overridePlanner, setOverridePlanner] = useState("");
   const [overrideBuilder, setOverrideBuilder] = useState("");
@@ -107,16 +132,6 @@ export default function App() {
   const [returnReason, setReturnReason] = useState("");
   const [returnStopAfter, setReturnStopAfter] = useState(false);
 
-  const [bannerError, setBannerError] = useState<AppError | null>(null);
-  const [toast, setToast] = useState("");
-
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => {
-      setToast((curr) => (curr === msg ? "" : curr));
-    }, 2200);
-  }, []);
-
   const refreshRuns = useCallback(async () => {
     setLoadingRuns(true);
     try {
@@ -127,24 +142,6 @@ export default function App() {
       }
     } finally {
       setLoadingRuns(false);
-    }
-  }, []);
-
-  const refreshAgents = useCallback(async () => {
-    setAgentsBusy(true);
-    try {
-      const res = await workbenchApi.listAgents();
-      if (res.error) {
-        setBannerError(res.error);
-        return;
-      }
-      if (res.result) {
-        setAgents(res.result.agents ?? []);
-        setDefaultRoles(res.result.default_roles);
-        setAgentConfigPath(res.result.config_path ?? "");
-      }
-    } finally {
-      setAgentsBusy(false);
     }
   }, []);
 
@@ -169,10 +166,53 @@ export default function App() {
   const applyView = useCallback(
     async (next: RunView) => {
       setView(next);
+      if (next.repo) setSelectedRepo(next.repo);
       setActiveView("run");
       await loadRunSideData(next);
     },
     [loadRunSideData]
+  );
+
+  const loadRepoGraph = useCallback(async (repo: string) => {
+    setGraphLoading(true);
+    setGraphError("");
+    try {
+      const res = await workbenchApi.readRepoGitGraph(repo, 80);
+      if (res.error) {
+        setGraphError(res.error.message);
+        return;
+      }
+      if (res.graph) setGraph(res.graph);
+    } finally {
+      setGraphLoading(false);
+    }
+  }, []);
+
+  const selectProject = useCallback(
+    async (repo: string) => {
+      setBannerError(null);
+      setView(null);
+      setSelectedRepo(repo);
+      setActiveView("run");
+      setDiff(null);
+      setArtifacts(null);
+      setLogContent("");
+      setLogMeta(null);
+      if (inspectorTab === "diff" || inspectorTab === "logs") {
+        setInspectorTab("graph");
+      }
+      const [infoRes] = await Promise.all([
+        workbenchApi.inspectProject(repo),
+        loadRepoGraph(repo)
+      ]);
+      if (infoRes.project) {
+        setSelectedProjectInfo(infoRes.project);
+      } else if (infoRes.error) {
+        setSelectedProjectInfo(null);
+        setBannerError(infoRes.error);
+      }
+    },
+    [inspectorTab, loadRepoGraph]
   );
 
   const openRunDir = useCallback(
@@ -326,6 +366,9 @@ export default function App() {
     void workbenchApi.getTerminalCapabilities().then((res) => {
       if (res.capabilities) setTerminalCaps(res.capabilities);
     });
+    void workbenchApi.listExtensions().then((res) => {
+      if (res.catalog) setExtensions(res.catalog);
+    });
   }, [refreshRuns, refreshAgents, enterDemo]);
 
   // 事件订阅
@@ -360,22 +403,146 @@ export default function App() {
   }, [demoMode, view?.run_dir, view?.updated_at, inspectorTab, selectedAttempt, diffAgainst, logStream, loadGraph, loadArtifacts, loadDiff, loadLog]);
 
   const handleRefreshInspector = () => {
-    if (!view || demoMode) {
+    if (demoMode) {
       showToast("演示模式下已加载示例数据");
       return;
     }
+    if (!view && selectedRepo) {
+      void loadRepoGraph(selectedRepo);
+      void workbenchApi.inspectProject(selectedRepo).then((res) => {
+        if (res.project) setSelectedProjectInfo(res.project);
+      });
+      return;
+    }
+    if (!view) return;
     if (inspectorTab === "graph") void loadGraph(view.run_dir);
     if (inspectorTab === "diff") void loadDiff(view.run_dir, selectedAttempt, diffAgainst);
     if (inspectorTab === "files") void loadArtifacts(view.run_dir);
     if (inspectorTab === "logs") void loadLog(view.run_dir, selectedAttempt, logStream, false, 0);
   };
 
+  const handleAddProject = async () => {
+    const picked = await workbenchApi.pickDirectory("选择本地 Git 项目文件夹");
+    if (picked.error) {
+      setBannerError(picked.error);
+      return;
+    }
+    if (!picked.path) return;
+    const res = await workbenchApi.addProject(picked.path);
+    if (res.error) {
+      setBannerError(res.error);
+      return;
+    }
+    if (res.project) {
+      await refreshRuns();
+      await selectProject(res.project.repo);
+      showToast(`已添加项目：${res.project.name}`);
+    }
+  };
+
+  const handleRemoveProject = async (repo: string) => {
+    const res = await workbenchApi.removeProject(repo);
+    if (res.error) {
+      setBannerError(res.error);
+      return;
+    }
+    if (selectedRepo.toLowerCase() === repo.toLowerCase()) {
+      setSelectedRepo("");
+      setSelectedProjectInfo(null);
+      if (view?.repo?.toLowerCase() === repo.toLowerCase()) setView(null);
+    }
+    showToast("已移出项目（磁盘文件未删除）");
+    void refreshRuns();
+  };
+
+  const handleStartDraftTask = async (repo: string, brief: string) => {
+    if (!repo) return;
+    setDraftBusy(true);
+    setBannerError(null);
+    try {
+      const res = await workbenchApi.initDraft({ repo, brief: brief.trim() || undefined });
+      if (res.error) {
+        setBannerError(res.error);
+        return;
+      }
+      if (!res.view) return;
+      const created = res.view;
+      await applyView(created);
+      void refreshRuns();
+      if (brief.trim()) {
+        setStepRunning(true);
+        setRunningLabel("Planner 正在只读分析仓库并起草方案…");
+        try {
+          const planRes = await workbenchApi.runPlan({
+            run_dir: created.run_dir,
+            override_planner: overridePlanner || undefined
+          });
+          if (planRes.error) setBannerError(planRes.error);
+          if (planRes.view) await applyView(planRes.view);
+        } finally {
+          setStepRunning(false);
+          setLiveProgress(null);
+        }
+      }
+    } finally {
+      setDraftBusy(false);
+    }
+  };
+
+  const handleSaveDraft = async (req: UpdateDraftRequest) => {
+    setBusyAction(true);
+    try {
+      const res = await workbenchApi.updateDraft(req);
+      if (res.error) {
+        setBannerError(res.error);
+        return;
+      }
+      if (res.view) {
+        await applyView(res.view);
+        showToast("已暂存草稿");
+      }
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleExportDiag = async () => {
+    const res = await workbenchApi.exportDiagLog("");
+    if (res.error) {
+      setBannerError(res.error);
+      return;
+    }
+    if (res.export) {
+      showToast(`已导出诊断日志：${res.export.export_path}`);
+    }
+  };
+
+  const handleCommand = (commandId: string) => {
+    dispatchWorkbenchCommand(commandId, {
+      addProject: () => void handleAddProject(),
+      newDraftInSelectedProject: () => {
+        if (selectedRepo) void handleStartDraftTask(selectedRepo, "");
+      },
+      openAdvancedNewModal: () => setShowNewModal(true),
+      pickRunDir: () => void handlePickRunDir(),
+      openAgentsView: () => {
+        setActiveView("agents");
+        setRightMaximized(false);
+      },
+      openSettings: () => setShowSettings(true),
+      exportDiag: () => void handleExportDiag(),
+      openRepoTerminal: () => void handleOpenTerminal("repo"),
+      openWorktreeTerminal: () => void handleOpenTerminal("worktree"),
+      toggleLeft: () => setLeftCollapsed((c) => !c),
+      toggleRight: () => {
+        setRightCollapsed((c) => !c);
+        setRightMaximized(false);
+      }
+    });
+  };
+
   const handleSelectCommit = (node: GitGraphNode) => {
     setSelectedCommitSHA(node.sha);
-    if (node.attempt) {
-      setSelectedAttempt(node.attempt);
-      setInspectorTab("diff");
-    }
   };
 
   const handlePickRunDir = async () => {
@@ -384,12 +551,15 @@ export default function App() {
   };
 
   const handleForgetRun = async (runDir: string) => {
-    const res = await workbenchApi.forgetRun(runDir);
+    const res = await workbenchApi.deleteRun(runDir, true);
     if (res.error) {
       setBannerError(res.error);
       return;
     }
-    showToast("已从列表移出（磁盘文件未删除）");
+    if (view?.run_dir.toLowerCase() === runDir.toLowerCase()) {
+      setView(null);
+    }
+    showToast("已删除任务");
     void refreshRuns();
   };
 
@@ -404,67 +574,17 @@ export default function App() {
     void refreshRuns();
   };
 
-  const handleSaveDefaultRoles = async (roles: RoleBindings) => {
-    setAgentsBusy(true);
-    try {
-      const res = await workbenchApi.updateDefaultRoles(roles);
-      if (res.error) {
-        setBannerError(res.error);
-        return;
-      }
-      if (res.result) {
-        setAgents(res.result.agents ?? []);
-        setDefaultRoles(res.result.default_roles);
-        showToast("已保存默认角色绑定");
-      }
-    } finally {
-      setAgentsBusy(false);
-    }
-  };
-
-  const handleSaveCustomAgent = async (profile: AgentProfile): Promise<boolean> => {
-    setAgentsBusy(true);
-    try {
-      const res = await workbenchApi.saveCustomAgent(profile);
-      if (res.error) {
-        setBannerError(res.error);
-        return false;
-      }
-      if (res.result) {
-        setAgents(res.result.agents ?? []);
-        showToast(`已保存 Agent：${profile.id}`);
-      }
-      return true;
-    } finally {
-      setAgentsBusy(false);
-    }
-  };
-
-  const handleDeleteCustomAgent = async (id: string) => {
-    setAgentsBusy(true);
-    try {
-      const res = await workbenchApi.deleteCustomAgent(id);
-      if (res.error) {
-        setBannerError(res.error);
-        return;
-      }
-      if (res.result) {
-        setAgents(res.result.agents ?? []);
-        showToast(`已删除 Agent：${id}`);
-      }
-    } finally {
-      setAgentsBusy(false);
-    }
-  };
-
   const handleOpenTerminal = async (target: "worktree" | "repo") => {
-    if (!view) return;
-    const res = await workbenchApi.openWorktreeTerminal({ run_dir: view.run_dir, target });
+    const res = view
+      ? await workbenchApi.openWorktreeTerminal({ run_dir: view.run_dir, target })
+      : selectedRepo
+        ? await workbenchApi.openWorktreeTerminal({ repo: selectedRepo, target: "repo" })
+        : {};
     if (res.error) {
       setBannerError(res.error);
       return;
     }
-    showToast(`已在外部终端打开：${res.launch?.launcher ?? ""}`);
+    if (res.launch) showToast(`已在外部终端打开：${res.launch.launcher ?? ""}`);
   };
 
   const handleRunPlan = async () => {
@@ -485,18 +605,19 @@ export default function App() {
     }
   };
 
-  const handleConfirmPlan = async () => {
+  const handleConfirmPlan = async (overrides?: Partial<ConfirmPlanRequest>) => {
     if (!view) return;
     setBusyAction(true);
     try {
-      const res = await workbenchApi.confirmPlan({ run_dir: view.run_dir });
+      const res = await workbenchApi.confirmPlan({ run_dir: view.run_dir, ...overrides });
       if (res.error) {
         setBannerError(res.error);
         return;
       }
       if (res.view) {
         await applyView(res.view);
-        showToast("方案已确认并交接给实现阶段");
+        showToast("契约已冻结，方案已交接给实现阶段");
+        void refreshRuns();
       }
     } finally {
       setBusyAction(false);
@@ -624,41 +745,21 @@ export default function App() {
     showToast(label);
   };
 
-  const showRight = activeView === "run" && !rightCollapsed && !!view;
+  const showRight = activeView === "run" && !rightCollapsed && (!!view || !!selectedRepo);
   const availableCount = agents.filter((a) => a.available).length;
+  const activeProjectGroup =
+    projects.find((p) => p.repo.toLowerCase() === selectedRepo.toLowerCase()) ?? null;
 
   return (
     <div className="app-root">
       <div className="backdrop" />
 
-      {demoMode && (
-        <div className="demo-banner">
-          <span>内置演示模式 · 仅预览完整交互与视觉效果，不会读写你的仓库</span>
-          <button className="btn sm" type="button" onClick={exitDemo}>
-            退出演示
-          </button>
-        </div>
-      )}
-
-      {bannerError && (
-        <div className="error-banner">
-          <span className="error-banner-left">
-            <AlertCircle size={14} />
-            <span>
-              <strong>{bannerError.message}</strong>
-              {bannerError.detail ? ` — ${bannerError.detail}` : ""}
-            </span>
-          </span>
-          <button
-            className="icon-btn"
-            type="button"
-            onClick={() => setBannerError(null)}
-            title="关闭提示"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
+      <TopBanners
+        demoMode={demoMode}
+        bannerError={bannerError}
+        onExitDemo={exitDemo}
+        onDismissError={() => setBannerError(null)}
+      />
 
       <div className="shell">
         <Group orientation="horizontal" className="shell-group">
@@ -667,6 +768,7 @@ export default function App() {
               <Panel id="left" defaultSize="18%" minSize="188px" maxSize="360px">
                 <Sidebar
                   projects={projects}
+                  selectedRepo={selectedRepo}
                   activeRunDir={view?.run_dir ?? ""}
                   activeView={activeView}
                   availableAgentCount={availableCount}
@@ -674,12 +776,15 @@ export default function App() {
                   defaultRunsDir={settings?.effective_default_runs_dir ?? ""}
                   loadingRuns={loadingRuns}
                   onCollapse={() => setLeftCollapsed(true)}
-                  onNewRun={() => setShowNewModal(true)}
+                  onAddProject={() => void handleAddProject()}
+                  onSelectProject={(repo) => void selectProject(repo)}
+                  onRemoveProject={(repo) => void handleRemoveProject(repo)}
+                  onNewDraftInProject={(repo) => void handleStartDraftTask(repo, "")}
+                  onOpenCommandPalette={() => setShowCommandPalette(true)}
                   onOpenAgents={() => {
                     setActiveView("agents");
                     setRightMaximized(false);
                   }}
-                  onOpenDirPicker={() => void handlePickRunDir()}
                   onSelectRun={(dir) => void openRunDir(dir)}
                   onForgetRun={(dir) => void handleForgetRun(dir)}
                   onRefreshRuns={() => void refreshRuns()}
@@ -706,6 +811,24 @@ export default function App() {
                   onSaveCustomAgent={handleSaveCustomAgent}
                   onDeleteCustomAgent={handleDeleteCustomAgent}
                 />
+              ) : !view && selectedRepo ? (
+                <ProjectHome
+                  repo={selectedRepo}
+                  projectInfo={selectedProjectInfo}
+                  projectGroup={activeProjectGroup}
+                  defaultRoles={defaultRoles}
+                  leftCollapsed={leftCollapsed}
+                  rightCollapsed={rightCollapsed}
+                  busy={draftBusy || stepRunning}
+                  onExpandLeft={() => setLeftCollapsed(false)}
+                  onToggleRight={() => {
+                    setRightCollapsed((c) => !c);
+                    setRightMaximized(false);
+                  }}
+                  onOpenTerminal={() => void handleOpenTerminal("repo")}
+                  onStartDraftTask={(brief) => void handleStartDraftTask(selectedRepo, brief)}
+                  onSelectRun={(dir) => void openRunDir(dir)}
+                />
               ) : (
                 <RunWorkspace
                   view={view}
@@ -729,7 +852,7 @@ export default function App() {
                     setRightCollapsed((c) => !c);
                     setRightMaximized(false);
                   }}
-                  onOpenNewRun={() => setShowNewModal(true)}
+                  onAddProject={() => void handleAddProject()}
                   onEnterDemo={() => enterDemo("graph")}
                   onOpenAgents={() => setActiveView("agents")}
                   onOpenTerminal={(target) =>
@@ -747,7 +870,8 @@ export default function App() {
                   onChangeOverrideReviewer={setOverrideReviewer}
                   onChangeSkipReviewer={setSkipReviewer}
                   onRunPlan={() => void handleRunPlan()}
-                  onConfirmPlan={() => void handleConfirmPlan()}
+                  onSaveDraft={handleSaveDraft}
+                  onConfirmPlan={(ov) => void handleConfirmPlan(ov)}
                   onOpenReturnModal={(kind) => setReturnModal(kind)}
                   onExecuteStep={() => void handleExecuteStep()}
                   onCancelStep={() => void (view && workbenchApi.cancelStep(view.run_dir))}
@@ -766,8 +890,10 @@ export default function App() {
                 <RightInspector
                   tab={inspectorTab}
                   maximized={rightMaximized}
-                  runDir={view.run_dir}
-                  attempts={view.attempts ?? []}
+                  runDir={view?.run_dir ?? ""}
+                  repo={view?.repo || selectedRepo}
+                  panels={extensions?.panels}
+                  attempts={view?.attempts ?? []}
                   selectedAttempt={selectedAttempt}
                   graph={graph}
                   graphLoading={graphLoading}
@@ -779,6 +905,7 @@ export default function App() {
                   diffError={diffError}
                   artifacts={artifacts}
                   artifactsLoading={artifactsLoading}
+                  openFileRequest={openFileRequest}
                   demoEntries={demoMode ? DEMO_FILE_ENTRIES : undefined}
                   demoFiles={demoMode ? DEMO_FILES : undefined}
                   logStream={logStream}
@@ -794,6 +921,17 @@ export default function App() {
                   }}
                   onRefresh={handleRefreshInspector}
                   onSelectCommit={handleSelectCommit}
+                  onOpenCommitInDiff={(detail: CommitDetail) => {
+                    setDiff(commitDetailToDiffView(detail, view?.run_dir ?? ""));
+                    setDiffError("");
+                    setInspectorTab("diff");
+                    setRightCollapsed(false);
+                  }}
+                  onOpenRepoFile={(filePath: string) => {
+                    setOpenFileRequest({ path: filePath, nonce: Date.now() });
+                    setInspectorTab("files");
+                    setRightCollapsed(false);
+                  }}
                   onChangeAttempt={setSelectedAttempt}
                   onChangeDiffAgainst={setDiffAgainst}
                   onChangeLogStream={setLogStream}
@@ -832,55 +970,28 @@ export default function App() {
       )}
 
       {returnModal && (
-        <div
-          className="modal-mask"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setReturnModal(null);
-          }}
-        >
-          <div className="modal" role="dialog" aria-modal="true">
-            <div className="modal-head">
-              <h3>{returnModal === "plan" ? "打回当前方案" : "退回当前候选"}</h3>
-              <button className="icon-btn" type="button" onClick={() => setReturnModal(null)}>
-                <X size={16} />
-              </button>
-            </div>
-            <div className="field">
-              <label>修改意见（将传递给下一轮执行角色）</label>
-              <textarea
-                className="modal-textarea"
-                rows={4}
-                value={returnReason}
-                onChange={(e) => setReturnReason(e.target.value)}
-                placeholder="请说明具体需要补充或修复的地方…"
-              />
-            </div>
-            {returnModal === "candidate" && (
-              <label className="inline-check" style={{ marginTop: 10 }}>
-                <input
-                  type="checkbox"
-                  checked={returnStopAfter}
-                  onChange={(e) => setReturnStopAfter(e.target.checked)}
-                />
-                <span>退回后直接停止本轮运行</span>
-              </label>
-            )}
-            <div className="modal-foot">
-              <button className="btn" type="button" onClick={() => setReturnModal(null)}>
-                取消
-              </button>
-              <button
-                className="btn primary"
-                type="button"
-                disabled={!returnReason.trim() || busyAction}
-                onClick={() => void handleSubmitReturn()}
-              >
-                确认提交
-              </button>
-            </div>
-          </div>
-        </div>
+        <ReturnModal
+          kind={returnModal}
+          reason={returnReason}
+          stopAfter={returnStopAfter}
+          busy={busyAction}
+          onChangeReason={setReturnReason}
+          onChangeStopAfter={setReturnStopAfter}
+          onClose={() => setReturnModal(null)}
+          onSubmit={() => void handleSubmitReturn()}
+        />
       )}
+
+      <CommandPalette
+        open={showCommandPalette}
+        onOpenChange={setShowCommandPalette}
+        commands={extensions?.commands ?? []}
+        projects={projects}
+        hasProject={Boolean(selectedRepo || view?.repo)}
+        hasRun={Boolean(view)}
+        onRunCommand={handleCommand}
+        onSelectProject={(repo) => void selectProject(repo)}
+      />
 
       {toast && <div className="toast">{toast}</div>}
     </div>

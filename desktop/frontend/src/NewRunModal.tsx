@@ -69,6 +69,7 @@ export const NewRunModal: React.FC<NewRunModalProps> = ({
   const [repo, setRepo] = useState("");
   const [repoInfo, setRepoInfo] = useState<RepoInfo | null>(null);
   const [outDir, setOutDir] = useState("");
+  const [suggestedOutDir, setSuggestedOutDir] = useState("");
 
   const [agents, setAgents] = useState<AgentEntry[]>(demoAgents ?? []);
   const [agentsLoading, setAgentsLoading] = useState(false);
@@ -150,7 +151,7 @@ export const NewRunModal: React.FC<NewRunModalProps> = ({
       setBaseSHA(res.repo.head_sha);
       if (!outDir.trim()) {
         const sugg = await workbenchApi.suggestRunDir({ repo: targetRepo.trim() });
-        if (sugg.suggestion?.run_dir) setOutDir(sugg.suggestion.run_dir);
+        if (sugg.suggestion?.run_dir) setSuggestedOutDir(sugg.suggestion.run_dir);
       }
     }
   };
@@ -466,12 +467,17 @@ export const NewRunModal: React.FC<NewRunModalProps> = ({
                         className="mono"
                         value={outDir}
                         onChange={(e) => setOutDir(e.target.value)}
-                        placeholder="自动生成（位于仓库外）"
+                        placeholder={suggestedOutDir || "自动生成（位于仓库外）"}
                       />
                       <button className="btn sm" type="button" onClick={() => void handlePickOutParent()}>
                         选父目录
                       </button>
                     </div>
+                    {suggestedOutDir && !outDir.trim() && (
+                      <div className="field-hint">
+                        默认自动创建在：<code className="mono">{suggestedOutDir}</code>
+                      </div>
+                    )}
                   </div>
                   <div className="field">
                     <label>最大编码轮次（1–10）</label>

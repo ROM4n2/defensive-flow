@@ -1,71 +1,110 @@
-import React, { useMemo } from "react";
-import { GitBranch, GitCommitHorizontal } from "lucide-react";
-import type { GitGraphNode, GitGraphView } from "../types";
+import React, { useEffect, useMemo, useState } from "react";
+import { Copy, ExternalLink, FileDiff, GitBranch, GitCommitHorizontal, X } from "lucide-react";
+import { workbenchApi } from "../api";
+import type { CommitDetail, GitGraphNode, GitGraphView } from "../types";
 
 interface GitGraphTabProps {
   graph: GitGraphView | null;
+  repo?: string;
+  runDir?: string;
   loading: boolean;
   error?: string;
   selectedSHA?: string;
   onSelectCommit: (node: GitGraphNode) => void;
+  onOpenAttemptDiff?: (attempt: number) => void;
+  onOpenCommitInDiff?: (detail: CommitDetail) => void;
+  onOpenRepoFile?: (path: string) => void;
 }
 
-const LANE_COLORS = ["#2F6F6D", "#A23B30", "#3D6080", "#8C6526", "#5E4F7D"];
+const LANE_COLORS = ["#2563EB", "#16A34A", "#D97706", "#9333EA", "#DC2626", "#0891B2"];
+
+interface EdgeSeg {
+  fromLane: number;
+  toLane: number;
+  color: string;
+  kind: "in" | "pass" | "out";
+}
 
 interface PositionedRow {
   node: GitGraphNode;
   lane: number;
-  edges: { fromLane: number; toLane: number; color: string }[];
+  color: string;
+  edges: EdgeSeg[];
 }
 
-/** 根据 parent 拓扑做轻量列分配，绘制类似 VS Code Git Graph 的 SVG 轨道。 */
-function computeGraphLanes(nodes: GitGraphNode[]): { rows: PositionedRow[]; maxLanes: number } {
-  const active: string[] = [];
+/**
+ * VS Code Git Graph 风格轨道布局：
+ * 为每一行完整计算上半格入线(in)、贯穿其它活跃分支的竖线/贝塞尔移行线(pass)、
+ * 以及连向父提交的分叉/合入曲线(out)，确保多分支与 merge 提交不断裂、不跳列。
+ */
+function computeGraphLayout(nodes: GitGraphNode[]): { rows: PositionedRow[]; maxLanes: number } {
+  let active: string[] = [];
   const rows: PositionedRow[] = [];
   let maxLanes = 1;
 
   for (const node of nodes) {
-    let lane = active.indexOf(node.sha);
-    if (lane === -1) {
-      lane = active.length;
-      active.push(node.sha);
+    const before = active.slice();
+    let lane = before.indexOf(node.sha);
+    const hasIncoming = lane !== -1;
+    if (!hasIncoming) {
+      lane = before.length;
+      before.push(node.sha);
     }
-    const edges: { fromLane: number; toLane: number; color: string }[] = [];
+
     const parents = node.parents ?? [];
-
-    // 当前提交由其父提交接管轨道（多父 merge 提交新增右侧分支轨）
+    const nextRaw = before.slice();
     if (parents.length === 0) {
-      active.splice(lane, 1);
+      nextRaw.splice(lane, 1);
     } else {
-      active[lane] = parents[0];
-      edges.push({ fromLane: lane, toLane: lane, color: LANE_COLORS[lane % LANE_COLORS.length] });
+      nextRaw[lane] = parents[0];
       for (let p = 1; p < parents.length; p++) {
-        const parentSHA = parents[p];
-        let pLane = active.indexOf(parentSHA);
-        if (pLane === -1) {
-          pLane = active.length;
-          active.push(parentSHA);
+        if (!nextRaw.includes(parents[p])) {
+          nextRaw.splice(lane + p, 0, parents[p]);
         }
-        edges.push({
-          fromLane: lane,
-          toLane: pLane,
-          color: LANE_COLORS[pLane % LANE_COLORS.length]
-        });
       }
     }
 
-    // 合并重复指向同一 parent 的空余列
-    const dedup = new Set<string>();
-    for (let i = active.length - 1; i >= 0; i--) {
-      if (dedup.has(active[i])) {
-        active.splice(i, 1);
-      } else {
-        dedup.add(active[i]);
+    // 压缩重复指向同一父提交的列，保留最左侧列。
+    const after: string[] = [];
+    for (const sha of nextRaw) {
+      if (!after.includes(sha)) after.push(sha);
+    }
+
+    const edges: EdgeSeg[] = [];
+    const nodeColor =
+      node.is_delivered || node.verify_outcome === "accepted"
+        ? "#16A34A"
+        : node.verify_outcome === "rejected"
+          ? "#DC2626"
+          : LANE_COLORS[lane % LANE_COLORS.length];
+
+    // 1. 上半格入线
+    if (hasIncoming) {
+      edges.push({ fromLane: lane, toLane: lane, color: LANE_COLORS[lane % LANE_COLORS.length], kind: "in" });
+    }
+
+    // 2. 其它活跃分支贯穿线（从 y=0 连至 y=rowH）
+    for (let i = 0; i < before.length; i++) {
+      if (i === lane) continue;
+      const sha = before[i];
+      const j = after.indexOf(sha);
+      if (j !== -1) {
+        edges.push({ fromLane: i, toLane: j, color: LANE_COLORS[i % LANE_COLORS.length], kind: "pass" });
       }
     }
 
-    if (active.length > maxLanes) maxLanes = active.length;
-    rows.push({ node, lane, edges });
+    // 3. 当前节点到所有父提交的出线（从 y=cy 连至 y=rowH）
+    for (let p = 0; p < parents.length; p++) {
+      const toLane = after.indexOf(parents[p]);
+      if (toLane !== -1) {
+        const edgeColor = p === 0 ? nodeColor : LANE_COLORS[toLane % LANE_COLORS.length];
+        edges.push({ fromLane: lane, toLane, color: edgeColor, kind: "out" });
+      }
+    }
+
+    maxLanes = Math.max(maxLanes, before.length, after.length);
+    active = after;
+    rows.push({ node, lane, color: nodeColor, edges });
   }
   return { rows, maxLanes: Math.max(maxLanes, 1) };
 }
@@ -82,17 +121,84 @@ function formatCommitTime(raw?: string): string {
   });
 }
 
+function classifyDiffLine(line: string): string {
+  if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff --git") || line.startsWith("index ")) {
+    return "meta";
+  }
+  if (line.startsWith("@@")) return "hunk";
+  if (line.startsWith("+")) return "add";
+  if (line.startsWith("-")) return "del";
+  return "";
+}
+
+function filterPatchByFile(patch: string, filePath: string): string {
+  if (!patch || !filePath) return patch;
+  const sections = patch.split(/(?=^diff --git )/m);
+  const hit = sections.find((s) => s.includes(` b/${filePath}`) || s.includes(` a/${filePath}`));
+  return hit || patch;
+}
+
 export const GitGraphTab: React.FC<GitGraphTabProps> = ({
   graph,
+  repo,
+  runDir,
   loading,
   error,
   selectedSHA,
-  onSelectCommit
+  onSelectCommit,
+  onOpenAttemptDiff,
+  onOpenCommitInDiff,
+  onOpenRepoFile
 }) => {
   const { rows, maxLanes } = useMemo(
-    () => computeGraphLanes(graph?.nodes ?? []),
+    () => computeGraphLayout(graph?.nodes ?? []),
     [graph?.nodes]
   );
+
+  const [detailCache, setDetailCache] = useState<Record<string, CommitDetail>>({});
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
+  const [activeSHA, setActiveSHA] = useState("");
+  const [selectedFile, setSelectedFile] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  const effectiveSHA = activeSHA || selectedSHA || "";
+  const activeDetail = effectiveSHA ? detailCache[effectiveSHA] : undefined;
+  const activeNode = rows.find((r) => r.node.sha === effectiveSHA)?.node;
+
+  useEffect(() => {
+    setDetailOpen(false);
+    setActiveSHA("");
+    setSelectedFile("");
+    setDetailError("");
+  }, [graph?.repo, runDir]);
+
+  const handleRowClick = async (node: GitGraphNode) => {
+    setActiveSHA(node.sha);
+    setSelectedFile("");
+    setDetailOpen(true);
+    setDetailError("");
+    onSelectCommit(node);
+
+    if (detailCache[node.sha]) return;
+    const targetRepo = repo || graph?.repo || "";
+    if (!targetRepo && !runDir) return;
+
+    setDetailLoading(true);
+    try {
+      const res = await workbenchApi.readCommitDetail(targetRepo, runDir || "", node.sha);
+      if (res.error) {
+        setDetailError(res.error.message);
+        return;
+      }
+      if (res.detail) {
+        setDetailCache((prev) => ({ ...prev, [node.sha]: res.detail! }));
+      }
+    } finally {
+      setDetailLoading(false);
+    }
+  };
 
   if (loading && !graph) {
     return <div className="empty-state">正在读取仓库 Git 提交图…</div>;
@@ -104,134 +210,220 @@ export const GitGraphTab: React.FC<GitGraphTabProps> = ({
     return <div className="empty-state">当前仓库暂无可展示的提交记录。</div>;
   }
 
-  const laneStep = 16;
-  const graphWidth = Math.max(40, maxLanes * laneStep + 14);
-  const rowH = 54;
+  const laneStep = 15;
+  const padX = 11;
+  const graphWidth = Math.max(38, maxLanes * laneStep + padX + 8);
+  const rowH = 34;
+  const cy = rowH / 2;
 
   return (
-    <div className="rt-scroll">
+    <div className="graph-container">
       <div className="graph-meta-bar">
         <span className="graph-branch">
           <GitBranch size={13} />
           <span>{graph.branch || "DETACHED"}</span>
         </span>
         <span className="muted-sm">
-          共 {rows.length} 条提交{graph.truncated ? "（已截断）" : ""} · 点击候选提交查看 Diff
+          {rows.length} 条提交{graph.truncated ? "（已截断）" : ""} · 点击任意提交查看正文与 Diff
         </span>
       </div>
 
-      <div className="git-graph-list">
-        {rows.map(({ node, lane, edges }) => {
-          const cx = 12 + lane * laneStep;
-          const cy = rowH / 2;
-          const color = node.is_delivered || node.verify_outcome === "accepted"
-            ? "#2F6F6D"
-            : node.verify_outcome === "rejected"
-              ? "#A23B30"
-              : LANE_COLORS[lane % LANE_COLORS.length];
-          const isSelected = selectedSHA === node.sha;
+      <div className={`graph-list-scroll${detailOpen ? " has-detail" : ""}`}>
+        {rows.map(({ node, lane, color, edges }) => {
+          const cx = padX + lane * laneStep;
+          const isSelected = effectiveSHA === node.sha && detailOpen;
+          const isHead = node.refs?.some((r) => r.startsWith("HEAD"));
 
           return (
             <button
               key={node.sha}
               type="button"
-              className={`graph-row${isSelected ? " active" : ""}${node.is_current_candidate ? " candidate" : ""}`}
-              onClick={() => onSelectCommit(node)}
+              className={`vsg-row${isSelected ? " active" : ""}${node.is_current_candidate ? " candidate" : ""}`}
+              onClick={() => void handleRowClick(node)}
               title={`${node.sha}\n${node.subject}`}
             >
               <svg
-                className="graph-lane-svg"
+                className="vsg-svg"
                 width={graphWidth}
                 height={rowH}
                 viewBox={`0 0 ${graphWidth} ${rowH}`}
                 aria-hidden="true"
               >
-                {edges.map((edge, idx) => {
-                  const x1 = 12 + edge.fromLane * laneStep;
-                  const x2 = 12 + edge.toLane * laneStep;
-                  if (x1 === x2) {
-                    return (
-                      <line
-                        key={idx}
-                        x1={x1}
-                        y1={cy}
-                        x2={x2}
-                        y2={rowH}
-                        stroke={edge.color}
-                        strokeWidth={1.8}
-                        strokeOpacity={0.72}
-                      />
-                    );
+                {edges.map((e, idx) => {
+                  const x1 = padX + e.fromLane * laneStep;
+                  const x2 = padX + e.toLane * laneStep;
+                  if (e.kind === "in") {
+                    return <line key={idx} x1={x1} y1={0} x2={x1} y2={cy} stroke={e.color} strokeWidth={1.8} />;
                   }
-                  return (
-                    <path
-                      key={idx}
-                      d={`M ${x1} ${cy} C ${x1} ${rowH - 8}, ${x2} ${cy + 8}, ${x2} ${rowH}`}
-                      fill="none"
-                      stroke={edge.color}
-                      strokeWidth={1.6}
-                      strokeOpacity={0.65}
-                    />
-                  );
+                  if (e.kind === "pass") {
+                    if (x1 === x2) {
+                      return <line key={idx} x1={x1} y1={0} x2={x2} y2={rowH} stroke={e.color} strokeWidth={1.8} />;
+                    }
+                    const d = `M ${x1} 0 C ${x1} ${cy}, ${x2} ${cy}, ${x2} ${rowH}`;
+                    return <path key={idx} d={d} fill="none" stroke={e.color} strokeWidth={1.8} />;
+                  }
+                  if (x1 === x2) {
+                    return <line key={idx} x1={x1} y1={cy} x2={x2} y2={rowH} stroke={e.color} strokeWidth={1.8} />;
+                  }
+                  const d = `M ${x1} ${cy} C ${x1} ${rowH}, ${x2} ${cy}, ${x2} ${rowH}`;
+                  return <path key={idx} d={d} fill="none" stroke={e.color} strokeWidth={1.8} />;
                 })}
-                {(node.parents?.length ?? 0) > 0 && (
-                  <line
-                    x1={cx}
-                    y1={0}
-                    x2={cx}
-                    y2={cy}
-                    stroke={color}
-                    strokeWidth={1.8}
-                    strokeOpacity={0.35}
-                  />
-                )}
                 <circle
                   cx={cx}
                   cy={cy}
-                  r={node.is_current_candidate || node.is_base ? 5.5 : 4.2}
-                  fill={node.is_current_candidate ? color : "#FFFDF9"}
+                  r={isHead ? 4.8 : 3.8}
+                  fill={isHead ? color : "var(--bg-panel)"}
                   stroke={color}
                   strokeWidth={2}
                 />
               </svg>
 
-              <div className="graph-row-content">
-                <div className="graph-row-top">
-                  <span className="graph-subject">{node.subject}</span>
-                </div>
-                <div className="graph-row-sub">
-                  <span className="mono graph-sha">
-                    <GitCommitHorizontal size={11} />
-                    {node.short_sha}
-                  </span>
-                  {node.is_base && <span className="pill">基准</span>}
-                  {node.attempt ? (
-                    <span className="pill jade">
-                      第 {node.attempt} 轮{node.builder_profile ? ` · ${node.builder_profile}` : ""}
-                    </span>
-                  ) : null}
-                  {node.verify_outcome === "accepted" && <span className="pill jade">验收通过</span>}
-                  {node.verify_outcome === "rejected" && <span className="pill red">验收未过</span>}
-                  {node.review_verdict === "approve" && <span className="pill jade">审查通过</span>}
-                  {node.review_verdict === "reject" && <span className="pill red">审查驳回</span>}
-                  {node.is_delivered && <span className="pill jade">已交付</span>}
-                  {!node.is_delivered && node.is_current_candidate && (
-                    <span className="pill amber">当前候选</span>
-                  )}
-                  {node.refs?.slice(0, 2).map((ref) => (
-                    <span key={ref} className="pill ref-pill">
+              <div className="vsg-main">
+                <div className="vsg-line1">
+                  {(node.refs ?? []).slice(0, 3).map((ref) => (
+                    <span key={ref} className={`vsg-ref${ref.startsWith("HEAD") ? " head" : ""}`}>
                       {ref}
                     </span>
                   ))}
-                  <span className="graph-author">
-                    {node.author} {formatCommitTime(node.committed_at)}
+                  {node.is_base && <span className="vsg-ref">BASE</span>}
+                  {node.attempt ? <span className="vsg-ref head">R{node.attempt}</span> : null}
+                  {node.verify_outcome === "accepted" && <span className="vsg-ref ok">通过</span>}
+                  {node.verify_outcome === "rejected" && <span className="vsg-ref fail">失败</span>}
+                  <span className="vsg-subject truncate">{node.subject}</span>
+                </div>
+                <div className="vsg-line2">
+                  <span className="vsg-sha mono">
+                    <GitCommitHorizontal size={11} />
+                    {node.short_sha}
                   </span>
+                  <span className="truncate">{node.author}</span>
+                  <span>{formatCommitTime(node.committed_at)}</span>
                 </div>
               </div>
             </button>
           );
         })}
       </div>
+
+      {detailOpen && (
+        <div className="commit-drawer">
+          <div className="commit-drawer-head">
+            <div className="commit-drawer-title truncate">
+              <span className="mono vsg-sha-lg">{effectiveSHA.slice(0, 8)}</span>
+              <span>{activeDetail?.subject || activeNode?.subject || "提交详情"}</span>
+            </div>
+            <div className="head-tools">
+              {activeDetail && onOpenCommitInDiff && (
+                <button
+                  className="btn sm"
+                  type="button"
+                  onClick={() => onOpenCommitInDiff(activeDetail)}
+                  title="在「改动 Diff」标签页中完整查看此提交"
+                >
+                  <FileDiff size={12} />
+                  <span>在改动 Diff 中查看</span>
+                </button>
+              )}
+              {activeNode?.attempt && onOpenAttemptDiff && (
+                <button
+                  className="btn sm"
+                  type="button"
+                  onClick={() => onOpenAttemptDiff(activeNode.attempt!)}
+                >
+                  候选 Diff
+                </button>
+              )}
+              <button
+                className="icon-btn"
+                type="button"
+                title="复制完整 SHA"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(effectiveSHA);
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 1200);
+                }}
+              >
+                <Copy size={13} />
+              </button>
+              <button
+                className="icon-btn"
+                type="button"
+                title="关闭详情"
+                onClick={() => setDetailOpen(false)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+
+          <div className="commit-drawer-body">
+            {activeNode && (
+              <div className="commit-meta-grid">
+                <span><strong>作者：</strong>{activeDetail?.author || activeNode.author}{activeDetail?.author_email ? ` <${activeDetail.author_email}>` : ""}</span>
+                <span><strong>时间：</strong>{formatCommitTime(activeDetail?.committed_at || activeNode.committed_at)}{copied ? " · 已复制 SHA" : ""}</span>
+              </div>
+            )}
+            {detailLoading && !activeDetail && <div className="muted-sm">正在加载改动文件与 Diff…</div>}
+            {detailError && <div className="error-text">{detailError}</div>}
+            {activeDetail && (
+              <>
+                {activeDetail.body && (
+                  <pre className="commit-body-text">{activeDetail.body}</pre>
+                )}
+                <div className="commit-files-head">
+                  变更文件（{activeDetail.files.length}）{selectedFile ? ` · 当前筛选：${selectedFile}` : ""}{activeDetail.truncated ? " · Patch 已截断" : ""}
+                </div>
+                <div className="commit-file-list">
+                  {activeDetail.files.map((f) => (
+                    <div
+                      className={`commit-file-row mono${selectedFile === f.path ? " active" : ""}`}
+                      key={f.path}
+                    >
+                      <button
+                        type="button"
+                        className="commit-file-btn truncate"
+                        onClick={() => setSelectedFile((cur) => (cur === f.path ? "" : f.path))}
+                        title="点击筛选此文件的 Diff"
+                      >
+                        {f.path}
+                      </button>
+                      <span className="commit-file-right">
+                        <span className="commit-stat">
+                          {f.binary ? "binary" : (
+                            <>
+                              <span className="stat-add">+{f.additions}</span>{" "}
+                              <span className="stat-del">-{f.deletions}</span>
+                            </>
+                          )}
+                        </span>
+                        {onOpenRepoFile && (
+                          <button
+                            type="button"
+                            className="mini-icon-btn"
+                            title="在「文件与摘要」中打开此文件"
+                            onClick={() => onOpenRepoFile(f.path)}
+                          >
+                            <ExternalLink size={11} />
+                          </button>
+                        )}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {activeDetail.patch && (
+                  <pre className="commit-patch mono">
+                    {filterPatchByFile(activeDetail.patch, selectedFile).split("\n").map((line, idx) => (
+                      <div key={idx} className={`patch-line ${classifyDiffLine(line)}`}>
+                        {line || " "}
+                      </div>
+                    ))}
+                  </pre>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -170,6 +170,7 @@ export const DEMO_VIEW: RunView = {
   spec_sha256: "8d3f2a9c1b4e7f6d5a8c9b0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a",
   base_sha: BASE_SHA,
   candidate: ROUND2_SHA,
+  contract_frozen: true,
   task: {
     schema_version: 4,
     revision: "1",
@@ -211,6 +212,7 @@ export const DEMO_VIEW: RunView = {
   ],
   lock: { held: false, status: "unlocked" },
   actions: {
+    can_edit_draft: false,
     can_run_plan: false,
     can_confirm_plan: false,
     can_return_plan: false,

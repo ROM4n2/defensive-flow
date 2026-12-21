@@ -2,18 +2,22 @@ import React, { useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
-  FolderOpen,
+  FolderPlus,
+  Layers,
   PanelLeftClose,
   Plus,
   RefreshCw,
+  Search,
   Settings,
   Trash2,
-  Users
+  Users,
+  X
 } from "lucide-react";
 import type { ProjectGroup, RunSummary, StatusBucket } from "../types";
 
 interface SidebarProps {
   projects: ProjectGroup[];
+  selectedRepo: string;
   activeRunDir: string;
   activeView: "run" | "agents";
   availableAgentCount: number;
@@ -21,9 +25,12 @@ interface SidebarProps {
   defaultRunsDir: string;
   loadingRuns: boolean;
   onCollapse: () => void;
-  onNewRun: () => void;
+  onAddProject: () => void;
+  onSelectProject: (repo: string) => void;
+  onRemoveProject: (repo: string) => void;
+  onNewDraftInProject: (repo: string) => void;
+  onOpenCommandPalette: () => void;
   onOpenAgents: () => void;
-  onOpenDirPicker: () => void;
   onSelectRun: (runDir: string) => void;
   onForgetRun: (runDir: string) => void;
   onRefreshRuns: () => void;
@@ -62,16 +69,19 @@ function runSubtitle(run: RunSummary): string {
 
 export const Sidebar: React.FC<SidebarProps> = ({
   projects,
+  selectedRepo,
   activeRunDir,
   activeView,
   availableAgentCount,
   totalAgentCount,
-  defaultRunsDir,
   loadingRuns,
   onCollapse,
-  onNewRun,
+  onAddProject,
+  onSelectProject,
+  onRemoveProject,
+  onNewDraftInProject,
+  onOpenCommandPalette,
   onOpenAgents,
-  onOpenDirPicker,
   onSelectRun,
   onForgetRun,
   onRefreshRuns,
@@ -87,7 +97,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside className="col col-left">
       <div className="sb-head">
         <div className="brand">
-          <span className="brand-mark">流</span>
+          <span className="brand-mark-ide">
+            <Layers size={14} />
+          </span>
           <span className="brand-name">dfs-flow</span>
         </div>
         <button className="icon-btn" type="button" onClick={onCollapse} title="收起左侧栏">
@@ -97,11 +109,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       <div className="sb-body">
         <div className="sb-actions">
-          <button className="sb-nav-btn" type="button" onClick={onNewRun}>
+          <button className="sb-nav-btn primary-soft" type="button" onClick={onAddProject}>
             <span className="sb-nav-left">
-              <Plus size={14} />
-              <span>新建任务</span>
+              <FolderPlus size={14} />
+              <span>添加项目</span>
             </span>
+          </button>
+          <button className="sb-nav-btn" type="button" onClick={onOpenCommandPalette}>
+            <span className="sb-nav-left">
+              <Search size={14} />
+              <span>命令面板</span>
+            </span>
+            <span className="sb-badge mono">Ctrl+K</span>
           </button>
           <button
             className={`sb-nav-btn${activeView === "agents" ? " active" : ""}`}
@@ -116,24 +135,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {availableAgentCount}/{totalAgentCount}
             </span>
           </button>
-          <button className="sb-nav-btn" type="button" onClick={onOpenDirPicker}>
-            <span className="sb-nav-left">
-              <FolderOpen size={14} />
-              <span>打开运行目录</span>
-            </span>
-          </button>
         </div>
 
         <div className="sb-divider" />
 
         <div className="sb-section">
           <div className="sb-section-label">
-            <span>项目运行</span>
+            <span>项目</span>
             <button
               className="mini-icon-btn"
               type="button"
               onClick={onRefreshRuns}
-              title="刷新运行列表"
+              title="刷新项目与运行列表"
               disabled={loadingRuns}
             >
               <RefreshCw size={12} className={loadingRuns ? "spin" : ""} />
@@ -142,68 +155,114 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {projects.length === 0 ? (
             <div className="sb-empty">
-              暂无运行记录。点击上方「新建任务」或打开已有运行目录。
+              点击上方「添加项目」选择本地 Git 文件夹，直接开始对话与规划。
             </div>
           ) : (
             projects.map((group) => {
               const isOpen = !closedGroups[group.repo];
+              const isProjSelected =
+                activeView === "run" &&
+                !activeRunDir &&
+                selectedRepo.toLowerCase() === group.repo.toLowerCase();
               return (
                 <div className="proj-group" key={group.repo}>
-                  <button
-                    className="proj-row"
-                    type="button"
-                    onClick={() => toggleGroup(group.repo)}
-                    title={group.repo}
-                  >
-                    <span className="proj-left">
-                      {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                      <span className="truncate">{group.repo_name || group.repo}</span>
-                    </span>
-                    <span className="proj-count">{group.runs.length}</span>
-                  </button>
+                  <div className={`proj-row-wrap${isProjSelected ? " active" : ""}`}>
+                    <button
+                      className="proj-row"
+                      type="button"
+                      onClick={() => {
+                        onSelectProject(group.repo);
+                        if (!isOpen) toggleGroup(group.repo);
+                      }}
+                      title={group.repo}
+                    >
+                      <span className="proj-left">
+                        <span
+                          className="proj-caret"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleGroup(group.repo);
+                          }}
+                        >
+                          {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                        </span>
+                        <span className="truncate">{group.repo_name || group.repo}</span>
+                      </span>
+                    </button>
+                    <div className="proj-row-actions">
+                      <button
+                        className="mini-icon-btn"
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onNewDraftInProject(group.repo);
+                        }}
+                        title="新建任务（零表单开聊）"
+                      >
+                        <Plus size={12} />
+                      </button>
+                      {group.registered ? (
+                        <button
+                          className="mini-icon-btn proj-remove"
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRemoveProject(group.repo);
+                          }}
+                          title="移出项目（不删除磁盘文件）"
+                        >
+                          <X size={11} />
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
 
                   {isOpen && (
                     <div className="run-list">
-                      {group.runs.map((run) => {
-                        const isActive =
-                          activeView === "run" &&
-                          activeRunDir.toLowerCase() === run.run_dir.toLowerCase();
-                        const meta = BUCKET_META[run.status_bucket] ?? BUCKET_META.stopped;
-                        const ts = shortTime(run.updated_at || run.last_opened_at);
-                        return (
-                          <div
-                            key={run.run_dir}
-                            className={`run-row${isActive ? " active" : ""}`}
-                          >
-                            <button
-                              className="run-row-main"
-                              type="button"
-                              onClick={() => onSelectRun(run.run_dir)}
-                              title={run.run_dir}
+                      {group.runs.length === 0 ? (
+                        <div className="proj-empty-hint">点击 + 开始第一个任务</div>
+                      ) : (
+                        group.runs.map((run) => {
+                          const isActive =
+                            activeView === "run" &&
+                            activeRunDir.toLowerCase() === run.run_dir.toLowerCase();
+                          const meta = BUCKET_META[run.status_bucket] ?? BUCKET_META.stopped;
+                          const ts = shortTime(run.updated_at || run.last_opened_at);
+                          return (
+                            <div
+                              key={run.run_dir}
+                              className={`run-row${isActive ? " active" : ""}`}
                             >
-                              <div className="run-title">
-                                {run.brief || run.run_id || "未命名任务"}
-                              </div>
-                              <div className="run-meta">
-                                <span className={`dot ${meta.dot}`} />
-                                <span className="truncate">{runSubtitle(run)}</span>
-                                {ts && <span className="run-time">· {ts}</span>}
-                              </div>
-                            </button>
-                            <button
-                              className="run-forget"
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onForgetRun(run.run_dir);
-                              }}
-                              title="从列表移出（不删除磁盘文件）"
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          </div>
-                        );
-                      })}
+                              <button
+                                className="run-row-main"
+                                type="button"
+                                onClick={() => onSelectRun(run.run_dir)}
+                                title={run.run_dir}
+                              >
+                                <div className="run-title">
+                                  {run.brief || "新讨论草稿"}
+                                </div>
+                                <div className="run-meta">
+                                  <span className={`dot ${meta.dot}`} />
+                                  <span className="truncate">{runSubtitle(run)}</span>
+                                  {ts && <span className="run-time">· {ts}</span>}
+                                </div>
+                              </button>
+                              <button
+                                className="run-forget"
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onForgetRun(run.run_dir);
+                                }}
+                                title="删除任务（移出列表并删除运行目录）"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
+                          );
+                        })
+                      )}
                     </div>
                   )}
                 </div>
@@ -216,11 +275,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="sb-foot">
         <button className="sb-foot-btn" type="button" onClick={onOpenSettings}>
           <Settings size={13} />
-          <span>设置</span>
+          <span>设置与诊断</span>
         </button>
-        <span className="mono sb-foot-path" title={defaultRunsDir}>
-          {defaultRunsDir ? "runs/" : ""}
-        </span>
       </div>
     </aside>
   );

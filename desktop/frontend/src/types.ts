@@ -39,6 +39,7 @@ export interface LockInfo {
 }
 
 export interface ActionState {
+  can_edit_draft: boolean;
   can_run_plan: boolean;
   can_confirm_plan: boolean;
   can_return_plan: boolean;
@@ -174,6 +175,8 @@ export interface RunView {
   base_sha?: string;
   candidate?: string;
   stop_reason?: string;
+  contract_frozen: boolean;
+  draft?: TaskDraft;
   task?: Task;
   plan_revisions?: PlanRevision[];
   attempts?: AttemptView[];
@@ -233,6 +236,12 @@ export interface PlanRequest {
 export interface ConfirmPlanRequest {
   run_dir: string;
   note?: string;
+  brief?: string;
+  acceptance?: string;
+  scope?: string[];
+  verify?: VerifySpec;
+  roles?: RoleBindings;
+  max_attempts?: number;
   source?: string;
 }
 
@@ -432,6 +441,8 @@ export interface ProjectGroup {
   needs_attention: number;
   running: number;
   completed: number;
+  registered?: boolean;
+  profile?: RepoProfile;
   latest_activity?: string;
 }
 
@@ -540,6 +551,7 @@ export interface WorkspaceFilesRequest {
   repo?: string;
   dir?: string;
   query?: string;
+  shallow?: boolean;
 }
 
 export interface WorkspaceFileEntry {
@@ -715,7 +727,8 @@ export interface TerminalCapabilitiesResponse {
 }
 
 export interface OpenTerminalRequest {
-  run_dir: string;
+  run_dir?: string;
+  repo?: string;
   target?: "worktree" | "repo";
 }
 
@@ -729,4 +742,166 @@ export interface TerminalLaunchResult {
 export interface TerminalLaunchResponse {
   launch?: TerminalLaunchResult;
   error?: AppError;
+}
+
+export interface DiagLogEntry {
+  timestamp?: string;
+  level?: "info" | "warn" | "error" | string;
+  source: string;
+  op: string;
+  duration_ms?: number;
+  ok: boolean;
+  code?: string;
+  message?: string;
+  detail?: string;
+  meta?: Record<string, string>;
+}
+
+export interface DiagLogView {
+  log_path: string;
+  log_dir: string;
+  total_bytes: number;
+  error_count: number;
+  entries: DiagLogEntry[];
+  raw_tail: string;
+}
+
+export interface DiagLogExportResult {
+  export_path: string;
+  entry_count: number;
+  total_bytes: number;
+}
+
+export interface DiagLogResponse {
+  log?: DiagLogView;
+  error?: AppError;
+}
+
+export interface DiagLogExportResponse {
+  export?: DiagLogExportResult;
+  error?: AppError;
+}
+
+export interface DiagLogAckResponse {
+  recorded: boolean;
+}
+
+export interface RepoProfile {
+  stack: string;
+  package_manager?: string;
+  suggested_verify?: string[];
+  candidate_commands?: string[][];
+  confidence: string;
+  signals?: string[];
+}
+
+export interface ProjectInfo {
+  repo: string;
+  name: string;
+  branch: string;
+  head_sha: string;
+  clean: boolean;
+  profile: RepoProfile;
+  run_count: number;
+  registered: boolean;
+}
+
+export interface ProjectResponse {
+  project?: ProjectInfo;
+  error?: AppError;
+}
+
+export interface TaskDraft {
+  brief?: string;
+  acceptance?: string;
+  base_sha: string;
+  scope?: string[];
+  verify: VerifySpec;
+  roles: RoleBindings;
+  max_attempts?: number;
+  incomplete?: boolean;
+  missing?: string[];
+  updated_at?: string;
+}
+
+export interface InitDraftRequest {
+  repo: string;
+  brief?: string;
+  roles?: RoleBindings;
+  max_attempts?: number;
+  parent_dir?: string;
+}
+
+export interface UpdateDraftRequest {
+  run_dir: string;
+  brief?: string;
+  acceptance?: string;
+  scope?: string[];
+  verify?: VerifySpec;
+  roles?: RoleBindings;
+  max_attempts?: number;
+}
+
+export interface PanelContribution {
+  id: string;
+  title: string;
+  icon?: string;
+  scope: "project" | "run" | "both" | string;
+  order: number;
+  built_in?: boolean;
+}
+
+export interface CommandContribution {
+  id: string;
+  title: string;
+  category: string;
+  shortcut?: string;
+  when?: "always" | "hasProject" | "hasRun" | string;
+}
+
+export interface ExtensionManifest {
+  id: string;
+  name: string;
+  version: string;
+  panels?: PanelContribution[];
+  commands?: CommandContribution[];
+}
+
+export interface ExtensionCatalog {
+  manifests: ExtensionManifest[];
+  panels: PanelContribution[];
+  commands: CommandContribution[];
+}
+
+export interface ExtensionsResponse {
+  catalog?: ExtensionCatalog;
+  error?: AppError;
+}
+
+export interface CommitDetail {
+  sha: string;
+  short_sha: string;
+  parents?: string[];
+  refs?: string[];
+  author: string;
+  author_email?: string;
+  committed_at?: string;
+  subject: string;
+  body?: string;
+  files: DiffFileStat[];
+  patch?: string;
+  truncated: boolean;
+  total_bytes: number;
+}
+
+export interface CommitDetailResponse {
+  detail?: CommitDetail;
+  error?: AppError;
+}
+
+export interface WriteFileRequest {
+  run_dir?: string;
+  repo?: string;
+  path: string;
+  content: string;
 }

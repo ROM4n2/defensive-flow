@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@wailsio/runtime": "3.0.0",
+    "cmdk": "^1.1.1",
     "lucide-react": "^1.94.0",
     "prism-react-renderer": "^2.4.1",
     "react": "^19.0.0",

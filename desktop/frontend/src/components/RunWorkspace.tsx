@@ -21,14 +21,17 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type {
   AgentEntry,
+  ConfirmPlanRequest,
   DialogueMessage,
   ProgressEvent,
   Role,
   RunView,
   Stage,
   StreamEvent,
-  TerminalCapabilities
+  TerminalCapabilities,
+  UpdateDraftRequest
 } from "../types";
+import { PlanContractCard } from "./PlanContractCard";
 
 interface RunWorkspaceProps {
   view: RunView | null;
@@ -49,7 +52,7 @@ interface RunWorkspaceProps {
   skipReviewer: boolean;
   onExpandLeft: () => void;
   onToggleRight: () => void;
-  onOpenNewRun: () => void;
+  onAddProject: () => void;
   onEnterDemo: () => void;
   onOpenAgents: () => void;
   onOpenTerminal: (target: "worktree" | "repo") => void;
@@ -60,7 +63,8 @@ interface RunWorkspaceProps {
   onChangeOverrideReviewer: (id: string) => void;
   onChangeSkipReviewer: (skip: boolean) => void;
   onRunPlan: () => void;
-  onConfirmPlan: () => void;
+  onSaveDraft: (req: UpdateDraftRequest) => Promise<void>;
+  onConfirmPlan: (overrides?: Partial<ConfirmPlanRequest>) => void;
   onOpenReturnModal: (kind: "plan" | "candidate") => void;
   onExecuteStep: () => void;
   onCancelStep: () => void;
@@ -156,8 +160,8 @@ export const RunWorkspace: React.FC<RunWorkspaceProps> = (props) => {
               </div>
             </div>
             <div className="onboarding-actions">
-              <button className="btn primary" type="button" onClick={props.onOpenNewRun}>
-                新建任务
+              <button className="btn primary" type="button" onClick={props.onAddProject}>
+                添加项目文件夹
               </button>
               <button className="btn jade" type="button" onClick={props.onEnterDemo}>
                 进入内置演示
@@ -222,7 +226,7 @@ export const RunWorkspace: React.FC<RunWorkspaceProps> = (props) => {
           className="btn primary"
           type="button"
           disabled={props.busyAction}
-          onClick={props.onConfirmPlan}
+          onClick={() => props.onConfirmPlan()}
         >
           确认并交接给实现
         </button>
@@ -270,10 +274,10 @@ export const RunWorkspace: React.FC<RunWorkspaceProps> = (props) => {
               <PanelLeftOpen size={15} />
             </button>
           )}
-          <div className="crumb">
-            <span className="crumb-repo">{repoBaseName(view.repo)} /</span>
-            <span className="crumb-title">{view.task?.brief || view.run_id}</span>
-          </div>
+            <div className="crumb">
+              <span className="crumb-repo">{repoBaseName(view.repo)} /</span>
+              <span className="crumb-title">{view.task?.brief || view.draft?.brief || "新讨论草稿"}</span>
+            </div>
         </div>
 
         <div className="head-tools">
@@ -365,23 +369,13 @@ export const RunWorkspace: React.FC<RunWorkspaceProps> = (props) => {
                 {props.planMarkdown || "点击右侧「文件与摘要」查看完整方案内容。"}
               </ReactMarkdown>
             </div>
-            <div className="handoff-foot">
-              <button
-                className="btn sm"
-                type="button"
-                onClick={() => props.onOpenReturnModal("plan")}
-              >
-                打回并重规划
-              </button>
-              <button
-                className="btn primary sm"
-                type="button"
-                disabled={props.busyAction}
-                onClick={props.onConfirmPlan}
-              >
-                确认并交接给实现
-              </button>
-            </div>
+            <PlanContractCard
+              view={view}
+              busy={props.busyAction}
+              onSaveDraft={props.onSaveDraft}
+              onConfirmPlan={props.onConfirmPlan}
+              onReturnPlan={() => props.onOpenReturnModal("plan")}
+            />
           </section>
         )}
 
