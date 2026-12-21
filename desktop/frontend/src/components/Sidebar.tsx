@@ -15,19 +15,17 @@ import {
   Users,
   X
 } from "lucide-react";
-import type { ProjectGroup, RunSummary, SessionSummary, StatusBucket } from "../types";
+import type { ProjectGroup, SessionSummary } from "../types";
 
 interface SidebarProps {
   projects: ProjectGroup[];
   sessions: SessionSummary[];
   activeSessionId: string;
   selectedRepo: string;
-  activeRunDir: string;
   activeView: "run" | "agents";
   availableAgentCount: number;
   totalAgentCount: number;
-  defaultRunsDir: string;
-  loadingRuns: boolean;
+  loadingProjects: boolean;
   onCollapse: () => void;
   onAddProject: () => void;
   onSelectProject: (repo: string) => void;
@@ -37,19 +35,9 @@ interface SidebarProps {
   onDeleteSession: (sessionId: string) => void;
   onOpenCommandPalette: () => void;
   onOpenAgents: () => void;
-  onSelectRun: (runDir: string) => void;
-  onForgetRun: (runDir: string) => void;
-  onRefreshRuns: () => void;
+  onRefreshProjects: () => void;
   onOpenSettings: () => void;
 }
-
-const BUCKET_META: Record<StatusBucket, { label: string; dot: string }> = {
-  needs_attention: { label: "待处理", dot: "dot-amber" },
-  running: { label: "执行中", dot: "dot-jade" },
-  completed: { label: "已交付", dot: "dot-muted" },
-  stopped: { label: "已停止", dot: "dot-red" },
-  missing: { label: "目录缺失", dot: "dot-muted" }
-};
 
 function shortTime(raw?: string): string {
   if (!raw) return "";
@@ -63,26 +51,15 @@ function shortTime(raw?: string): string {
   return `${Math.floor(diffH / 24)}d`;
 }
 
-function runSubtitle(run: RunSummary): string {
-  if (run.missing) return "目录不可访问";
-  if (run.gate === "confirm_plan") return "待确认方案";
-  if (run.gate === "review_delivery") return "待确认交付";
-  if (run.gate === "review_rejection") return `需复核/重做 · 失败 ${run.failed_attempts}`;
-  if (run.stage === "complete") return "已交付证据";
-  if (run.lock?.status === "active") return "执行中…";
-  return BUCKET_META[run.status_bucket]?.label ?? run.stage;
-}
-
 export const Sidebar: React.FC<SidebarProps> = ({
   projects,
   sessions,
   activeSessionId,
   selectedRepo,
-  activeRunDir,
   activeView,
   availableAgentCount,
   totalAgentCount,
-  loadingRuns,
+  loadingProjects,
   onCollapse,
   onAddProject,
   onSelectProject,
@@ -92,20 +69,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onDeleteSession,
   onOpenCommandPalette,
   onOpenAgents,
-  onSelectRun,
-  onForgetRun,
-  onRefreshRuns,
+  onRefreshProjects,
   onOpenSettings
 }) => {
   const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({});
-  const [openLegacyRuns, setOpenLegacyRuns] = useState<Record<string, boolean>>({});
 
   const toggleGroup = (repo: string) => {
     setClosedGroups((prev) => ({ ...prev, [repo]: !prev[repo] }));
-  };
-
-  const toggleLegacyRuns = (repo: string) => {
-    setOpenLegacyRuns((prev) => ({ ...prev, [repo]: !prev[repo] }));
   };
 
   return (
@@ -172,30 +142,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               className="mini-icon-btn"
               type="button"
-              onClick={onRefreshRuns}
-              title="刷新项目与运行列表"
-              disabled={loadingRuns}
+              onClick={onRefreshProjects}
+              title="刷新项目与对话列表"
+              disabled={loadingProjects}
             >
-              <RefreshCw size={12} className={loadingRuns ? "spin" : ""} />
+              <RefreshCw size={12} className={loadingProjects ? "spin" : ""} />
             </button>
           </div>
 
           {projects.length === 0 ? (
             <div className="sb-empty">
-              点击上方「添加项目」选择本地 Git 文件夹，直接开始对话与规划。
+              点击上方「添加项目」选择本地 Git 文件夹，直接开启协调者对话与并行支流。
             </div>
           ) : (
             projects.map((group) => {
               const isOpen = !closedGroups[group.repo];
               const isProjSelected =
                 activeView === "run" &&
-                !activeRunDir &&
                 !activeSessionId &&
                 selectedRepo.toLowerCase() === group.repo.toLowerCase();
               const projSessions = sessions.filter(
                 (s) => s.repo.toLowerCase() === group.repo.toLowerCase()
               );
-              const legacyOpen = Boolean(openLegacyRuns[group.repo]);
               return (
                 <div className="proj-group" key={group.repo}>
                   <div className={`proj-row-wrap${isProjSelected ? " active" : ""}`}>
@@ -251,7 +219,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                   {isOpen && (
                     <div className="run-list">
-                      {projSessions.length === 0 && group.runs.length === 0 ? (
+                      {projSessions.length === 0 ? (
                         <div className="proj-empty-hint">点击 + 开始新对话</div>
                       ) : (
                         projSessions.map((sess) => {
@@ -291,60 +259,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             </div>
                           );
                         })
-                      )}
-
-                      {group.runs.length > 0 && (
-                        <>
-                          <button
-                            type="button"
-                            className="legacy-runs-toggle"
-                            onClick={() => toggleLegacyRuns(group.repo)}
-                          >
-                            {legacyOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-                            <span>历史流水线 ({group.runs.length})</span>
-                          </button>
-                          {legacyOpen &&
-                            group.runs.map((run) => {
-                              const isActive =
-                                activeView === "run" &&
-                                activeRunDir.toLowerCase() === run.run_dir.toLowerCase();
-                              const meta = BUCKET_META[run.status_bucket] ?? BUCKET_META.stopped;
-                              const ts = shortTime(run.updated_at || run.last_opened_at);
-                              return (
-                                <div
-                                  key={run.run_dir}
-                                  className={`run-row${isActive ? " active" : ""}`}
-                                >
-                                  <button
-                                    className="run-row-main"
-                                    type="button"
-                                    onClick={() => onSelectRun(run.run_dir)}
-                                    title={run.run_dir}
-                                  >
-                                    <div className="run-title">
-                                      {run.brief || "新讨论草稿"}
-                                    </div>
-                                    <div className="run-meta">
-                                      <span className={`dot ${meta.dot}`} />
-                                      <span className="truncate">{runSubtitle(run)}</span>
-                                      {ts && <span className="run-time">· {ts}</span>}
-                                    </div>
-                                  </button>
-                                  <button
-                                    className="run-forget"
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onForgetRun(run.run_dir);
-                                    }}
-                                    title="删除任务（移出列表并删除运行目录）"
-                                  >
-                                    <Trash2 size={12} />
-                                  </button>
-                                </div>
-                              );
-                            })}
-                        </>
                       )}
                     </div>
                   )}

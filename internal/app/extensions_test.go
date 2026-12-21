@@ -21,8 +21,8 @@ func TestWorkbenchExtensionRegistryAndOrdering(t *testing.T) {
 	if len(cat.Manifests) != 2 {
 		t.Fatalf("expected 2 manifests, got %d", len(cat.Manifests))
 	}
-	// graph(10), terminal(15), diff(20), files(30), logs(40)
-	wantOrder := []string{"graph", "terminal", "diff", "files", "logs"}
+	// graph(10), terminal(15), diff(20), files(30)
+	wantOrder := []string{"graph", "terminal", "diff", "files"}
 	if len(cat.Panels) != len(wantOrder) {
 		t.Fatalf("expected %d panels, got %+v", len(wantOrder), cat.Panels)
 	}

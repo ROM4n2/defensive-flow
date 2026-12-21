@@ -11,12 +11,12 @@
   - **M5b 补丁（已完成，`6182676` / `0320e5e`）**：允许脏源仓库创建支流 Worktree、防白屏崩溃；协调者主动派发并行支流 V1（`dfs-branch` JSON 围栏 + 全局 `branch_dispatch_mode: auto | confirm`）。
   - **M5c（已完成，`dirsnapper` 真机验证通过，[ADR 0012](adr/0012-coordinator-containment-ephemeral-mcp-and-working-tree-diff.md) accepted）**：基于 `weather`/`dirsnapper` dogfood 复盘与 `opencode 1.19.6`/`agy 1.6.1`/`codex-cli 0.179.0` 实测，落地能力级只读工具权限护栏（`edit:deny`/`task:deny`/只读 `bash` 白名单）+ ACP 会话续接、基于官方 `modelcontextprotocol/go-sdk@v1.9.1` 的每会话临时 Streamable HTTP MCP 派工（`dispatch_tributary` / `list_tributaries`，附 `ReadOnlyHint`）、Worktree 感知自动刷新、基于 `@git-diff-view/react@0.1.8` 的未提交改动审阅面板（统一/分栏切换 + 单文件安全回滚）及 PR 式 `基准 ⇄ 目标` Diff 对比栏。
 
-## 下一阶段（M6 · 旧双轨整块退场）
+## 已完成（M6 · 旧双轨整块退场与架构收敛）
 
-待 M5b 在真实仓库（`coKernel` + `opencode-acp` / `codex-cli`）dogfooding 稳定后，按 ADR-0010 / ADR-0011 一次性清理过渡期兼容代码：
-
-- 整块删除冻结中的 `internal/workflow` 硬阶段闸门与 `task.json` / `spec_sha256` 强制冻结路径。
-- 清理旧的单 Worktree 阻塞式 `DispatchWorker` / `RunSessionVerify` 及旧 `RunWorkspace` 前台视图。
+- **M6（已完成，待提交）**：收敛为单一河道并行支流工作台架构，整块移除过渡期兼容代码：
+  - 后端：`internal/workflow` 瘦身为纯零 I/O 共享值类型与校验（删除 `workbench.go` 硬阶段状态机）；删除 `internal/app/session_dispatch.go`、`service_plan.go`、`draft*`、`dialogue*`、`init.go`、`store.go`、`prompts.go`、`logs*`、`stream*`、`lock*`、`delete_run*`；新增 `fsutil.go` 与 `ListProjects`，保留 `extensions.go`、`hooks.go`（解耦为河道事件）、`detector.go`、`terminal.go`、`internal/verifier`、`internal/evidence` 可选安全带。
+  - 桥接与 CLI：`desktop/bridge` 移除遗留线性任务与阻塞派工 RPC；CLI 唯一入口收敛为 `wb <repo|agents|sessions|diff>`（保持 Envelope v1 `--json`）。
+  - 前端与护栏：删除 `RunWorkspace.tsx`、`NewRunModal.tsx`、`ReturnModal.tsx`、`PlanContractCard.tsx`、`TestOutputTab.tsx`、`streamCoalesce.ts`；新增 `useProjectInspector.ts` 保持 `App.tsx` 模块化简洁；`RightInspector` 简化为 `graph | diff | files`；`internal/arch_test.go` 新增 M6 退场防回归护栏。
 
 ## 后续演进项（Backlog / Emergent Ideas）
 

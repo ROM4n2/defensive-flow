@@ -159,39 +159,6 @@ export interface SessionVerifyCard {
   duration_ms: number;
 }
 
-export interface DispatchWorkerRequest {
-  session_id: string;
-  brief: string;
-  worker_profile?: string;
-}
-
-export interface DispatchWorkerResult {
-  view: SessionView;
-  message: SessionMessage;
-  card: WorkerDispatchCard;
-}
-
-export interface DispatchWorkerResponse {
-  result?: DispatchWorkerResult;
-  error?: AppError;
-}
-
-export interface RunSessionVerifyRequest {
-  session_id: string;
-  command?: string[];
-}
-
-export interface RunSessionVerifyResult {
-  view: SessionView;
-  message: SessionMessage;
-  card: SessionVerifyCard;
-}
-
-export interface RunSessionVerifyResponse {
-  result?: RunSessionVerifyResult;
-  error?: AppError;
-}
-
 // ADR-0011 河道并行支流与 L0/L1/L2 分级汇流契约
 export type ConfluenceTier = "L0" | "L1" | "L2" | string;
 

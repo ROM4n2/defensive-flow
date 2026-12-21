@@ -3,7 +3,6 @@ import { ArrowLeftRight, ChevronDown, ChevronRight, RotateCcw } from "lucide-rea
 import { DiffModeEnum, DiffView } from "@git-diff-view/react";
 import "@git-diff-view/react/styles/diff-view-pure.css";
 import type {
-  AttemptView,
   DiffFileStat,
   DiffView as DiffViewData,
   GitGraphView,
@@ -15,9 +14,6 @@ import type {
 export type DiffSourceMode = "working" | "compare";
 
 interface DiffViewerTabProps {
-  attempts: AttemptView[];
-  selectedAttempt: number;
-  against: "base" | "prev";
   diff: DiffViewData | null;
   loading: boolean;
   error?: string;
@@ -32,8 +28,6 @@ interface DiffViewerTabProps {
   graph?: GitGraphView | null;
   tributaries?: TributarySummary[];
   onCompareCommits?: (fromSHA: string, toSHA: string) => void;
-  onChangeAttempt: (attempt: number) => void;
-  onChangeAgainst: (against: "base" | "prev") => void;
 }
 
 function guessLang(filePath: string): string {
@@ -83,9 +77,6 @@ function statusBadgeLabel(file: DiffFileStat | WorkingTreeFile): string {
 }
 
 export const DiffViewerTab: React.FC<DiffViewerTabProps> = ({
-  attempts,
-  selectedAttempt,
-  against,
   diff,
   loading,
   error,
@@ -99,9 +90,7 @@ export const DiffViewerTab: React.FC<DiffViewerTabProps> = ({
   onDiscardFile,
   graph,
   tributaries,
-  onCompareCommits,
-  onChangeAttempt,
-  onChangeAgainst
+  onCompareCommits
 }) => {
   const [closedFiles, setClosedFiles] = useState<Record<string, boolean>>({});
   const [viewMode, setViewMode] = useState<DiffModeEnum>(DiffModeEnum.Unified);
@@ -196,24 +185,6 @@ export const DiffViewerTab: React.FC<DiffViewerTabProps> = ({
               </button>
             </>
           )}
-          {!isWorking && attempts.length > 0 && (
-            <>
-              <button
-                className={`seg-btn${against === "base" ? " active" : ""}`}
-                type="button"
-                onClick={() => onChangeAgainst("base")}
-              >
-                base
-              </button>
-              <button
-                className={`seg-btn${against === "prev" ? " active" : ""}`}
-                type="button"
-                onClick={() => onChangeAgainst("prev")}
-              >
-                prev
-              </button>
-            </>
-          )}
         </div>
 
         <div className="sub-toolbar-right">
@@ -235,19 +206,6 @@ export const DiffViewerTab: React.FC<DiffViewerTabProps> = ({
               分栏
             </button>
           </div>
-          {!isWorking && attempts.length > 0 && (
-            <select
-              className="compact-select"
-              value={selectedAttempt}
-              onChange={(e) => onChangeAttempt(Number(e.target.value))}
-            >
-              {attempts.map((a) => (
-                <option key={a.attempt} value={a.attempt}>
-                  第 {a.attempt} 轮 · {a.candidate.slice(0, 7)}
-                </option>
-              ))}
-            </select>
-          )}
           {activeFiles.length > 0 && (
             <span className="diff-summary">
               {activeFiles.length} 文件 · <span className="add-num">+{totals.add}</span>{" "}

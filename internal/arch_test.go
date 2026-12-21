@@ -129,6 +129,19 @@ func TestArchitectureGuardrails(t *testing.T) {
 		violations = append(violations, "internal/trial directory must be deleted")
 	}
 
+	// 规则 7：M6 旧双轨退场护栏，防止遗留阻塞派工、硬状态机与旧 RunWorkspace 回归。
+	decommissionedPaths := []string{
+		filepath.Join("internal", "app", "session_dispatch.go"),
+		filepath.Join("internal", "workflow", "workbench.go"),
+		filepath.Join("desktop", "frontend", "src", "components", "RunWorkspace.tsx"),
+		filepath.Join("desktop", "frontend", "src", "NewRunModal.tsx"),
+	}
+	for _, rel := range decommissionedPaths {
+		if _, err := os.Stat(filepath.Join(root, rel)); !os.IsNotExist(err) {
+			violations = append(violations, "M6 decommissioned legacy file must not exist: "+filepath.ToSlash(rel))
+		}
+	}
+
 	// 规则 6：根模块 go.mod 禁止未审视的 replace 指令（ADR-0009 已废除硬编码模块名白名单，改为务实分级评审制）。
 	goModData, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {

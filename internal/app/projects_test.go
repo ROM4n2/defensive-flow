@@ -7,7 +7,7 @@ import (
 )
 
 func TestProjectRegistryAddEmptyInspectListAndRemove(t *testing.T) {
-	repo, _, _ := makeRepoFixture(t)
+	repo, _ := makeGitRepoFixture(t)
 	svc, _, _ := newIsolatedCatalogService(t)
 	ctx := t.Context()
 
@@ -23,12 +23,12 @@ func TestProjectRegistryAddEmptyInspectListAndRemove(t *testing.T) {
 		t.Fatalf("unexpected ProjectInfo: %+v", info)
 	}
 
-	// 空项目（零运行记录）必须出现在 ListRunsResult.Projects 中。
-	listed, err := svc.ListRuns(ctx, ListRunsRequest{})
+	// 空项目（零会话）必须出现在 ListProjectsResult.Projects 中。
+	listed, err := svc.ListProjects(ctx, "")
 	if err != nil {
-		t.Fatalf("ListRuns failed: %v", err)
+		t.Fatalf("ListProjects failed: %v", err)
 	}
-	if len(listed.Projects) != 1 || !listed.Projects[0].Registered || len(listed.Projects[0].Runs) != 0 {
+	if len(listed.Projects) != 1 || !listed.Projects[0].Registered {
 		t.Fatalf("expected 1 registered empty project, got %+v", listed.Projects)
 	}
 
@@ -48,9 +48,9 @@ func TestProjectRegistryAddEmptyInspectListAndRemove(t *testing.T) {
 	if _, err := os.Stat(repo); err != nil {
 		t.Fatalf("RemoveProject must not delete repo dir: %v", err)
 	}
-	after, err := svc.ListRuns(ctx, ListRunsRequest{})
+	after, err := svc.ListProjects(ctx, "")
 	if err != nil {
-		t.Fatalf("ListRuns after remove failed: %v", err)
+		t.Fatalf("ListProjects after remove failed: %v", err)
 	}
 	if len(after.Projects) != 0 {
 		t.Fatalf("expected 0 projects after remove, got %+v", after.Projects)

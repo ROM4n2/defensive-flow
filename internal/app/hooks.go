@@ -4,30 +4,28 @@ import (
 	"context"
 	"slices"
 	"time"
-
-	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
-// HookEventName 定义确定性的工作台生命周期事件名（对齐 Claude Code JSON Hooks 思路）。
+// HookEventName 定义确定性的河道工作台生命周期事件名。
 type HookEventName string
 
 const (
-	HookRunCreated     HookEventName = "run.created"
-	HookPlanConfirmed  HookEventName = "plan.confirmed"
-	HookVerifyFinished HookEventName = "verify.finished"
-	HookReviewFinished HookEventName = "review.finished"
-	HookRunDelivered   HookEventName = "run.delivered"
+	HookSessionCreated     HookEventName = "session.created"
+	HookTributaryStarted   HookEventName = "tributary.started"
+	HookTributaryCompleted HookEventName = "tributary.completed"
+	HookTributaryMerged    HookEventName = "tributary.merged"
+	HookVerifyFinished     HookEventName = "verify.finished"
 )
 
-// HookPayload 是传递给生命周期钩子的标准化 JSON 事件负载。
+// HookPayload 是传递给生命周期钩子的标准化事件负载。
 type HookPayload struct {
-	Event     HookEventName     `json:"event"`
-	RunDir    string            `json:"run_dir,omitempty"`
-	Repo      string            `json:"repo,omitempty"`
-	Stage     workflow.Stage    `json:"stage,omitempty"`
-	Candidate string            `json:"candidate,omitempty"`
-	Meta      map[string]string `json:"meta,omitempty"`
-	Timestamp time.Time         `json:"timestamp"`
+	Event       HookEventName     `json:"event"`
+	SessionID   string            `json:"session_id,omitempty"`
+	TributaryID string            `json:"tributary_id,omitempty"`
+	Repo        string            `json:"repo,omitempty"`
+	CommitSHA   string            `json:"commit_sha,omitempty"`
+	Meta        map[string]string `json:"meta,omitempty"`
+	Timestamp   time.Time         `json:"timestamp"`
 }
 
 // LifecycleHook 抽象可插拔的生命周期钩子接口（V1 支持进程内总线，未来可挂受控外部命令钩子）。
@@ -69,7 +67,11 @@ func (s *Service) emitHook(ctx context.Context, payload HookPayload) {
 				Code:    "hook_error",
 				Message: "生命周期钩子执行失败: " + h.ID(),
 				Detail:  err.Error(),
-				Meta:    map[string]string{"hook_id": h.ID(), "run_dir": payload.RunDir},
+				Meta: map[string]string{
+					"hook_id":      h.ID(),
+					"session_id":   payload.SessionID,
+					"tributary_id": payload.TributaryID,
+				},
 			})
 		}
 	}

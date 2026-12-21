@@ -14,46 +14,34 @@ type AgentsCatalogResponse struct {
 	Error  *app.AppError            `json:"error,omitempty"`
 }
 
-// DialogueResponse 封装运行目录的角色对话历史。
-type DialogueResponse struct {
-	Dialogue *app.DialogueView `json:"dialogue,omitempty"`
-	Error    *app.AppError     `json:"error,omitempty"`
-}
-
-// RoleMessageResponse 封装向只读角色发送消息后的最新视图与回复。
-type RoleMessageResponse struct {
-	Result *app.RoleMessageResult `json:"result,omitempty"`
-	Error  *app.AppError          `json:"error,omitempty"`
-}
-
 // WorkspaceFilesResponse 封装只读仓库文件树查询结果。
 type WorkspaceFilesResponse struct {
 	Result *app.WorkspaceFilesResult `json:"result,omitempty"`
 	Error  *app.AppError             `json:"error,omitempty"`
 }
 
-// FileContentResponse 封装仓库或运行目录单个文件的只读预览内容。
+// FileContentResponse 封装仓库单个文件的只读预览内容。
 type FileContentResponse struct {
 	File  *app.FileContentView `json:"file,omitempty"`
 	Error *app.AppError        `json:"error,omitempty"`
 }
 
-// RunArtifactsResponse 封装运行摘要与可预览产物清单。
-type RunArtifactsResponse struct {
-	Result *app.RunArtifactsResult `json:"result,omitempty"`
-	Error  *app.AppError           `json:"error,omitempty"`
-}
-
-// StreamEventsResponse 封装分页回放的结构化执行事件流。
-type StreamEventsResponse struct {
-	Stream *app.StreamEventsView `json:"stream,omitempty"`
-	Error  *app.AppError         `json:"error,omitempty"`
-}
-
-// GitGraphResponse 封装基于只读 git log 的提交拓扑与状态叠加视图。
+// GitGraphResponse 封装基于只读 git log 的提交拓扑视图。
 type GitGraphResponse struct {
 	Graph *app.GitGraphView `json:"graph,omitempty"`
 	Error *app.AppError     `json:"error,omitempty"`
+}
+
+// CommitDetailResponse 封装单个提交完整正文、变更文件统计与 diff。
+type CommitDetailResponse struct {
+	Detail *app.CommitDetail `json:"detail,omitempty"`
+	Error  *app.AppError     `json:"error,omitempty"`
+}
+
+// WorkingTreeDiffResponse 封装主工作区未提交改动 Diff 结果。
+type WorkingTreeDiffResponse struct {
+	Diff  *app.WorkingTreeDiffResult `json:"diff,omitempty"`
+	Error *app.AppError              `json:"error,omitempty"`
 }
 
 // TerminalCapabilitiesResponse 封装当前终端适配器能力描述。
@@ -66,6 +54,18 @@ type TerminalCapabilitiesResponse struct {
 type TerminalLaunchResponse struct {
 	Launch *app.TerminalLaunchResult `json:"launch,omitempty"`
 	Error  *app.AppError             `json:"error,omitempty"`
+}
+
+// ProjectResponse 封装本地项目探测与注册结果。
+type ProjectResponse struct {
+	Project *app.ProjectInfo `json:"project,omitempty"`
+	Error   *app.AppError    `json:"error,omitempty"`
+}
+
+// ExtensionsResponse 封装工作台声明式扩展贡献清单。
+type ExtensionsResponse struct {
+	Catalog *app.ExtensionCatalog `json:"catalog,omitempty"`
+	Error   *app.AppError         `json:"error,omitempty"`
 }
 
 // DiagLogResponse 封装应用级诊断日志预览视图。
@@ -178,63 +178,7 @@ func (s *WorkbenchService) UpdateDefaultRoles(roles workflow.RoleBindings) Agent
 	return AgentsCatalogResponse{Result: &res}
 }
 
-// ReadDialogue 只读读取指定运行目录的角色对话记录。
-func (s *WorkbenchService) ReadDialogue(runDir string) DialogueResponse {
-	dv, err := s.svc.ReadDialogue(runDir)
-	if err != nil {
-		return DialogueResponse{Error: toAppError("evidence", err)}
-	}
-	return DialogueResponse{Dialogue: &dv}
-}
-
-// SendRoleMessage 向只读角色发送对话或统一按意见修订方案，登记到 active 集合以支持 CancelStep。
-func (s *WorkbenchService) SendRoleMessage(req app.RoleMessageRequest) RoleMessageResponse {
-	start := time.Now()
-	key, err := normalizeRunKey(req.RunDir)
-	if err != nil {
-		ae := newBridgeError("input", "运行目录路径无效", err.Error(), false)
-		s.traceCall("SendRoleMessage", start, map[string]string{"run_dir": req.RunDir, "role": string(req.Role)}, ae)
-		return RoleMessageResponse{Error: ae}
-	}
-	req.Source = "desktop"
-
-	ctx, cancel := context.WithCancelCause(context.Background())
-	entry := &activeStep{cancel: cancel, done: make(chan struct{})}
-	s.mu.Lock()
-	if _, busy := s.active[key]; busy {
-		s.mu.Unlock()
-		cancel(nil)
-		ae := newBridgeError("run_locked", "当前桌面窗口已有运行中的步骤，请等待完成或先中止", key, true)
-		s.traceCall("SendRoleMessage", start, map[string]string{"run_dir": key, "role": string(req.Role)}, ae)
-		return RoleMessageResponse{Error: ae}
-	}
-	s.active[key] = entry
-	s.mu.Unlock()
-	defer func() {
-		cancel(nil)
-		s.mu.Lock()
-		delete(s.active, key)
-		s.mu.Unlock()
-		close(entry.done)
-	}()
-
-	req.OnStream = func(ev app.StreamEvent) {
-		s.emitEvent(eventWorkbenchStream, ev)
-	}
-	res, sendErr := s.svc.SendRoleMessage(ctx, req, func(ev app.ProgressEvent) {
-		s.emitEvent(eventWorkbenchProgress, ev)
-	})
-	if sendErr != nil {
-		ae := toAppError("executor", sendErr)
-		s.traceCall("SendRoleMessage", start, map[string]string{"run_dir": key, "role": string(req.Role)}, ae)
-		return RoleMessageResponse{Error: ae}
-	}
-	s.traceCall("SendRoleMessage", start, map[string]string{"run_dir": key, "role": string(req.Role)}, nil)
-	s.emitEvent(eventWorkbenchUpdated, res.View)
-	return RoleMessageResponse{Result: &res}
-}
-
-// ListWorkspaceFiles 只读列出目标仓库下的目录与文件。
+// ListWorkspaceFiles 只读列出项目仓库下的目录与文件。
 func (s *WorkbenchService) ListWorkspaceFiles(req app.WorkspaceFilesRequest) WorkspaceFilesResponse {
 	res, err := s.svc.ListWorkspaceFiles(req)
 	if err != nil {
@@ -243,7 +187,7 @@ func (s *WorkbenchService) ListWorkspaceFiles(req app.WorkspaceFilesRequest) Wor
 	return WorkspaceFilesResponse{Result: &res}
 }
 
-// ReadWorkspaceFile 只读读取仓库或运行目录中的单个文件预览内容。
+// ReadWorkspaceFile 只读读取仓库中的单个文件预览内容。
 func (s *WorkbenchService) ReadWorkspaceFile(req app.ReadFileRequest) FileContentResponse {
 	res, err := s.svc.ReadWorkspaceFile(req)
 	if err != nil {
@@ -252,31 +196,17 @@ func (s *WorkbenchService) ReadWorkspaceFile(req app.ReadFileRequest) FileConten
 	return FileContentResponse{File: &res}
 }
 
-// ListRunArtifacts 返回运行摘要与可预览产物清单。
-func (s *WorkbenchService) ListRunArtifacts(runDir string) RunArtifactsResponse {
-	res, err := s.svc.ListRunArtifacts(runDir)
+// WriteWorkspaceFile 安全写回仓库内文本文件（如 Markdown）。
+func (s *WorkbenchService) WriteWorkspaceFile(req app.WriteFileRequest) FileContentResponse {
+	start := time.Now()
+	file, err := s.svc.WriteWorkspaceFile(req)
 	if err != nil {
-		return RunArtifactsResponse{Error: toAppError("evidence", err)}
+		ae := toAppError("input", err)
+		s.traceCall("WriteWorkspaceFile", start, map[string]string{"repo": req.Repo, "path": req.Path}, ae)
+		return FileContentResponse{Error: ae}
 	}
-	return RunArtifactsResponse{Result: &res}
-}
-
-// ReadStreamEvents 只读分页回放运行目录中的结构化执行事件流。
-func (s *WorkbenchService) ReadStreamEvents(runDir string, offset int64, limit int) StreamEventsResponse {
-	res, err := s.svc.ReadStreamEvents(runDir, offset, limit)
-	if err != nil {
-		return StreamEventsResponse{Error: toAppError("evidence", err)}
-	}
-	return StreamEventsResponse{Stream: &res}
-}
-
-// ReadGitGraph 返回仓库纯 Git Graph 提交拓扑与运行候选叠加视图。
-func (s *WorkbenchService) ReadGitGraph(runDir string, limit int) GitGraphResponse {
-	res, err := s.svc.ReadGitGraph(context.Background(), runDir, limit)
-	if err != nil {
-		return GitGraphResponse{Error: toAppError("git", err)}
-	}
-	return GitGraphResponse{Graph: &res}
+	s.traceCall("WriteWorkspaceFile", start, map[string]string{"path": req.Path}, nil)
+	return FileContentResponse{File: &file}
 }
 
 // GetTerminalCapabilities 返回当前终端适配器能力描述。
@@ -285,32 +215,20 @@ func (s *WorkbenchService) GetTerminalCapabilities() TerminalCapabilitiesRespons
 	return TerminalCapabilitiesResponse{Capabilities: &caps}
 }
 
-// OpenWorktreeTerminal 通过可插拔终端端口打开隔离工作树或源仓库外部终端。
+// OpenWorktreeTerminal 通过可插拔终端端口打开项目仓库或支流隔离工作树外部终端。
 func (s *WorkbenchService) OpenWorktreeTerminal(req app.OpenTerminalRequest) TerminalLaunchResponse {
 	start := time.Now()
 	res, err := s.svc.OpenWorktreeTerminal(context.Background(), req)
 	if err != nil {
 		ae := toAppError("environment", err)
-		s.traceCall("OpenWorktreeTerminal", start, map[string]string{"run_dir": req.RunDir, "target": req.Target}, ae)
+		s.traceCall("OpenWorktreeTerminal", start, map[string]string{"repo": req.Repo}, ae)
 		return TerminalLaunchResponse{Error: ae}
 	}
-	s.traceCall("OpenWorktreeTerminal", start, map[string]string{"run_dir": req.RunDir, "target": req.Target}, nil)
+	s.traceCall("OpenWorktreeTerminal", start, map[string]string{"repo": req.Repo}, nil)
 	return TerminalLaunchResponse{Launch: &res}
 }
 
-// ProjectResponse 封装本地项目探测与注册结果。
-type ProjectResponse struct {
-	Project *app.ProjectInfo `json:"project,omitempty"`
-	Error   *app.AppError    `json:"error,omitempty"`
-}
-
-// ExtensionsResponse 封装工作台声明式扩展贡献清单。
-type ExtensionsResponse struct {
-	Catalog *app.ExtensionCatalog `json:"catalog,omitempty"`
-	Error   *app.AppError         `json:"error,omitempty"`
-}
-
-// AddProject 注册本地 Git 仓库为常驻项目（即使无运行任务也显示在左侧栏）。
+// AddProject 注册本地 Git 仓库为常驻项目。
 func (s *WorkbenchService) AddProject(repoPath string) ProjectResponse {
 	start := time.Now()
 	info, err := s.svc.AddProject(context.Background(), repoPath)
@@ -323,7 +241,7 @@ func (s *WorkbenchService) AddProject(repoPath string) ProjectResponse {
 	return ProjectResponse{Project: &info}
 }
 
-// RemoveProject 仅将项目从注册表移出，不删除本地仓库或历史运行目录。
+// RemoveProject 仅将项目从注册表移出，不删除本地仓库或会话目录。
 func (s *WorkbenchService) RemoveProject(repoPath string) SettingsResponse {
 	start := time.Now()
 	settings, err := s.svc.RemoveProject(repoPath)
@@ -349,43 +267,13 @@ func (s *WorkbenchService) InspectProject(repoPath string) ProjectResponse {
 	return ProjectResponse{Project: &info}
 }
 
-// InitDraft 零表单创建草稿态任务并静默托管输出目录。
-func (s *WorkbenchService) InitDraft(req app.InitDraftRequest) RunResponse {
-	start := time.Now()
-	req.Source = "desktop"
-	view, err := s.svc.InitDraft(context.Background(), req)
-	if err != nil {
-		ae := toAppError("input", err)
-		s.traceCall("InitDraft", start, map[string]string{"repo": req.Repo}, ae)
-		return RunResponse{Error: ae}
-	}
-	s.traceCall("InitDraft", start, map[string]string{"repo": view.Repo, "run_dir": view.RunDir}, nil)
-	s.emitEvent(eventWorkbenchUpdated, view)
-	return RunResponse{View: &view}
-}
-
-// UpdateDraft 在任务契约未冻结前更新 draft.json。
-func (s *WorkbenchService) UpdateDraft(req app.UpdateDraftRequest) RunResponse {
-	start := time.Now()
-	req.Source = "desktop"
-	view, err := s.svc.UpdateDraft(context.Background(), req)
-	if err != nil {
-		ae := toAppError("input", err)
-		s.traceCall("UpdateDraft", start, map[string]string{"run_dir": req.RunDir}, ae)
-		return RunResponse{Error: ae}
-	}
-	s.traceCall("UpdateDraft", start, map[string]string{"run_dir": view.RunDir}, nil)
-	s.emitEvent(eventWorkbenchUpdated, view)
-	return RunResponse{View: &view}
-}
-
 // ListExtensions 返回工作台声明式扩展清单（面板与命令贡献点）。
 func (s *WorkbenchService) ListExtensions() ExtensionsResponse {
 	cat := s.svc.ListExtensions()
 	return ExtensionsResponse{Catalog: &cat}
 }
 
-// ReadRepoGitGraph 直接读取项目仓库的只读 Git Graph（无需先创建运行任务）。
+// ReadRepoGitGraph 直接读取项目仓库的只读 Git Graph。
 func (s *WorkbenchService) ReadRepoGitGraph(repo string, limit int) GitGraphResponse {
 	start := time.Now()
 	gv, err := s.svc.ReadRepoGitGraph(context.Background(), repo, limit)
@@ -398,16 +286,10 @@ func (s *WorkbenchService) ReadRepoGitGraph(repo string, limit int) GitGraphResp
 	return GitGraphResponse{Graph: &gv}
 }
 
-// CommitDetailResponse 封装单个提交完整正文、变更文件统计与 diff。
-type CommitDetailResponse struct {
-	Detail *app.CommitDetail `json:"detail,omitempty"`
-	Error  *app.AppError     `json:"error,omitempty"`
-}
-
 // ReadCommitDetail 只读读取单个提交的完整正文、改动文件与 unified diff。
-func (s *WorkbenchService) ReadCommitDetail(repo, runDir, sha string) CommitDetailResponse {
+func (s *WorkbenchService) ReadCommitDetail(repo, sha string) CommitDetailResponse {
 	start := time.Now()
-	detail, err := s.svc.ReadCommitDetail(context.Background(), repo, runDir, sha)
+	detail, err := s.svc.ReadCommitDetail(context.Background(), repo, sha)
 	if err != nil {
 		ae := toAppError("git", err)
 		s.traceCall("ReadCommitDetail", start, map[string]string{"repo": repo, "sha": sha}, ae)
@@ -415,38 +297,6 @@ func (s *WorkbenchService) ReadCommitDetail(repo, runDir, sha string) CommitDeta
 	}
 	s.traceCall("ReadCommitDetail", start, map[string]string{"sha": detail.ShortSHA}, nil)
 	return CommitDetailResponse{Detail: &detail}
-}
-
-// DeleteRun 删除运行任务（deleteDisk=true 删除运行目录，false 则加入 hidden_runs 不再复活）。
-func (s *WorkbenchService) DeleteRun(runDir string, deleteDisk bool) SettingsResponse {
-	start := time.Now()
-	settings, err := s.svc.DeleteRun(context.Background(), runDir, deleteDisk)
-	if err != nil {
-		ae := toAppError("input", err)
-		s.traceCall("DeleteRun", start, map[string]string{"run_dir": runDir}, ae)
-		return SettingsResponse{Error: ae}
-	}
-	s.traceCall("DeleteRun", start, map[string]string{"run_dir": runDir}, nil)
-	return SettingsResponse{Settings: &settings}
-}
-
-// WriteWorkspaceFile 安全写回仓库内文本文件（如 Markdown）。
-func (s *WorkbenchService) WriteWorkspaceFile(req app.WriteFileRequest) FileContentResponse {
-	start := time.Now()
-	file, err := s.svc.WriteWorkspaceFile(req)
-	if err != nil {
-		ae := toAppError("input", err)
-		s.traceCall("WriteWorkspaceFile", start, map[string]string{"repo": req.Repo, "path": req.Path}, ae)
-		return FileContentResponse{Error: ae}
-	}
-	s.traceCall("WriteWorkspaceFile", start, map[string]string{"path": req.Path}, nil)
-	return FileContentResponse{File: &file}
-}
-
-// WorkingTreeDiffResponse 封装主工作区未提交改动 Diff 结果。
-type WorkingTreeDiffResponse struct {
-	Diff  *app.WorkingTreeDiffResult `json:"diff,omitempty"`
-	Error *app.AppError              `json:"error,omitempty"`
 }
 
 // ReadWorkingTreeDiff 只读返回指定仓库主工作区相对 HEAD 的全部未提交改动。

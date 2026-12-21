@@ -22,17 +22,101 @@ type ProjectEntry struct {
 
 // ProjectInfo 返回面向桌面端与 CLI 的项目概览（含实时 Git 状态与技术栈探测）。
 type ProjectInfo struct {
-	Repo       string      `json:"repo"`
-	Name       string      `json:"name"`
-	Branch     string      `json:"branch"`
-	HeadSHA    string      `json:"head_sha"`
-	Clean      bool        `json:"clean"`
-	Profile    RepoProfile `json:"profile"`
-	RunCount   int         `json:"run_count"`
-	Registered bool        `json:"registered"`
+	Repo         string      `json:"repo"`
+	Name         string      `json:"name"`
+	Branch       string      `json:"branch"`
+	HeadSHA      string      `json:"head_sha"`
+	Clean        bool        `json:"clean"`
+	Profile      RepoProfile `json:"profile"`
+	SessionCount int         `json:"session_count"`
+	Registered   bool        `json:"registered"`
 }
 
-// AddProject 验证本地 Git 仓库、探测技术栈与默认验证命令，并持久化到项目列表（空项目也会常驻）。
+// ListProjectsResult 返回合并后的项目列表与当前工作台设置。
+type ListProjectsResult struct {
+	Projects []ProjectGroup    `json:"projects"`
+	Settings WorkbenchSettings `json:"settings"`
+}
+
+// ListProjects 合并已注册项目与本地会话关联仓库，返回按最近活动排序的项目列表。
+func (s *Service) ListProjects(_ context.Context, repoFilter string) (ListProjectsResult, error) {
+	idx, err := s.indexStore.Load()
+	if err != nil {
+		return ListProjectsResult{}, err
+	}
+	filterKey := normalizeCatalogPath(repoFilter)
+	byKey := make(map[string]int, len(idx.Projects))
+	out := make([]ProjectGroup, 0, len(idx.Projects))
+
+	for _, p := range idx.Projects {
+		key := normalizeCatalogPath(p.Repo)
+		if key == "" {
+			continue
+		}
+		if filterKey != "" && key != filterKey {
+			continue
+		}
+		var prof *RepoProfile
+		if p.DetectedStack != "" {
+			prof = &RepoProfile{
+				Stack:           p.DetectedStack,
+				SuggestedVerify: slices.Clone(p.DefaultVerify),
+				Confidence:      "medium",
+			}
+		}
+		if pos, exists := byKey[key]; exists {
+			out[pos].Registered = true
+			out[pos].LatestActivity = maxTime(out[pos].LatestActivity, maxTime(p.LastOpenedAt, p.AddedAt))
+			continue
+		}
+		byKey[key] = len(out)
+		out = append(out, ProjectGroup{
+			Repo:           p.Repo,
+			RepoName:       cmp.Or(p.Name, repoDisplayName(p.Repo)),
+			Registered:     true,
+			Profile:        prof,
+			LatestActivity: maxTime(p.LastOpenedAt, p.AddedAt),
+		})
+	}
+
+	if sessRes, serr := s.ListSessions(repoFilter); serr == nil {
+		for _, sess := range sessRes.Sessions {
+			key := normalizeCatalogPath(sess.Repo)
+			if key == "" {
+				continue
+			}
+			if filterKey != "" && key != filterKey {
+				continue
+			}
+			if pos, exists := byKey[key]; exists {
+				if sess.UpdatedAt.After(out[pos].LatestActivity) {
+					out[pos].LatestActivity = sess.UpdatedAt
+				}
+				continue
+			}
+			byKey[key] = len(out)
+			out = append(out, ProjectGroup{
+				Repo:           sess.Repo,
+				RepoName:       repoDisplayName(sess.Repo),
+				Registered:     false,
+				LatestActivity: sess.UpdatedAt,
+			})
+		}
+	}
+
+	slices.SortFunc(out, func(a, b ProjectGroup) int {
+		if c := b.LatestActivity.Compare(a.LatestActivity); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.RepoName, b.RepoName)
+	})
+	return ListProjectsResult{
+		Projects: out,
+		Settings: s.buildSettings(idx),
+	}, nil
+}
+
+// AddProject 验证本地 Git 仓库、探测技术栈与默认验证命令，并持久化到项目列表。
 func (s *Service) AddProject(ctx context.Context, repoPath string) (ProjectInfo, error) {
 	if strings.TrimSpace(repoPath) == "" {
 		return ProjectInfo{}, appErr("input", "必须指定本地 Git 仓库目录", "", "", false)
@@ -74,18 +158,23 @@ func (s *Service) AddProject(ctx context.Context, repoPath string) (ProjectInfo,
 	if err := s.indexStore.Save(idx); err != nil {
 		return ProjectInfo{}, err
 	}
+	sessionCount := 0
+	if sessRes, serr := s.ListSessions(repoInfo.Root); serr == nil {
+		sessionCount = len(sessRes.Sessions)
+	}
 	return ProjectInfo{
-		Repo:       repoInfo.Root,
-		Name:       filepath.Base(repoInfo.Root),
-		Branch:     repoInfo.Branch,
-		HeadSHA:    repoInfo.HeadSHA,
-		Clean:      repoInfo.Clean,
-		Profile:    profile,
-		Registered: true,
+		Repo:         repoInfo.Root,
+		Name:         filepath.Base(repoInfo.Root),
+		Branch:       repoInfo.Branch,
+		HeadSHA:      repoInfo.HeadSHA,
+		Clean:        repoInfo.Clean,
+		Profile:      profile,
+		SessionCount: sessionCount,
+		Registered:   true,
 	}, nil
 }
 
-// RemoveProject 仅将项目从注册表移出，不删除本地仓库或任何历史运行目录。
+// RemoveProject 仅将项目从注册表移出，不删除本地仓库或任何会话目录。
 func (s *Service) RemoveProject(repoPath string) (WorkbenchSettings, error) {
 	if strings.TrimSpace(repoPath) == "" {
 		return WorkbenchSettings{}, appErr("input", "必须指定要移出的项目路径", "", "", false)
@@ -109,7 +198,7 @@ func (s *Service) RemoveProject(repoPath string) (WorkbenchSettings, error) {
 	return s.buildSettings(idx), nil
 }
 
-// InspectProject 只读探测本地项目的 Git 状态与技术栈信息。
+// InspectProject 只读探测本地项目的 Git 状态、技术栈与会话数量。
 func (s *Service) InspectProject(ctx context.Context, repoPath string) (ProjectInfo, error) {
 	if strings.TrimSpace(repoPath) == "" {
 		return ProjectInfo{}, appErr("input", "必须指定项目路径", "", "", false)
@@ -121,7 +210,6 @@ func (s *Service) InspectProject(ctx context.Context, repoPath string) (ProjectI
 	profile := s.DetectRepoProfile(repoInfo.Root)
 
 	registered := false
-	runCount := 0
 	if idx, lerr := s.indexStore.Load(); lerr == nil {
 		key := normalizeCatalogPath(repoInfo.Root)
 		for _, p := range idx.Projects {
@@ -130,21 +218,20 @@ func (s *Service) InspectProject(ctx context.Context, repoPath string) (ProjectI
 				break
 			}
 		}
-		for _, e := range idx.Entries {
-			if normalizeCatalogPath(e.Repo) == key {
-				runCount++
-			}
-		}
+	}
+	sessionCount := 0
+	if sessRes, serr := s.ListSessions(repoInfo.Root); serr == nil {
+		sessionCount = len(sessRes.Sessions)
 	}
 	return ProjectInfo{
-		Repo:       repoInfo.Root,
-		Name:       filepath.Base(repoInfo.Root),
-		Branch:     repoInfo.Branch,
-		HeadSHA:    repoInfo.HeadSHA,
-		Clean:      repoInfo.Clean,
-		Profile:    profile,
-		RunCount:   runCount,
-		Registered: registered,
+		Repo:         repoInfo.Root,
+		Name:         filepath.Base(repoInfo.Root),
+		Branch:       repoInfo.Branch,
+		HeadSHA:      repoInfo.HeadSHA,
+		Clean:        repoInfo.Clean,
+		Profile:      profile,
+		SessionCount: sessionCount,
+		Registered:   registered,
 	}, nil
 }
 
@@ -178,61 +265,4 @@ func (s *Service) ensureProjectRegistered(repoRoot string, profile RepoProfile) 
 		DefaultVerify: slices.Clone(profile.SuggestedVerify),
 	})
 	_ = s.indexStore.Save(idx)
-}
-
-func (s *Service) mergeRegisteredProjects(_ context.Context, registered []ProjectEntry, groups []ProjectGroup, repoFilter string) []ProjectGroup {
-	byKey := make(map[string]int, len(groups))
-	out := make([]ProjectGroup, 0, len(groups)+len(registered))
-	for _, g := range groups {
-		key := normalizeCatalogPath(g.Repo)
-		if key == "" {
-			key = "__unknown__"
-		}
-		byKey[key] = len(out)
-		out = append(out, g)
-	}
-	filterKey := normalizeCatalogPath(repoFilter)
-	for _, p := range registered {
-		key := normalizeCatalogPath(p.Repo)
-		if key == "" {
-			continue
-		}
-		if filterKey != "" && key != filterKey {
-			continue
-		}
-		prof := &RepoProfile{
-			Stack:           p.DetectedStack,
-			SuggestedVerify: slices.Clone(p.DefaultVerify),
-			Confidence:      "medium",
-		}
-		if p.DetectedStack == "" {
-			prof = nil
-		}
-		if pos, ok := byKey[key]; ok {
-			out[pos].Registered = true
-			if out[pos].Profile == nil && prof != nil {
-				out[pos].Profile = prof
-			}
-			if p.LastOpenedAt.After(out[pos].LatestActivity) {
-				out[pos].LatestActivity = p.LastOpenedAt
-			}
-			continue
-		}
-		byKey[key] = len(out)
-		out = append(out, ProjectGroup{
-			Repo:           p.Repo,
-			RepoName:       cmp.Or(p.Name, repoDisplayName(p.Repo)),
-			Runs:           []RunSummary{},
-			Registered:     true,
-			Profile:        prof,
-			LatestActivity: maxTime(p.LastOpenedAt, p.AddedAt),
-		})
-	}
-	slices.SortFunc(out, func(a, b ProjectGroup) int {
-		if c := b.LatestActivity.Compare(a.LatestActivity); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.RepoName, b.RepoName)
-	})
-	return out
 }

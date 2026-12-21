@@ -2,14 +2,11 @@ import type { CommitDetail, ConfluenceCard, DiffView, WorkerDispatchCard } from 
 
 export interface CommandActions {
   addProject: () => void;
-  newDraftInSelectedProject: () => void;
-  openAdvancedNewModal: () => void;
-  pickRunDir: () => void;
+  newSessionInSelectedProject: () => void;
   openAgentsView: () => void;
   openSettings: () => void;
   exportDiag: () => void;
   openRepoTerminal: () => void;
-  openWorktreeTerminal: () => void;
   toggleLeft: () => void;
   toggleRight: () => void;
 }
@@ -19,14 +16,8 @@ export function dispatchWorkbenchCommand(commandId: string, actions: CommandActi
     case "project.add":
       actions.addProject();
       break;
-    case "run.new_draft":
-      actions.newDraftInSelectedProject();
-      break;
-    case "run.new_advanced":
-      actions.openAdvancedNewModal();
-      break;
-    case "run.open_dir":
-      actions.pickRunDir();
+    case "session.new":
+      actions.newSessionInSelectedProject();
       break;
     case "view.agents":
       actions.openAgentsView();
@@ -40,9 +31,6 @@ export function dispatchWorkbenchCommand(commandId: string, actions: CommandActi
     case "terminal.open_repo":
       actions.openRepoTerminal();
       break;
-    case "terminal.open_worktree":
-      actions.openWorktreeTerminal();
-      break;
     case "ui.toggle_left":
       actions.toggleLeft();
       break;
@@ -52,10 +40,9 @@ export function dispatchWorkbenchCommand(commandId: string, actions: CommandActi
   }
 }
 
-export function commitDetailToDiffView(detail: CommitDetail, runDir: string): DiffView {
+export function commitDetailToDiffView(detail: CommitDetail, repo: string): DiffView {
   return {
-    run_dir: runDir,
-    attempt: 0,
+    run_dir: repo,
     against: "commit",
     from_sha: detail.parents?.[0] ?? "",
     to_sha: detail.sha,
@@ -66,11 +53,10 @@ export function commitDetailToDiffView(detail: CommitDetail, runDir: string): Di
   };
 }
 
-export function workerCardToDiffView(card: WorkerDispatchCard, runDir: string): DiffView {
+export function workerCardToDiffView(card: WorkerDispatchCard, repo: string): DiffView {
   const patch = card.patch ?? "";
   return {
-    run_dir: runDir,
-    attempt: 0,
+    run_dir: repo,
     against: "base",
     from_sha: card.base_sha ?? "",
     to_sha: card.commit_sha ?? "",
@@ -85,7 +71,6 @@ export function confluenceCardToDiffView(card: ConfluenceCard, repo: string): Di
   const patch = card.patch ?? "";
   return {
     run_dir: repo,
-    attempt: 0,
     against: "base",
     from_sha: card.base_sha ?? "",
     to_sha: card.commit_sha ?? "",

@@ -9,23 +9,21 @@ import {
   Sparkles,
   Terminal
 } from "lucide-react";
-import type { ProjectGroup, ProjectInfo, RoleBindings, SessionSummary } from "../types";
+import type { ProjectGroup, ProjectInfo, SessionSummary } from "../types";
 
 interface ProjectHomeProps {
   repo: string;
   projectInfo: ProjectInfo | null;
   projectGroup: ProjectGroup | null;
   sessions?: SessionSummary[];
-  defaultRoles: RoleBindings;
   leftCollapsed: boolean;
   rightCollapsed: boolean;
   busy: boolean;
   onExpandLeft: () => void;
   onToggleRight: () => void;
   onOpenTerminal: () => void;
-  onStartDraftTask: (brief: string) => void;
+  onStartSession: (openingMessage: string) => void;
   onSelectSession?: (sessionId: string) => void;
-  onSelectRun: (runDir: string) => void;
 }
 
 export const ProjectHome: React.FC<ProjectHomeProps> = ({
@@ -33,30 +31,31 @@ export const ProjectHome: React.FC<ProjectHomeProps> = ({
   projectInfo,
   projectGroup,
   sessions = [],
-  defaultRoles,
   leftCollapsed,
   rightCollapsed,
   busy,
   onExpandLeft,
   onToggleRight,
   onOpenTerminal,
-  onStartDraftTask,
-  onSelectSession,
-  onSelectRun
+  onStartSession,
+  onSelectSession
 }) => {
   const [prompt, setPrompt] = useState("");
-  const name = projectInfo?.name || projectGroup?.repo_name || repo.split(/[\\/]/).filter(Boolean).pop() || repo;
+  const name =
+    projectInfo?.name ||
+    projectGroup?.repo_name ||
+    repo.split(/[\\/]/).filter(Boolean).pop() ||
+    repo;
   const stack = projectInfo?.profile?.stack || projectGroup?.profile?.stack || "";
   const suggestedVerify =
     projectInfo?.profile?.suggested_verify?.join(" ") ||
     projectGroup?.profile?.suggested_verify?.join(" ") ||
     "";
-  const runs = projectGroup?.runs ?? [];
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     if (busy) return;
-    onStartDraftTask(prompt.trim());
+    onStartSession(prompt.trim());
     setPrompt("");
   };
 
@@ -106,9 +105,6 @@ export const ProjectHome: React.FC<ProjectHomeProps> = ({
               {suggestedVerify ? (
                 <span className="pill mono">默认验证 · {suggestedVerify}</span>
               ) : null}
-              <span className="pill mono">
-                规划 {defaultRoles.planner} → 实现 {defaultRoles.builder}
-              </span>
             </div>
           </div>
 
@@ -124,16 +120,16 @@ export const ProjectHome: React.FC<ProjectHomeProps> = ({
                   handleSubmit();
                 }
               }}
-              placeholder="先和架构规划师聊聊：了解项目现状、探讨设计思路，或描述你想解决的问题…（只读讨论，讨论清楚后再生成实现方案）"
+              placeholder="开始和协调者对话：梳理现状、拆分并行支流或直接探讨方案…（只读护栏保护主仓库，修改通过隔离支流 Worktree 执行）"
             />
             <div className="proj-composer-foot">
               <span className="muted-sm">
                 <Sparkles size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-                Ctrl+Enter 发送给架构规划师只读讨论 · 留空点击也可先进入空白讨论
+                Ctrl+Enter 新建会话并发送 · 留空点击也可先开启空白对话
               </span>
               <button className="btn primary" type="submit" disabled={busy}>
                 <Send size={13} />
-                <span>{busy ? "创建中…" : prompt.trim() ? "开始讨论" : "新建空白讨论"}</span>
+                <span>{busy ? "创建中…" : prompt.trim() ? "开始对话" : "新建空白对话"}</span>
               </button>
             </div>
           </form>
@@ -151,25 +147,6 @@ export const ProjectHome: React.FC<ProjectHomeProps> = ({
                   >
                     <span className="truncate">{s.title || "新对话"}</span>
                     <span className="pill">{s.profile_id}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {runs.length > 0 && (
-            <div className="proj-recent-runs">
-              <div className="proj-recent-title">本项目最近任务（{runs.length}）</div>
-              <div className="proj-recent-list">
-                {runs.slice(0, 6).map((r) => (
-                  <button
-                    key={r.run_dir}
-                    type="button"
-                    className="proj-recent-item"
-                    onClick={() => onSelectRun(r.run_dir)}
-                  >
-                    <span className="truncate">{r.brief || "新讨论草稿"}</span>
-                    <span className="pill">{r.stage === "complete" ? "已交付" : r.gate ? "待处理" : r.stage}</span>
                   </button>
                 ))}
               </div>

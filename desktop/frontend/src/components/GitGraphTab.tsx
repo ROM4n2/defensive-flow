@@ -6,12 +6,10 @@ import type { CommitDetail, GitGraphNode, GitGraphView } from "../types";
 interface GitGraphTabProps {
   graph: GitGraphView | null;
   repo?: string;
-  runDir?: string;
   loading: boolean;
   error?: string;
   selectedSHA?: string;
   onSelectCommit: (node: GitGraphNode) => void;
-  onOpenAttemptDiff?: (attempt: number) => void;
   onOpenCommitInDiff?: (detail: CommitDetail) => void;
   onOpenRepoFile?: (path: string) => void;
 }
@@ -71,12 +69,7 @@ function computeGraphLayout(nodes: GitGraphNode[]): { rows: PositionedRow[]; max
     }
 
     const edges: EdgeSeg[] = [];
-    const nodeColor =
-      node.is_delivered || node.verify_outcome === "accepted"
-        ? "#16A34A"
-        : node.verify_outcome === "rejected"
-          ? "#DC2626"
-          : LANE_COLORS[lane % LANE_COLORS.length];
+    const nodeColor = LANE_COLORS[lane % LANE_COLORS.length];
 
     // 1. 上半格入线
     if (hasIncoming) {
@@ -141,12 +134,10 @@ function filterPatchByFile(patch: string, filePath: string): string {
 export const GitGraphTab: React.FC<GitGraphTabProps> = ({
   graph,
   repo,
-  runDir,
   loading,
   error,
   selectedSHA,
   onSelectCommit,
-  onOpenAttemptDiff,
   onOpenCommitInDiff,
   onOpenRepoFile
 }) => {
@@ -172,7 +163,7 @@ export const GitGraphTab: React.FC<GitGraphTabProps> = ({
     setActiveSHA("");
     setSelectedFile("");
     setDetailError("");
-  }, [graph?.repo, runDir]);
+  }, [graph?.repo]);
 
   const handleRowClick = async (node: GitGraphNode) => {
     setActiveSHA(node.sha);
@@ -183,11 +174,11 @@ export const GitGraphTab: React.FC<GitGraphTabProps> = ({
 
     if (detailCache[node.sha]) return;
     const targetRepo = repo || graph?.repo || "";
-    if (!targetRepo && !runDir) return;
+    if (!targetRepo) return;
 
     setDetailLoading(true);
     try {
-      const res = await workbenchApi.readCommitDetail(targetRepo, runDir || "", node.sha);
+      const res = await workbenchApi.readCommitDetail(targetRepo, node.sha);
       if (res.error) {
         setDetailError(res.error.message);
         return;
@@ -238,7 +229,7 @@ export const GitGraphTab: React.FC<GitGraphTabProps> = ({
             <button
               key={node.sha}
               type="button"
-              className={`vsg-row${isSelected ? " active" : ""}${node.is_current_candidate ? " candidate" : ""}`}
+              className={`vsg-row${isSelected ? " active" : ""}`}
               onClick={() => void handleRowClick(node)}
               title={`${node.sha}\n${node.subject}`}
             >
@@ -285,10 +276,6 @@ export const GitGraphTab: React.FC<GitGraphTabProps> = ({
                       {ref}
                     </span>
                   ))}
-                  {node.is_base && <span className="vsg-ref">BASE</span>}
-                  {node.attempt ? <span className="vsg-ref head">R{node.attempt}</span> : null}
-                  {node.verify_outcome === "accepted" && <span className="vsg-ref ok">通过</span>}
-                  {node.verify_outcome === "rejected" && <span className="vsg-ref fail">失败</span>}
                   <span className="vsg-subject truncate">{node.subject}</span>
                 </div>
                 <div className="vsg-line2">
@@ -322,15 +309,6 @@ export const GitGraphTab: React.FC<GitGraphTabProps> = ({
                 >
                   <FileDiff size={12} />
                   <span>在改动 Diff 中查看</span>
-                </button>
-              )}
-              {activeNode?.attempt && onOpenAttemptDiff && (
-                <button
-                  className="btn sm"
-                  type="button"
-                  onClick={() => onOpenAttemptDiff(activeNode.attempt!)}
-                >
-                  候选 Diff
                 </button>
               )}
               <button

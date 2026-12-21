@@ -24,18 +24,18 @@ func TestLifecycleHookBusFiltersAndLogsErrorsWithoutBreakingFlow(t *testing.T) {
 	base := t.TempDir()
 	t.Setenv("DFS_FLOW_CONFIG_DIR", base)
 
-	okHook := &stubHook{id: "ok-hook", events: []HookEventName{HookPlanConfirmed}}
-	badHook := &stubHook{id: "bad-hook", events: []HookEventName{HookPlanConfirmed}, err: errors.New("boom")}
+	okHook := &stubHook{id: "ok-hook", events: []HookEventName{HookTributaryCompleted}}
+	badHook := &stubHook{id: "bad-hook", events: []HookEventName{HookTributaryCompleted}, err: errors.New("boom")}
 	svc := NewServiceWithDeps(Dependencies{Hooks: []LifecycleHook{okHook, badHook}})
 
-	svc.emitHook(context.Background(), HookPayload{Event: HookRunCreated, RunDir: base})
+	svc.emitHook(context.Background(), HookPayload{Event: HookSessionCreated, SessionID: "s1"})
 	if len(okHook.seen) != 0 {
 		t.Fatalf("hook should not receive unsubscribed event: %+v", okHook.seen)
 	}
 
-	svc.emitHook(context.Background(), HookPayload{Event: HookPlanConfirmed, RunDir: base})
-	if len(okHook.seen) != 1 || okHook.seen[0] != HookPlanConfirmed {
-		t.Fatalf("expected ok-hook to receive plan.confirmed, got %+v", okHook.seen)
+	svc.emitHook(context.Background(), HookPayload{Event: HookTributaryCompleted, SessionID: "s1", TributaryID: "t1"})
+	if len(okHook.seen) != 1 || okHook.seen[0] != HookTributaryCompleted {
+		t.Fatalf("expected ok-hook to receive tributary.completed, got %+v", okHook.seen)
 	}
 
 	logView, err := svc.ReadDiagLog(DiagLogReadRequest{Limit: 10})

@@ -1,23 +1,10 @@
-// Package workflow 定义独立于 CLI 或 GUI 的工作台六阶段四角色状态机与转移规则。
+// Package workflow 定义工作台跨层共享的纯值类型与校验规则（零 I/O）。
 package workflow
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"unicode/utf8"
-)
-
-// Stage 表示工作台固定封闭的流程阶段。
-type Stage string
-
-const (
-	Intake   Stage = "intake"
-	Plan     Stage = "plan"
-	Build    Stage = "build"
-	Verify   Stage = "verify"
-	Review   Stage = "review"
-	Complete Stage = "complete"
 )
 
 // Role 表示工作台中的异构协作角色。
@@ -31,7 +18,6 @@ const (
 
 const (
 	TaskSchemaVersion  = 4
-	RunSchemaVersion   = 4
 	DefaultMaxAttempts = 3
 	MaxAllowedAttempts = 10
 
@@ -54,7 +40,7 @@ type VerifySpec struct {
 	Test    string   `json:"test,omitempty"`
 }
 
-// Task 描述 schema_version = 4 的真实多文件工程任务契约。
+// Task 描述可选后台安全带使用的工程任务值对象。
 type Task struct {
 	SchemaVersion int          `json:"schema_version"`
 	Revision      string       `json:"revision"`
@@ -67,7 +53,7 @@ type Task struct {
 	MaxAttempts   int          `json:"max_attempts,omitempty"`
 }
 
-// EffectiveMaxAttempts 返回实际生效的最大编码尝试次数。
+// EffectiveMaxAttempts 返回实际生效的最大尝试次数。
 func (t Task) EffectiveMaxAttempts() int {
 	if t.MaxAttempts <= 0 {
 		return DefaultMaxAttempts
@@ -81,15 +67,6 @@ func (t Task) EffectiveVerifyKind() string {
 		return VerifyKindCommand
 	}
 	return t.Verify.Kind
-}
-
-// PlanRevision 记录一次 Planner 产出的方案修订与审阅意见。
-type PlanRevision struct {
-	Revision       int    `json:"revision"`
-	PlannerProfile string `json:"planner_profile"`
-	Artifact       string `json:"artifact"`
-	Feedback       string `json:"feedback,omitempty"`
-	Confirmed      bool   `json:"confirmed,omitempty"`
 }
 
 // ReviewIssue 表示 Reviewer 提出的一条可执行审查问题。
@@ -124,44 +101,6 @@ type Report struct {
 	Outcome  string `json:"outcome"`
 	Reason   string `json:"reason"`
 	Evidence string `json:"evidence"`
-}
-
-// Attempt 记录单轮 Builder 提交、独立验收报告及可选 Reviewer 审查报告。
-type Attempt struct {
-	Key            Key           `json:"key"`
-	BuilderProfile string        `json:"builder_profile"`
-	Report         *Report       `json:"report,omitempty"`
-	Review         *ReviewReport `json:"review,omitempty"`
-}
-
-// Event 记录工作台状态机的一条不可变转移事件。
-type Event struct {
-	Role      string `json:"role"`
-	Decision  string `json:"decision"`
-	Candidate string `json:"candidate,omitempty"`
-	Evidence  string `json:"evidence,omitempty"`
-}
-
-// Run 表示 schema_version = 4 的工作台运行快照。
-type Run struct {
-	SchemaVersion int            `json:"schema_version"`
-	Mode          string         `json:"mode"`
-	Draft         bool           `json:"draft,omitempty"`
-	Stage         Stage          `json:"stage"`
-	Gate          Gate           `json:"gate,omitempty"`
-	Brief         string         `json:"brief"`
-	Acceptance    string         `json:"acceptance"`
-	RunID         string         `json:"run_id,omitempty"`
-	SpecSHA256    string         `json:"spec_sha256,omitempty"`
-	BaseSHA       string         `json:"base_sha,omitempty"`
-	Candidate     string         `json:"candidate,omitempty"`
-	Roles         RoleBindings   `json:"roles"`
-	MaxAttempts   int            `json:"max_attempts"`
-	PlanRevisions []PlanRevision `json:"plan_revisions,omitempty"`
-	Attempts      []Attempt      `json:"attempts,omitempty"`
-	Events        []Event        `json:"events,omitempty"`
-	StopReason    string         `json:"stop_reason,omitempty"`
-	task          Task
 }
 
 func validHex(s string, n int) bool {
@@ -206,7 +145,7 @@ func ValidateScopePath(p string) error {
 	return nil
 }
 
-// ValidateTask 校验 v4 任务契约版本、摘要、基线提交、角色绑定、范围白名单与验收规格。
+// ValidateTask 校验可选后台安全带的任务契约版本、摘要、基线提交、角色绑定、范围白名单与验收规格。
 func ValidateTask(task Task, runID, digest string) error {
 	if task.SchemaVersion != TaskSchemaVersion || !validHex(digest, 64) || !validHex(task.BaseSHA, 40) {
 		return fmt.Errorf("invalid task schema version (%d), digest or base SHA", task.SchemaVersion)
@@ -270,26 +209,5 @@ func ValidateReviewReport(rep ReviewReport) error {
 	if strings.TrimSpace(rep.Summary) == "" {
 		return fmt.Errorf("review summary is required")
 	}
-	return nil
-}
-
-func isFailureStopReason(reason string) bool {
-	switch reason {
-	case "timeout", "idle_timeout", "ceiling_timeout", "process", "build_error", "incomplete", "evidence", "drift", "input", "git", "executor", "protocol", "scope_violation":
-		return true
-	default:
-		return false
-	}
-}
-
-func (r *Run) advance(expected, next Stage, event Event) error {
-	if err := r.activeWorkbench(); err != nil {
-		return err
-	}
-	if r.Stage != expected {
-		return fmt.Errorf("stage %q does not accept %q (requires %q)", r.Stage, event.Decision, expected)
-	}
-	r.Stage = next
-	r.Events = append(slices.Clip(r.Events), event)
 	return nil
 }

@@ -9,7 +9,7 @@ interface CommandPaletteProps {
   commands: CommandContribution[];
   projects: ProjectGroup[];
   hasProject: boolean;
-  hasRun: boolean;
+  hasSession: boolean;
   onRunCommand: (commandId: string) => void;
   onSelectProject: (repo: string) => void;
 }
@@ -20,7 +20,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   commands,
   projects,
   hasProject,
-  hasRun,
+  hasSession,
   onRunCommand,
   onSelectProject
 }) => {
@@ -39,7 +39,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const visibleCommands = commands.filter((cmd) => {
     if (!cmd.when || cmd.when === "always") return true;
     if (cmd.when === "hasProject") return hasProject;
-    if (cmd.when === "hasRun") return hasRun;
+    if (cmd.when === "hasSession") return hasSession;
     return true;
   });
 

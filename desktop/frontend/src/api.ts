@@ -6,50 +6,28 @@ import type {
   AgentsResponse,
   CancelResponse,
   CommitDetailResponse,
-  ConfirmPlanRequest,
   CreateSessionRequest,
   DiagLogAckResponse,
   DiagLogEntry,
   DiagLogExportResponse,
   DiagLogResponse,
-  DialogueResponse,
-  DiffRequest,
   DiffResponse,
-  DigestResponse,
   DiscardWorkingTreeFileRequest,
   DismissBranchProposalRequest,
-  DispatchWorkerRequest,
-  DispatchWorkerResponse,
   ExtensionsResponse,
   FileContentResponse,
   GitGraphResponse,
-  InitDraftRequest,
-  InitRequest,
   LaunchBranchProposalRequest,
-  ListRunsRequest,
-  LogRequest,
-  LogResponse,
   OpenTerminalRequest,
   PathResponse,
-  PlanRequest,
-  ProgressEvent,
   ProjectResponse,
+  ProjectsResponse,
   ReadFileRequest,
   RepoDiffRequest,
   RepoResponse,
-  ReturnPlanRequest,
-  ReturnRequest,
   RoleBindings,
-  RoleMessageRequest,
-  RoleMessageResponse,
-  RunArtifactsResponse,
-  RunResponse,
-  RunSessionVerifyRequest,
-  RunSessionVerifyResponse,
   RunTributaryVerifyRequest,
   RunTributaryVerifyResponse,
-  RunsResponse,
-  RunView,
   SendSessionMessageRequest,
   SendSessionMessageResponse,
   SendTributaryMessageRequest,
@@ -59,22 +37,12 @@ import type {
   SessionsListResponse,
   SessionView,
   SettingsResponse,
-  SpecPreviewResponse,
   StartTributaryRequest,
   StartTributaryResponse,
-  StepRequest,
-  StreamEvent,
-  StreamEventsResponse,
-  SuggestRunDirRequest,
-  SuggestRunDirResponse,
-  Task,
   TerminalCapabilitiesResponse,
   TerminalLaunchResponse,
   TributaryResponse,
   TributaryView,
-  UnlockRequest,
-  UnlockResponse,
-  UpdateDraftRequest,
   UpdateSettingsRequest,
   WorkingTreeDiffRequest,
   WorkingTreeDiffResponse,
@@ -86,7 +54,10 @@ import type {
 const SERVICE = "github.com/ROM4n2/defensive-flow/desktop/bridge.WorkbenchService";
 
 function isWailsRuntimeAvailable(): boolean {
-  return typeof window !== "undefined" && Boolean((window as unknown as { wails?: unknown }).wails || (window as unknown as { _wails?: unknown })._wails);
+  return (
+    typeof window !== "undefined" &&
+    Boolean((window as unknown as { wails?: unknown }).wails || (window as unknown as { _wails?: unknown })._wails)
+  );
 }
 
 async function invoke<T>(method: string, ...args: unknown[]): Promise<T> {
@@ -120,71 +91,40 @@ export const workbenchApi = {
     invoke<AgentsCatalogResponse>("DeleteCustomAgent", id),
   updateDefaultRoles: (roles: RoleBindings) =>
     invoke<AgentsCatalogResponse>("UpdateDefaultRoles", roles),
-  readDialogue: (runDir: string) => invoke<DialogueResponse>("ReadDialogue", runDir),
-  sendRoleMessage: (req: RoleMessageRequest) =>
-    invoke<RoleMessageResponse>("SendRoleMessage", req),
-  listWorkspaceFiles: (req: WorkspaceFilesRequest) =>
-    invoke<WorkspaceFilesResponse>("ListWorkspaceFiles", req),
-  readWorkspaceFile: (req: ReadFileRequest) =>
-    invoke<FileContentResponse>("ReadWorkspaceFile", req),
-  listRunArtifacts: (runDir: string) =>
-    invoke<RunArtifactsResponse>("ListRunArtifacts", runDir),
-  readStreamEvents: (runDir: string, offset = 0, limit = 200) =>
-    invoke<StreamEventsResponse>("ReadStreamEvents", runDir, offset, limit),
-  readGitGraph: (runDir: string, limit = 80) =>
-    invoke<GitGraphResponse>("ReadGitGraph", runDir, limit),
+  listProjects: (repoFilter = "") => invoke<ProjectsResponse>("ListProjects", repoFilter),
+  addProject: (repoPath: string) => invoke<ProjectResponse>("AddProject", repoPath),
+  removeProject: (repoPath: string) => invoke<SettingsResponse>("RemoveProject", repoPath),
+  inspectProject: (repoPath: string) => invoke<ProjectResponse>("InspectProject", repoPath),
+  inspectRepo: (repo: string) => invoke<RepoResponse>("InspectRepo", repo),
+  getSettings: () => invoke<SettingsResponse>("GetSettings"),
+  updateSettings: (req: UpdateSettingsRequest) =>
+    invoke<SettingsResponse>("UpdateSettings", req),
+  listExtensions: () => invoke<ExtensionsResponse>("ListExtensions"),
+  pickDirectory: (title: string) => invoke<PathResponse>("PickDirectory", title),
   getTerminalCapabilities: () =>
     invoke<TerminalCapabilitiesResponse>("GetTerminalCapabilities"),
   openWorktreeTerminal: (req: OpenTerminalRequest) =>
     invoke<TerminalLaunchResponse>("OpenWorktreeTerminal", req),
-  inspect: (runPath: string) => invoke<RunResponse>("Inspect", runPath),
-  listRuns: (req: ListRunsRequest = {}) => invoke<RunsResponse>("ListRuns", req),
-  forgetRun: (runDir: string) => invoke<SettingsResponse>("ForgetRun", runDir),
-  getSettings: () => invoke<SettingsResponse>("GetSettings"),
-  updateSettings: (req: UpdateSettingsRequest) =>
-    invoke<SettingsResponse>("UpdateSettings", req),
-  suggestRunDir: (req: SuggestRunDirRequest) =>
-    invoke<SuggestRunDirResponse>("SuggestRunDir", req),
-  inspectRepo: (repo: string) => invoke<RepoResponse>("InspectRepo", repo),
-  previewSpecFile: (specPath: string) =>
-    invoke<SpecPreviewResponse>("PreviewSpecFile", specPath),
-  computeTaskDigest: (task: Task) =>
-    invoke<DigestResponse>("ComputeTaskDigest", task),
-  init: (req: InitRequest) => invoke<RunResponse>("Init", req),
-  runPlan: (req: PlanRequest) => invoke<RunResponse>("RunPlan", req),
-  confirmPlan: (req: ConfirmPlanRequest) => invoke<RunResponse>("ConfirmPlan", req),
-  returnPlan: (req: ReturnPlanRequest) => invoke<RunResponse>("ReturnPlan", req),
-  executeStep: (req: StepRequest) => invoke<RunResponse>("ExecuteStep", req),
-  cancelStep: (runDir: string) => invoke<CancelResponse>("CancelStep", runDir),
-  confirmDelivery: (runDir: string, candidateSHA: string) =>
-    invoke<RunResponse>("ConfirmDelivery", runDir, candidateSHA),
-  returnCandidate: (req: ReturnRequest) =>
-    invoke<RunResponse>("ReturnCandidate", req),
-  readLog: (req: LogRequest) => invoke<LogResponse>("ReadLog", req),
-  readPlanArtifact: (runDir: string, revision: number) =>
-    invoke<LogResponse>("ReadPlanArtifact", runDir, revision),
-  readCandidateDiff: (req: DiffRequest) => invoke<DiffResponse>("ReadCandidateDiff", req),
-  unlock: (req: UnlockRequest) => invoke<UnlockResponse>("Unlock", req),
-  pickDirectory: (title: string) => invoke<PathResponse>("PickDirectory", title),
-  pickSpecFile: (title: string) => invoke<PathResponse>("PickSpecFile", title),
+  listWorkspaceFiles: (req: WorkspaceFilesRequest) =>
+    invoke<WorkspaceFilesResponse>("ListWorkspaceFiles", req),
+  readWorkspaceFile: (req: ReadFileRequest) =>
+    invoke<FileContentResponse>("ReadWorkspaceFile", req),
+  writeWorkspaceFile: (req: WriteFileRequest) =>
+    invoke<FileContentResponse>("WriteWorkspaceFile", req),
+  readRepoGitGraph: (repo: string, limit = 80) =>
+    invoke<GitGraphResponse>("ReadRepoGitGraph", repo, limit),
+  readCommitDetail: (repo: string, sha: string) =>
+    invoke<CommitDetailResponse>("ReadCommitDetail", repo, sha),
+  readWorkingTreeDiff: (req: WorkingTreeDiffRequest) =>
+    invoke<WorkingTreeDiffResponse>("ReadWorkingTreeDiff", req),
+  discardWorkingTreeFile: (req: DiscardWorkingTreeFileRequest) =>
+    invoke<WorkingTreeDiffResponse>("DiscardWorkingTreeFile", req),
+  readRepoDiff: (req: RepoDiffRequest) =>
+    invoke<DiffResponse>("ReadRepoDiff", req),
   recordClientLog: (entry: DiagLogEntry) =>
     invoke<DiagLogAckResponse>("RecordClientLog", entry),
   readDiagLog: (limit = 100) => invoke<DiagLogResponse>("ReadDiagLog", limit),
   exportDiagLog: (destPath = "") => invoke<DiagLogExportResponse>("ExportDiagLog", destPath),
-  addProject: (repoPath: string) => invoke<ProjectResponse>("AddProject", repoPath),
-  removeProject: (repoPath: string) => invoke<SettingsResponse>("RemoveProject", repoPath),
-  inspectProject: (repoPath: string) => invoke<ProjectResponse>("InspectProject", repoPath),
-  initDraft: (req: InitDraftRequest) => invoke<RunResponse>("InitDraft", req),
-  updateDraft: (req: UpdateDraftRequest) => invoke<RunResponse>("UpdateDraft", req),
-  listExtensions: () => invoke<ExtensionsResponse>("ListExtensions"),
-  readRepoGitGraph: (repo: string, limit = 80) =>
-    invoke<GitGraphResponse>("ReadRepoGitGraph", repo, limit),
-  readCommitDetail: (repo: string, runDir: string, sha: string) =>
-    invoke<CommitDetailResponse>("ReadCommitDetail", repo, runDir, sha),
-  deleteRun: (runDir: string, deleteDisk = true) =>
-    invoke<SettingsResponse>("DeleteRun", runDir, deleteDisk),
-  writeWorkspaceFile: (req: WriteFileRequest) =>
-    invoke<FileContentResponse>("WriteWorkspaceFile", req),
   createSession: (req: CreateSessionRequest) =>
     invoke<SessionResponse>("CreateSession", req),
   listSessions: (repoFilter = "") =>
@@ -197,10 +137,6 @@ export const workbenchApi = {
     invoke<CancelResponse>("CancelSessionTurn", sessionId),
   deleteSession: (sessionId: string) =>
     invoke<CancelResponse>("DeleteSession", sessionId),
-  dispatchWorker: (req: DispatchWorkerRequest) =>
-    invoke<DispatchWorkerResponse>("DispatchWorker", req),
-  runSessionVerify: (req: RunSessionVerifyRequest) =>
-    invoke<RunSessionVerifyResponse>("RunSessionVerify", req),
   startTributary: (req: StartTributaryRequest) =>
     invoke<StartTributaryResponse>("StartTributary", req),
   inspectTributary: (sessionId: string, tribId: string) =>
@@ -216,56 +152,8 @@ export const workbenchApi = {
   launchBranchProposal: (req: LaunchBranchProposalRequest) =>
     invoke<StartTributaryResponse>("LaunchBranchProposal", req),
   dismissBranchProposal: (req: DismissBranchProposalRequest) =>
-    invoke<SessionResponse>("DismissBranchProposal", req),
-  readWorkingTreeDiff: (req: WorkingTreeDiffRequest) =>
-    invoke<WorkingTreeDiffResponse>("ReadWorkingTreeDiff", req),
-  discardWorkingTreeFile: (req: DiscardWorkingTreeFileRequest) =>
-    invoke<WorkingTreeDiffResponse>("DiscardWorkingTreeFile", req),
-  readRepoDiff: (req: RepoDiffRequest) =>
-    invoke<DiffResponse>("ReadRepoDiff", req)
+    invoke<SessionResponse>("DismissBranchProposal", req)
 };
-
-export function onProgressEvent(handler: (ev: ProgressEvent) => void): () => void {
-  if (!isWailsRuntimeAvailable()) return () => {};
-  try {
-    return Events.On("workbench:progress", (event) => {
-      const payload = Array.isArray(event.data) ? event.data[0] : event.data;
-      if (payload && typeof payload === "object") {
-        handler(payload as ProgressEvent);
-      }
-    });
-  } catch {
-    return () => {};
-  }
-}
-
-export function onUpdatedEvent(handler: (view: RunView) => void): () => void {
-  if (!isWailsRuntimeAvailable()) return () => {};
-  try {
-    return Events.On("workbench:updated", (event) => {
-      const payload = Array.isArray(event.data) ? event.data[0] : event.data;
-      if (payload && typeof payload === "object") {
-        handler(payload as RunView);
-      }
-    });
-  } catch {
-    return () => {};
-  }
-}
-
-export function onStreamEvent(handler: (ev: StreamEvent) => void): () => void {
-  if (!isWailsRuntimeAvailable()) return () => {};
-  try {
-    return Events.On("workbench:stream", (event) => {
-      const payload = Array.isArray(event.data) ? event.data[0] : event.data;
-      if (payload && typeof payload === "object") {
-        handler(payload as StreamEvent);
-      }
-    });
-  } catch {
-    return () => {};
-  }
-}
 
 export function onSessionDeltaEvent(handler: (ev: SessionDeltaEvent) => void): () => void {
   if (!isWailsRuntimeAvailable()) return () => {};
