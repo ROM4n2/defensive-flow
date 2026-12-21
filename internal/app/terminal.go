@@ -21,9 +21,10 @@ type TerminalCapabilities struct {
 	PluginID                  string `json:"plugin_id,omitempty"`
 }
 
-// OpenTerminalRequest 请求在目标运行的工作树或源仓库中打开终端。
+// OpenTerminalRequest 请求在目标运行的工作树、关联源仓库或直接指定的项目仓库中打开终端。
 type OpenTerminalRequest struct {
-	RunDir string `json:"run_dir"`
+	RunDir string `json:"run_dir,omitempty"`
+	Repo   string `json:"repo,omitempty"`
 	Target string `json:"target,omitempty"` // "worktree"（默认）| "repo"
 }
 
@@ -150,8 +151,19 @@ func (s *Service) GetTerminalCapabilities() TerminalCapabilities {
 	return s.terminal.Capabilities()
 }
 
-// OpenWorktreeTerminal 严格校验运行目录与目标路径后，通过 TerminalPort 打开隔离工作树或源仓库终端。
+// OpenWorktreeTerminal 严格校验运行目录（或项目仓库）与目标路径后，通过 TerminalPort 打开外部终端。
 func (s *Service) OpenWorktreeTerminal(ctx context.Context, req OpenTerminalRequest) (TerminalLaunchResult, error) {
+	if strings.TrimSpace(req.RunDir) == "" && strings.TrimSpace(req.Repo) != "" {
+		repoInfo, err := s.workspaces.InspectRepo(ctx, req.Repo)
+		if err != nil {
+			return TerminalLaunchResult{}, appErr("git", "项目仓库不可访问", err.Error(), req.Repo, false)
+		}
+		canonDir, err := canonicalPath(repoInfo.Root)
+		if err != nil {
+			return TerminalLaunchResult{}, appErr("input", "目标目录不可访问", err.Error(), repoInfo.Root, false)
+		}
+		return s.terminal.OpenWorktree(ctx, canonDir)
+	}
 	resolvedDir, _, err := resolveRunPaths(req.RunDir)
 	if err != nil {
 		return TerminalLaunchResult{}, err

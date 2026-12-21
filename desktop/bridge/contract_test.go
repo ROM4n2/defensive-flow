@@ -362,3 +362,151 @@ func TestWorkbenchServiceStreamGraphAndTerminalContracts(t *testing.T) {
 		t.Fatalf("OpenWorktreeTerminal failed: %+v", launch)
 	}
 }
+
+func TestWorkbenchServiceSuggestThenInitContract(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("DFS_FLOW_CONFIG_DIR", filepath.Join(base, "config"))
+	t.Setenv("DFS_FLOW_RUNS_DIR", filepath.Join(base, "runs"))
+
+	repo, _, task := makeDesktopFixture(t)
+	wb, _, _ := newContractService(t)
+
+	sugg := wb.SuggestRunDir(app.SuggestRunDirRequest{Repo: repo})
+	if sugg.Error != nil || sugg.Suggestion == nil || sugg.Suggestion.RunDir == "" {
+		t.Fatalf("SuggestRunDir failed: %+v", sugg)
+	}
+	initRes := wb.Init(app.InitRequest{Repo: repo, OutDir: sugg.Suggestion.RunDir, Task: &task})
+	if initRes.Error != nil || initRes.View == nil {
+		t.Fatalf("Init with SuggestRunDir.RunDir (%q) failed: %+v", sugg.Suggestion.RunDir, initRes)
+	}
+}
+
+func TestWorkbenchServiceDiagLogContract(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("DFS_FLOW_CONFIG_DIR", filepath.Join(base, "config"))
+	t.Setenv("DFS_FLOW_RUNS_DIR", filepath.Join(base, "runs"))
+
+	wb, _, _ := newContractService(t)
+
+	// 触发一次失败的 Init（缺少 repo），确认桥接层自动落盘诊断日志。
+	failed := wb.Init(app.InitRequest{})
+	if failed.Error == nil {
+		t.Fatalf("expected Init without repo to fail")
+	}
+	ack := wb.RecordClientLog(app.DiagLogEntry{
+		Source:  "frontend",
+		Op:      "window.error",
+		OK:      false,
+		Message: "simulated frontend failure",
+	})
+	if !ack.Recorded {
+		t.Fatalf("expected RecordClientLog to return recorded=true")
+	}
+
+	readRes := wb.ReadDiagLog(50)
+	if readRes.Error != nil || readRes.Log == nil {
+		t.Fatalf("ReadDiagLog failed: %+v", readRes)
+	}
+	if readRes.Log.ErrorCount < 2 || len(readRes.Log.Entries) < 2 {
+		t.Fatalf("expected at least 2 error entries, got %+v", readRes.Log)
+	}
+
+	var sawInit, sawFrontend bool
+	for _, entry := range readRes.Log.Entries {
+		if entry.Source == "bridge" && entry.Op == "Init" && !entry.OK && entry.Code == "input" {
+			sawInit = true
+		}
+		if entry.Source == "frontend" && entry.Op == "window.error" && !entry.OK {
+			sawFrontend = true
+		}
+	}
+	if !sawInit || !sawFrontend {
+		t.Fatalf("expected both bridge Init error and frontend error, got %+v", readRes.Log.Entries)
+	}
+
+	expRes := wb.ExportDiagLog("")
+	if expRes.Error != nil || expRes.Export == nil || expRes.Export.EntryCount < 2 {
+		t.Fatalf("ExportDiagLog failed: %+v", expRes)
+	}
+	if _, err := os.Stat(expRes.Export.ExportPath); err != nil {
+		t.Fatalf("expected exported diag file to exist: %v", err)
+	}
+}
+
+func TestWorkbenchServiceProjectFirstDraftFlowContract(t *testing.T) {
+	installBridgeFakeCodex(t, "ok")
+	base := t.TempDir()
+	t.Setenv("DFS_FLOW_CONFIG_DIR", filepath.Join(base, "config"))
+	t.Setenv("DFS_FLOW_RUNS_DIR", filepath.Join(base, "runs"))
+
+	repo, _, _ := makeDesktopFixture(t)
+	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module example.com/proj\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wb, _, _ := newContractService(t)
+
+	// 1. AddProject 注册空项目并探测技术栈。
+	proj := wb.AddProject(repo)
+	if proj.Error != nil || proj.Project == nil || !proj.Project.Registered || proj.Project.Profile.Stack != "go" {
+		t.Fatalf("AddProject failed: %+v", proj)
+	}
+	listed := wb.ListRuns(app.ListRunsRequest{})
+	if listed.Error != nil || listed.Result == nil || len(listed.Result.Projects) != 1 || !listed.Result.Projects[0].Registered {
+		t.Fatalf("expected registered empty project in ListRuns: %+v", listed)
+	}
+
+	// 2. 项目级 Git Graph 无需先建任务。
+	gv := wb.ReadRepoGitGraph(repo, 20)
+	if gv.Error != nil || gv.Graph == nil || len(gv.Graph.Nodes) == 0 {
+		t.Fatalf("ReadRepoGitGraph failed: %+v", gv)
+	}
+
+	// 3. InitDraft 零表单开启草稿态（使用测试桩注册的 codex-cli）。
+	roles := workflow.RoleBindings{Planner: "codex-cli", Builder: "codex-cli", Reviewer: "codex-cli"}
+	draftRes := wb.InitDraft(app.InitDraftRequest{Repo: repo, Brief: "实现项目首页", Roles: &roles})
+	if draftRes.Error != nil || draftRes.View == nil || draftRes.View.ContractFrozen {
+		t.Fatalf("InitDraft failed: %+v", draftRes)
+	}
+	if _, err := os.Stat(filepath.Join(draftRes.View.RunDir, "task.json")); !os.IsNotExist(err) {
+		t.Fatalf("draft must not write task.json before freeze, err=%v", err)
+	}
+
+	// 4. 规划后内联补全验收标准并冻结契约。
+	if planRes := wb.RunPlan(app.PlanRequest{RunDir: draftRes.View.RunDir}); planRes.Error != nil || planRes.View == nil {
+		t.Fatalf("RunPlan on draft failed: %+v", planRes)
+	}
+	confirmRes := wb.ConfirmPlan(app.ConfirmPlanRequest{
+		RunDir:     draftRes.View.RunDir,
+		Brief:      "实现项目首页",
+		Acceptance: "全部测试通过",
+		Verify:     &workflow.VerifySpec{Kind: workflow.VerifyKindCommand, Command: []string{"go", "test", "./..."}},
+	})
+	if confirmRes.Error != nil || confirmRes.View == nil || !confirmRes.View.ContractFrozen || confirmRes.View.Stage != workflow.Build {
+		t.Fatalf("ConfirmPlan freeze failed: %+v", confirmRes)
+	}
+
+	// 5. 扩展注册表返回核心面板与命令。
+	ext := wb.ListExtensions()
+	if ext.Error != nil || ext.Catalog == nil || len(ext.Catalog.Panels) == 0 || len(ext.Catalog.Commands) == 0 {
+		t.Fatalf("ListExtensions failed: %+v", ext)
+	}
+
+	// 6. RemoveProject 不删除磁盘仓库。
+	if rm := wb.RemoveProject(repo); rm.Error != nil {
+		t.Fatalf("RemoveProject failed: %+v", rm)
+	}
+	if _, err := os.Stat(repo); err != nil {
+		t.Fatalf("RemoveProject must not delete repo: %v", err)
+	}
+
+	// 7. ReadCommitDetail 与 DeleteRun 契约验证。
+	if det := wb.ReadCommitDetail(repo, "", gv.Graph.HeadSHA); det.Error != nil || det.Detail == nil || det.Detail.SHA == "" {
+		t.Fatalf("ReadCommitDetail failed: %+v", det)
+	}
+	if del := wb.DeleteRun(draftRes.View.RunDir, true); del.Error != nil {
+		t.Fatalf("DeleteRun failed: %+v", del)
+	}
+	if _, err := os.Stat(draftRes.View.RunDir); !os.IsNotExist(err) {
+		t.Fatalf("expected deleted run dir removed from disk, got err=%v", err)
+	}
+}

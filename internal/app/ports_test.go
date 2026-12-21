@@ -36,6 +36,9 @@ func (f fakeWS) ReadCommitDiff(context.Context, string, string, string, workspac
 func (f fakeWS) ReadCommitGraph(context.Context, string, workspace.GraphOptions) (workspace.CommitGraphResult, error) {
 	return workspace.CommitGraphResult{}, nil
 }
+func (f fakeWS) ReadCommitDetail(context.Context, string, string, int64) (workspace.CommitDetail, error) {
+	return workspace.CommitDetail{}, nil
+}
 
 type fakeSess struct {
 	root   string

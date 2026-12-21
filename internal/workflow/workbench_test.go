@@ -311,3 +311,52 @@ func TestWorkbenchV4ReturnCandidateAndBlockedAndSetReviewer(t *testing.T) {
 	}
 	unchanged(t, &r, func() error { return r.ConfirmDelivery(b) })
 }
+
+func TestWorkbenchDraftDeferredFreezeFlow(t *testing.T) {
+	roles := RoleBindings{Planner: "claude-cli", Builder: "codex-cli", Reviewer: "claude-cli"}
+	base := strings.Repeat("1", 40)
+
+	// 草稿态允许空 brief，但必须有合法 runID、baseSHA 与角色。
+	r, err := NewDraftWorkbench("run-draft-1", base, "", roles, 0)
+	if err != nil {
+		t.Fatalf("NewDraftWorkbench failed: %v", err)
+	}
+	if !r.Draft || r.Stage != Intake || r.SpecSHA256 != "" || r.MaxAttempts != DefaultMaxAttempts {
+		t.Fatalf("unexpected draft initial state: %+v", r)
+	}
+
+	// 草稿态下禁止直接编码或无契约确认。
+	unchanged(t, &r, func() error { _, err := r.BeginAttempt(a, "codex-cli"); return err })
+	unchanged(t, &r, func() error { return r.ConfirmPlan("no freeze") })
+
+	if _, err := r.RecordPlan("claude-cli", "plan/rev-1.md"); err != nil {
+		t.Fatalf("RecordPlan on draft failed: %v", err)
+	}
+	if r.Stage != Plan || r.Gate != GateConfirmPlan || !r.Draft {
+		t.Fatalf("expected draft in plan/confirm_plan: %+v", r)
+	}
+	requireOK(t, r.ReturnPlan("补全边界条件"))
+	if _, err := r.RecordPlan("claude-cli", "plan/rev-2.md"); err != nil {
+		t.Fatalf("RecordPlan rev-2 on draft failed: %v", err)
+	}
+
+	// 仍不可绕过 FreezeAndConfirmPlan。
+	unchanged(t, &r, func() error { return r.ConfirmPlan("skip freeze") })
+
+	// 冻结契约并推进到 build。
+	task := v4TaskFixture()
+	task.BaseSHA = base
+	digest := strings.Repeat("a", 64)
+	requireOK(t, r.FreezeAndConfirmPlan(task, digest, "approved"))
+	if r.Draft || r.Stage != Build || r.Gate != GateNone || r.SpecSHA256 != digest || r.Brief != task.Brief {
+		t.Fatalf("unexpected frozen run state: %+v", r)
+	}
+
+	// 冻结后禁止再次冻结，且可正常开始编码尝试。
+	unchanged(t, &r, func() error { return r.FreezeAndConfirmPlan(task, digest, "again") })
+	k, err := r.BeginAttempt(b, "codex-cli")
+	requireOK(t, err)
+	if k.SpecSHA256 != digest || k.Attempt != 1 {
+		t.Fatalf("unexpected attempt key after freeze: %+v", k)
+	}
+}

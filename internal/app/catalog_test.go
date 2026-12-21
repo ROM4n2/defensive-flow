@@ -332,6 +332,70 @@ func TestCatalogCorruptIndexReturnsEvidenceErrorWithoutOverwrite(t *testing.T) {
 	}
 }
 
+func TestSuggestRunDirFeedsInitDirectlyAndNestedExplicitOutDir(t *testing.T) {
+	repo, _, task := makeRepoFixture(t)
+	svc, _, runsDir := newIsolatedCatalogService(t)
+	ctx := t.Context()
+
+	// 确保默认运行根目录及仓库子目录均不存在，复现首次对新仓库新建任务的真实场景。
+	if _, err := os.Stat(runsDir); !os.IsNotExist(err) {
+		t.Fatalf("expected fresh non-existent runsDir %q, got err=%v", runsDir, err)
+	}
+
+	// Case A: SuggestRunDir 返回的建议路径直接传给 Init.OutDir 必须成功。
+	sugg, err := svc.SuggestRunDir(ctx, SuggestRunDirRequest{Repo: repo})
+	if err != nil {
+		t.Fatalf("SuggestRunDir failed: %v", err)
+	}
+	v1, err := svc.Init(ctx, InitRequest{Repo: repo, OutDir: sugg.RunDir, Task: &task})
+	if err != nil {
+		t.Fatalf("Init with SuggestRunDir.RunDir (%q) failed: %v", sugg.RunDir, err)
+	}
+	if normalizeCatalogPath(v1.RunDir) != normalizeCatalogPath(sugg.RunDir) {
+		t.Fatalf("expected run dir %q, got %q", sugg.RunDir, v1.RunDir)
+	}
+
+	// Case B: 显式传入多层不存在的父目录也应自动创建。
+	nestedOut := filepath.Join(t.TempDir(), "lvl1", "lvl2", "run-a")
+	v2, err := svc.Init(ctx, InitRequest{Repo: repo, OutDir: nestedOut, Task: &task})
+	if err != nil {
+		t.Fatalf("Init with nested non-existent OutDir (%q) failed: %v", nestedOut, err)
+	}
+	if normalizeCatalogPath(v2.RunDir) != normalizeCatalogPath(nestedOut) {
+		t.Fatalf("expected nested run dir %q, got %q", nestedOut, v2.RunDir)
+	}
+
+	// Case C: 安全边界 —— 指向源仓库内部的不存在多层目录必须被拒绝，且绝不能在仓库内建目录。
+	ghostParent := filepath.Join(repo, "ghost-parent")
+	insideOut := filepath.Join(ghostParent, "run-inside")
+	if _, err := svc.Init(ctx, InitRequest{Repo: repo, OutDir: insideOut, Task: &task}); err == nil {
+		t.Fatalf("expected Init to reject OutDir inside repo %q", insideOut)
+	} else {
+		var appE *AppError
+		if !isAppError(err, &appE) || appE.Code != "input" || appE.SuggestedAction != ActionFixInput {
+			t.Fatalf("unexpected error classification: %+v", err)
+		}
+	}
+	if _, err := os.Stat(ghostParent); !os.IsNotExist(err) {
+		t.Fatalf("must not create directory inside repo before overlap check, got stat err=%v", err)
+	}
+
+	// Case D: 祖先路径是普通文件时必须返回 input 错误。
+	tmpFile := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(tmpFile, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fileAncestorOut := filepath.Join(tmpFile, "sub", "run")
+	if _, err := svc.Init(ctx, InitRequest{Repo: repo, OutDir: fileAncestorOut, Task: &task}); err == nil {
+		t.Fatalf("expected Init to reject OutDir under regular file %q", fileAncestorOut)
+	} else {
+		var appE *AppError
+		if !isAppError(err, &appE) || appE.Code != "input" {
+			t.Fatalf("unexpected error classification for file ancestor: %+v", err)
+		}
+	}
+}
+
 func isAppError(err error, target **AppError) bool {
 	appE, ok := err.(*AppError)
 	if ok && target != nil {

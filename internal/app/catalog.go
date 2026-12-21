@@ -50,12 +50,14 @@ type RecentEntry struct {
 	Pinned       bool      `json:"pinned,omitempty"`
 }
 
-// RunIndex 描述本地版本化工作台索引与用户目录偏好。
+// RunIndex 描述本地版本化工作台索引、已注册项目与用户目录偏好。
 type RunIndex struct {
-	SchemaVersion  int           `json:"schema_version"`
-	DefaultRunsDir string        `json:"default_runs_dir,omitempty"`
-	ScanRoots      []string      `json:"scan_roots,omitempty"`
-	Entries        []RecentEntry `json:"entries,omitempty"`
+	SchemaVersion  int            `json:"schema_version"`
+	DefaultRunsDir string         `json:"default_runs_dir,omitempty"`
+	ScanRoots      []string       `json:"scan_roots,omitempty"`
+	Projects       []ProjectEntry `json:"projects,omitempty"`
+	HiddenRuns     []string       `json:"hidden_runs,omitempty"`
+	Entries        []RecentEntry  `json:"entries,omitempty"`
 }
 
 // WorkbenchSettings 返回给前端与 CLI 的工作台目录偏好视图。
@@ -97,7 +99,7 @@ type RunSummary struct {
 	Error          *AppError             `json:"error,omitempty"`
 }
 
-// ProjectGroup 按源仓库路径聚合运行摘要，直接支撑左侧栏 Project -> Run 树状视图。
+// ProjectGroup 按源仓库路径聚合运行摘要，直接支撑左侧栏 Project -> Run 树状视图（含空注册项目）。
 type ProjectGroup struct {
 	Repo           string       `json:"repo"`
 	RepoName       string       `json:"repo_name"`
@@ -105,6 +107,8 @@ type ProjectGroup struct {
 	NeedsAttention int          `json:"needs_attention"`
 	Running        int          `json:"running"`
 	Completed      int          `json:"completed"`
+	Registered     bool         `json:"registered,omitempty"`
+	Profile        *RepoProfile `json:"profile,omitempty"`
 	LatestActivity time.Time    `json:"latest_activity,omitzero"`
 }
 
@@ -587,6 +591,15 @@ func (s *Service) recordRecentRun(runDir, repo string) {
 		})
 	}
 	idx.Entries = pruneRecentEntries(idx.Entries)
+	if len(idx.HiddenRuns) > 0 {
+		filtered := make([]string, 0, len(idx.HiddenRuns))
+		for _, h := range idx.HiddenRuns {
+			if normalizeCatalogPath(h) != key {
+				filtered = append(filtered, h)
+			}
+		}
+		idx.HiddenRuns = filtered
+	}
 	_ = s.indexStore.Save(idx)
 }
 
@@ -630,6 +643,9 @@ func (s *Service) ForgetRun(runDir string) (WorkbenchSettings, error) {
 		next = append(next, e)
 	}
 	idx.Entries = next
+	if !slices.ContainsFunc(idx.HiddenRuns, func(h string) bool { return normalizeCatalogPath(h) == target }) {
+		idx.HiddenRuns = append(idx.HiddenRuns, filepath.Clean(runDir))
+	}
 	if err := s.indexStore.Save(idx); err != nil {
 		return WorkbenchSettings{}, err
 	}
@@ -693,9 +709,18 @@ func (s *Service) ListRuns(ctx context.Context, req ListRunsRequest) (ListRunsRe
 		}
 	}
 
+	hiddenSet := make(map[string]bool, len(idx.HiddenRuns))
+	for _, h := range idx.HiddenRuns {
+		if k := normalizeCatalogPath(h); k != "" {
+			hiddenSet[k] = true
+		}
+	}
 	repoFilter := normalizeCatalogPath(req.Repo)
 	runs := make([]RunSummary, 0, len(order))
 	for _, key := range order {
+		if hiddenSet[key] {
+			continue
+		}
 		c := merged[key]
 		summary := s.summarizeRun(c.runDir, c.repo)
 		summary.LastOpenedAt = c.lastOpenedAt
@@ -734,7 +759,7 @@ func (s *Service) ListRuns(ctx context.Context, req ListRunsRequest) (ListRunsRe
 
 	return ListRunsResult{
 		Runs:     runs,
-		Projects: groupRunsByProject(runs),
+		Projects: s.mergeRegisteredProjects(ctx, idx.Projects, groupRunsByProject(runs), req.Repo),
 		Settings: s.buildSettings(idx),
 	}, nil
 }

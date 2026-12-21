@@ -163,6 +163,30 @@ func loadWorkbench(runDir string) (loadedWorkbench, error) {
 	if s.SchemaVersion != workflow.RunSchemaVersion || s.Mode != "workbench" {
 		return zero, appErr("evidence", "非工作台 v4 运行记录", fmt.Sprintf("schema=%d mode=%s", s.SchemaVersion, s.Mode), runFile, false)
 	}
+	if s.Draft {
+		draft, err := loadDraftFile(runDir)
+		if err != nil {
+			return zero, err
+		}
+		rebuiltRun, err := replayDraftWorkbench(s)
+		if err != nil {
+			return zero, appErr("evidence", "草稿运行记录重放校验失败", err.Error(), runFile, false)
+		}
+		rebuiltSnap := workbenchSnapshot{
+			Run:           rebuiltRun,
+			Repo:          s.Repo,
+			Hashes:        s.Hashes,
+			LastError:     s.LastError,
+			HumanFeedback: s.HumanFeedback,
+			UpdatedAt:     s.UpdatedAt,
+		}
+		rebuiltBytes, err := json.MarshalIndent(rebuiltSnap, "", "  ")
+		if err != nil || !bytes.Equal(data, rebuiltBytes) {
+			return zero, appErr("evidence", "草稿 run.json 快照与重放状态不一致", "", runFile, false)
+		}
+		s.Run = rebuiltRun
+		return loadedWorkbench{runDir: runDir, snap: s, draft: draft}, nil
+	}
 	taskBytes, err := readRegularFile(filepath.Join(runDir, "task.json"))
 	if err != nil {
 		return zero, appErr("evidence", "无法读取 task.json", err.Error(), filepath.Join(runDir, "task.json"), false)
@@ -344,6 +368,46 @@ func stageIndex(stage workflow.Stage) int {
 	}
 }
 
+func replayDraftWorkbench(s workbenchSnapshot) (workflow.Run, error) {
+	r, err := workflow.NewDraftWorkbench(s.RunID, s.BaseSHA, s.Brief, s.Roles, s.MaxAttempts)
+	if err != nil {
+		return workflow.Run{}, err
+	}
+	r.Acceptance = s.Acceptance
+	planIdx := 0
+	for i, ev := range s.Events {
+		switch {
+		case ev.Role == string(workflow.RolePlanner) && ev.Decision == "planned":
+			if planIdx >= len(s.PlanRevisions) {
+				return workflow.Run{}, fmt.Errorf("missing plan revision for event %d", i)
+			}
+			rev := s.PlanRevisions[planIdx]
+			if rev.Artifact != ev.Evidence {
+				return workflow.Run{}, fmt.Errorf("plan revision artifact mismatch at %d", i)
+			}
+			if _, err := r.RecordPlan(rev.PlannerProfile, rev.Artifact); err != nil {
+				return workflow.Run{}, err
+			}
+			planIdx++
+		case ev.Role == "human" && ev.Decision == "plan_returned":
+			if err := r.ReturnPlan(ev.Evidence); err != nil {
+				return workflow.Run{}, err
+			}
+		default:
+			return workflow.Run{}, fmt.Errorf("unexpected draft replay event %d: role=%q decision=%q", i, ev.Role, ev.Decision)
+		}
+	}
+	if planIdx != len(s.PlanRevisions) {
+		return workflow.Run{}, fmt.Errorf("draft plan revision count mismatch (%d/%d)", planIdx, len(s.PlanRevisions))
+	}
+	if s.StopReason != "" && r.StopReason == "" {
+		if err := r.StopWorkbench(s.StopReason); err != nil {
+			return workflow.Run{}, err
+		}
+	}
+	return r, nil
+}
+
 func computeActions(r workflow.Run, lock LockInfo) ActionState {
 	actions := ActionState{
 		CanUnlockStale: lock.Held && lock.Status == LockStale,
@@ -351,12 +415,13 @@ func computeActions(r workflow.Run, lock LockInfo) ActionState {
 	if r.SchemaVersion != workflow.RunSchemaVersion || r.Mode != "workbench" || r.StopReason != "" || lock.Held {
 		return actions
 	}
+	actions.CanEditDraft = r.Draft && (r.Stage == workflow.Intake || r.Stage == workflow.Plan)
 	actions.CanRunPlan = (r.Stage == workflow.Intake || r.Stage == workflow.Plan) && r.Gate == workflow.GateNone
 	actions.CanConfirmPlan = r.Stage == workflow.Plan && r.Gate == workflow.GateConfirmPlan
 	actions.CanReturnPlan = r.Stage == workflow.Plan && r.Gate == workflow.GateConfirmPlan
-	actions.CanExecuteStep = r.Stage == workflow.Build && (r.Gate == workflow.GateNone || r.Gate == workflow.GateReviewRejection) && len(r.Attempts) < r.MaxAttempts
-	actions.CanConfirmDelivery = (r.Stage == workflow.Verify || r.Stage == workflow.Review) && r.Gate == workflow.GateReviewDelivery && r.Candidate != ""
-	actions.CanReturnCandidate = ((r.Stage == workflow.Verify || r.Stage == workflow.Review) && r.Gate == workflow.GateReviewDelivery) || (r.Stage == workflow.Build && r.Gate == workflow.GateReviewRejection)
+	actions.CanExecuteStep = !r.Draft && r.Stage == workflow.Build && (r.Gate == workflow.GateNone || r.Gate == workflow.GateReviewRejection) && len(r.Attempts) < r.MaxAttempts
+	actions.CanConfirmDelivery = !r.Draft && (r.Stage == workflow.Verify || r.Stage == workflow.Review) && r.Gate == workflow.GateReviewDelivery && r.Candidate != ""
+	actions.CanReturnCandidate = !r.Draft && (((r.Stage == workflow.Verify || r.Stage == workflow.Review) && r.Gate == workflow.GateReviewDelivery) || (r.Stage == workflow.Build && r.Gate == workflow.GateReviewRejection))
 	return actions
 }
 
@@ -397,24 +462,26 @@ func buildAttemptViews(runDir string, run workflow.Run) []AttemptView {
 	return views
 }
 
-func buildRunView(runDir, runFile, repo string, readOnly bool, run workflow.Run, task *workflow.Task, hashes []string, lastErr *AppError, humanFeedback string, updatedAt time.Time, lock LockInfo) RunView {
+func buildRunView(runDir, runFile, repo string, readOnly bool, run workflow.Run, task *workflow.Task, draft *TaskDraft, hashes []string, lastErr *AppError, humanFeedback string, updatedAt time.Time, lock LockInfo) RunView {
 	return RunView{
-		RunDir:        runDir,
-		RunFile:       runFile,
-		Repo:          repo,
-		ReadOnly:      readOnly,
-		SchemaVersion: run.SchemaVersion,
-		Mode:          run.Mode,
-		Stage:         run.Stage,
-		Gate:          run.Gate,
-		Roles:         run.Roles,
-		RunID:         run.RunID,
-		SpecSHA256:    run.SpecSHA256,
-		BaseSHA:       run.BaseSHA,
-		Candidate:     run.Candidate,
-		StopReason:    run.StopReason,
-		Task:          task,
-		Run:           run,
+		RunDir:         runDir,
+		RunFile:        runFile,
+		Repo:           repo,
+		ReadOnly:       readOnly,
+		SchemaVersion:  run.SchemaVersion,
+		Mode:           run.Mode,
+		Stage:          run.Stage,
+		Gate:           run.Gate,
+		Roles:          run.Roles,
+		RunID:          run.RunID,
+		SpecSHA256:     run.SpecSHA256,
+		BaseSHA:        run.BaseSHA,
+		Candidate:      run.Candidate,
+		StopReason:     run.StopReason,
+		ContractFrozen: !run.Draft,
+		Draft:          draft,
+		Task:           task,
+		Run:            run,
 		PlanRevisions: run.PlanRevisions,
 		Attempts:      buildAttemptViews(runDir, run),
 		Events:        run.Events,

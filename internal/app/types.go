@@ -65,6 +65,7 @@ type LockInfo struct {
 
 // ActionState 由服务端唯一计算，前端与 CLI 只读消费，严禁客户端自行推导状态机规则。
 type ActionState struct {
+	CanEditDraft       bool `json:"can_edit_draft"`
 	CanRunPlan         bool `json:"can_run_plan"`
 	CanConfirmPlan     bool `json:"can_confirm_plan"`
 	CanReturnPlan      bool `json:"can_return_plan"`
@@ -110,9 +111,11 @@ type RunView struct {
 	RunID         string                  `json:"run_id,omitempty"`
 	SpecSHA256    string                  `json:"spec_sha256,omitempty"`
 	BaseSHA       string                  `json:"base_sha,omitempty"`
-	Candidate     string                  `json:"candidate,omitempty"`
-	StopReason    string                  `json:"stop_reason,omitempty"`
-	Task          *workflow.Task          `json:"task,omitempty"`
+	Candidate      string                  `json:"candidate,omitempty"`
+	StopReason     string                  `json:"stop_reason,omitempty"`
+	ContractFrozen bool                    `json:"contract_frozen"`
+	Draft          *TaskDraft              `json:"draft,omitempty"`
+	Task           *workflow.Task          `json:"task,omitempty"`
 	Run           workflow.Run            `json:"run"`
 	PlanRevisions []workflow.PlanRevision `json:"plan_revisions,omitempty"`
 	Attempts      []AttemptView           `json:"attempts,omitempty"`
@@ -152,11 +155,17 @@ type PlanRequest struct {
 	OnStream        StreamSink `json:"-"`
 }
 
-// ConfirmPlanRequest 定义人工拍板方案的输入参数。
+// ConfirmPlanRequest 定义人工拍板方案的输入参数；草稿态下支持内联补全/微调契约字段并原子冻结。
 type ConfirmPlanRequest struct {
-	RunDir string `json:"run_dir"`
-	Note   string `json:"note,omitempty"`
-	Source string `json:"source,omitempty"`
+	RunDir      string                 `json:"run_dir"`
+	Note        string                 `json:"note,omitempty"`
+	Brief       string                 `json:"brief,omitempty"`
+	Acceptance  string                 `json:"acceptance,omitempty"`
+	Scope       []string               `json:"scope,omitempty"`
+	Verify      *workflow.VerifySpec   `json:"verify,omitempty"`
+	Roles       *workflow.RoleBindings `json:"roles,omitempty"`
+	MaxAttempts int                    `json:"max_attempts,omitempty"`
+	Source      string                 `json:"source,omitempty"`
 }
 
 // ReturnPlanRequest 定义人工打回方案的输入参数。
@@ -274,7 +283,11 @@ type Dependencies struct {
 	Starter        proc.Starter
 	IndexStore     RunIndexStore
 	AgentStore     AgentConfigStore
+	DiagLog        DiagLogStore
 	Terminal       TerminalPort
+	RepoDetectors  []RepoDetector
+	Extensions     *WorkbenchExtensionRegistry
+	Hooks          []LifecycleHook
 	RunSources     []RunSource
 	DefaultRunsDir string
 }
@@ -301,6 +314,7 @@ type loadedWorkbench struct {
 	runDir string
 	snap   workbenchSnapshot
 	task   workflow.Task
+	draft  *TaskDraft
 }
 
 var _ context.Context = context.Background()

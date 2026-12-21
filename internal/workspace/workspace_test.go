@@ -338,3 +338,34 @@ func TestReadCommitGraphBranchesAndLimit(t *testing.T) {
 		t.Fatalf("expected truncated single node: %+v", limited)
 	}
 }
+
+func TestReadCommitDetailBodyFilesAndPatch(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	must(t, os.Mkdir(repo, 0o700))
+	g := func(args ...string) string { return gitTest(t, repo, args...) }
+	g("init", "-b", "main")
+	g("config", "user.email", "test@example.org")
+	g("config", "user.name", "Detail")
+	put(t, repo, "hello.txt", "line1\nline2\n")
+	g("add", "hello.txt")
+	g("commit", "-m", "feat: add hello\n\nSecond paragraph body\nwith detail.")
+	sha := g("rev-parse", "HEAD")
+
+	mgr := NewGitManager(nil)
+	detail, err := mgr.ReadCommitDetail(ctx, repo, sha, 64*1024)
+	must(t, err)
+	if detail.SHA != sha || detail.Subject != "feat: add hello" {
+		t.Fatalf("unexpected commit header: %+v", detail)
+	}
+	if !strings.Contains(detail.Body, "Second paragraph body") {
+		t.Fatalf("expected multiline body, got %q", detail.Body)
+	}
+	if len(detail.Files) != 1 || detail.Files[0].Path != "hello.txt" || detail.Files[0].Additions != 2 {
+		t.Fatalf("unexpected file stats: %+v", detail.Files)
+	}
+	if !strings.Contains(detail.Patch, "+line1") {
+		t.Fatalf("expected unified patch content, got %q", detail.Patch)
+	}
+}

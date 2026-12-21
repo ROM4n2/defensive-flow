@@ -146,6 +146,7 @@ type Event struct {
 type Run struct {
 	SchemaVersion int            `json:"schema_version"`
 	Mode          string         `json:"mode"`
+	Draft         bool           `json:"draft,omitempty"`
 	Stage         Stage          `json:"stage"`
 	Gate          Gate           `json:"gate,omitempty"`
 	Brief         string         `json:"brief"`

@@ -121,4 +121,66 @@ func TestWorkspaceFilesReadPreviewAndSecurityBoundaries(t *testing.T) {
 	if !hasPlan || !hasDoc || !hasImg {
 		t.Fatalf("expected plan/doc/img artifacts, got %+v", arts.Artifacts)
 	}
+
+	// WriteWorkspaceFile 安全写回与越界拦截。
+	updated, err := svc.WriteWorkspaceFile(WriteFileRequest{
+		Repo:    repo,
+		Path:    "docs/api.md",
+		Content: "# API Updated\n\n| Key | Val |\n| --- | --- |\n| a | b |\n",
+	})
+	if err != nil {
+		t.Fatalf("WriteWorkspaceFile failed: %v", err)
+	}
+	if !strings.Contains(updated.Content, "# API Updated") {
+		t.Fatalf("expected updated markdown content, got %q", updated.Content)
+	}
+	if _, err := svc.WriteWorkspaceFile(WriteFileRequest{Repo: repo, Path: ".git/config", Content: "bad"}); err == nil {
+		t.Fatal("expected .git/config write rejected")
+	}
+	if _, err := svc.WriteWorkspaceFile(WriteFileRequest{Repo: repo, Path: "../escape.md", Content: "bad"}); err == nil {
+		t.Fatal("expected traversal write rejected")
+	}
+}
+
+func TestListWorkspaceFilesShallowReturnsAllTopLevel(t *testing.T) {
+	root := t.TempDir()
+	// 在 .agents 下塞入 520 个文件，确认旧递归 500 上限不再截断根目录兄弟项。
+	deepDir := filepath.Join(root, ".agents", "many")
+	if err := os.MkdirAll(deepDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 520; i++ {
+		name := filepath.Join(deepDir, "f-"+itoa(i)+".md")
+		if err := os.WriteFile(name, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, d := range []string{"cmd", "internal"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("# root"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := NewService()
+	res, err := svc.ListWorkspaceFiles(WorkspaceFilesRequest{Repo: root, Shallow: true})
+	if err != nil {
+		t.Fatalf("shallow ListWorkspaceFiles failed: %v", err)
+	}
+	if res.Truncated {
+		t.Fatalf("shallow listing must not be truncated")
+	}
+	wantNames := map[string]bool{".agents": false, "cmd": false, "internal": false, "README.md": false}
+	for _, e := range res.Entries {
+		if _, ok := wantNames[e.Name]; ok {
+			wantNames[e.Name] = true
+		}
+	}
+	for name, seen := range wantNames {
+		if !seen {
+			t.Fatalf("expected top-level entry %q in shallow result: %+v", name, res.Entries)
+		}
+	}
 }

@@ -99,6 +99,23 @@ type CommitGraphResult struct {
 	Truncated bool              `json:"truncated"`
 }
 
+// CommitDetail 描述单个提交的完整元信息、正文、改动文件清单与 unified diff。
+type CommitDetail struct {
+	SHA         string         `json:"sha"`
+	ShortSHA    string         `json:"short_sha"`
+	Parents     []string       `json:"parents,omitempty"`
+	Refs        []string       `json:"refs,omitempty"`
+	Author      string         `json:"author"`
+	AuthorEmail string         `json:"author_email,omitempty"`
+	CommittedAt time.Time      `json:"committed_at,omitzero"`
+	Subject     string         `json:"subject"`
+	Body        string         `json:"body,omitempty"`
+	Files       []DiffFileStat `json:"files"`
+	Patch       string         `json:"patch,omitempty"`
+	Truncated   bool           `json:"truncated"`
+	TotalBytes  int64          `json:"total_bytes"`
+}
+
 // Manager 抽象 Git 仓库探测、工作树准备/恢复与只读 Diff/Graph 能力。
 type Manager interface {
 	InspectRepo(ctx context.Context, repo string) (RepoHead, error)
@@ -106,4 +123,5 @@ type Manager interface {
 	Open(ctx context.Context, outDir, parentSHA string, nextRound int) (Session, error)
 	ReadCommitDiff(ctx context.Context, repo, fromSHA, toSHA string, opts DiffOptions) (DiffResult, error)
 	ReadCommitGraph(ctx context.Context, repo string, opts GraphOptions) (CommitGraphResult, error)
+	ReadCommitDetail(ctx context.Context, repo, sha string, maxBytes int64) (CommitDetail, error)
 }

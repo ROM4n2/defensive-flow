@@ -8,21 +8,50 @@ import (
 )
 
 func buildPlannerPrompt(task workflow.Task, feedback string) string {
+	return buildPlannerPromptFromSpec(task.Brief, task.Acceptance, task.Scope, task.Verify, RepoProfile{}, feedback, false)
+}
+
+func buildDraftPlannerPrompt(draft *TaskDraft, profile RepoProfile, feedback string) string {
+	if draft == nil {
+		return buildPlannerPromptFromSpec("", "", nil, workflow.VerifySpec{}, profile, feedback, true)
+	}
+	return buildPlannerPromptFromSpec(draft.Brief, draft.Acceptance, draft.Scope, draft.Verify, profile, feedback, true)
+}
+
+func buildPlannerPromptFromSpec(brief, acceptance string, scope []string, verify workflow.VerifySpec, profile RepoProfile, feedback string, includeContractBlock bool) string {
 	var b strings.Builder
 	b.WriteString("你是 Planner（严格只读角色）。请先只读检索并阅读仓库相关源码与测试，严禁修改文件、提交代码或执行写操作/构建测试。\n")
 	b.WriteString("请输出一份简洁、可执行的 Markdown 实现方案，包含：\n")
 	b.WriteString("1. 目标与边界\n2. 具体文件改动清单\n3. 边界条件与风险\n4. 验证点\n\n")
-	fmt.Fprintf(&b, "任务简述：%s\n验收标准：%s\n", task.Brief, task.Acceptance)
-	if len(task.Scope) > 0 {
-		fmt.Fprintf(&b, "允许修改范围（Scope）：%s\n", strings.Join(task.Scope, ", "))
+	if strings.TrimSpace(brief) != "" {
+		fmt.Fprintf(&b, "任务简述：%s\n", brief)
 	}
-	if task.EffectiveVerifyKind() == workflow.VerifyKindCommand {
-		fmt.Fprintf(&b, "独立验收命令：%s\n", strings.Join(task.Verify.Command, " "))
-	} else {
-		fmt.Fprintf(&b, "独立验收测试：%s / %s\n", task.Verify.Package, task.Verify.Test)
+	if strings.TrimSpace(acceptance) != "" {
+		fmt.Fprintf(&b, "验收标准：%s\n", acceptance)
+	}
+	if len(scope) > 0 {
+		fmt.Fprintf(&b, "允许修改范围（Scope）：%s\n", strings.Join(scope, ", "))
+	}
+	if profile.Stack != "" && profile.Stack != "unknown" {
+		fmt.Fprintf(&b, "探测技术栈：%s", profile.Stack)
+		if len(profile.SuggestedVerify) > 0 {
+			fmt.Fprintf(&b, "（建议验证命令：%s）", strings.Join(profile.SuggestedVerify, " "))
+		}
+		b.WriteByte('\n')
+	}
+	if verify.Kind == workflow.VerifyKindGoTest && verify.Package != "" && verify.Test != "" {
+		fmt.Fprintf(&b, "独立验收测试：%s / %s\n", verify.Package, verify.Test)
+	} else if len(verify.Command) > 0 {
+		fmt.Fprintf(&b, "独立验收命令：%s\n", strings.Join(verify.Command, " "))
 	}
 	if strings.TrimSpace(feedback) != "" {
-		fmt.Fprintf(&b, "\n上一版方案打回意见（请针对性修订）：\n%s\n", feedback)
+		fmt.Fprintf(&b, "\n补充要求或打回意见（请针对性调整）：\n%s\n", feedback)
+	}
+	if includeContractBlock {
+		b.WriteString("\n请在方案末尾附带如下 JSON 代码块，给出可直接用于验收冻结的契约草案：\n")
+		b.WriteString("```dfs-contract\n")
+		b.WriteString("{\"brief\":\"简明需求摘要\",\"acceptance\":\"可检验的验收标准\",\"verify\":{\"kind\":\"command\",\"command\":[\"go\",\"test\",\"./...\"]},\"scope\":[]}\n")
+		b.WriteString("```\n")
 	}
 	return b.String()
 }

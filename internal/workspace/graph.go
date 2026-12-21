@@ -139,3 +139,114 @@ func parseCommitGraph(raw []byte) []CommitGraphNode {
 	}
 	return nodes
 }
+
+// ReadCommitDetail 只读读取单个提交的完整正文、变更文件统计与有界 unified diff。
+func (m *GitManager) ReadCommitDetail(ctx context.Context, repo, sha string, maxBytes int64) (CommitDetail, error) {
+	if err := checkGitEnv(); err != nil {
+		return CommitDetail{}, err
+	}
+	trimmed := strings.TrimSpace(sha)
+	if len(trimmed) < 7 || len(trimmed) > 40 || strings.HasPrefix(trimmed, "-") || strings.Trim(trimmed, "0123456789abcdefABCDEF") != "" {
+		return CommitDetail{}, fmt.Errorf("invalid commit sha: %q", sha)
+	}
+	if maxBytes <= 0 {
+		maxBytes = 128 * 1024
+	}
+	if maxBytes > 256*1024 {
+		maxBytes = 256 * 1024
+	}
+
+	dir, err := canonical(repo)
+	if err != nil {
+		return CommitDetail{}, err
+	}
+	rawTop, err := m.git(ctx, dir, "rev-parse", "--path-format=absolute", "--show-toplevel")
+	if err != nil {
+		return CommitDetail{}, err
+	}
+	top, err := canonical(rawTop)
+	if err != nil {
+		return CommitDetail{}, err
+	}
+
+	// 单次 git show 同时返回元信息、--numstat 与 --patch，将提交详情子进程开销减半。
+	combined, err := m.gitBytes(ctx, top, "show", "--no-ext-diff", "--numstat", "--patch",
+		"--format=%H%x1f%h%x1f%P%x1f%D%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%b%x1e", trimmed)
+	if err != nil {
+		return CommitDetail{}, err
+	}
+	return parseCommitDetailCombined(combined, maxBytes), nil
+}
+
+func parseCommitDetailCombined(raw []byte, maxBytes int64) CommitDetail {
+	var d CommitDetail
+	d.Files = []DiffFileStat{}
+	parts := bytes.SplitN(raw, []byte{0x1e}, 2)
+	fields := bytes.Split(parts[0], []byte{0x1f})
+	if len(fields) >= 9 {
+		d.SHA = string(bytes.TrimSpace(fields[0]))
+		d.ShortSHA = string(bytes.TrimSpace(fields[1]))
+		for _, p := range strings.Fields(string(fields[2])) {
+			if p != "" {
+				d.Parents = append(d.Parents, p)
+			}
+		}
+		if deco := strings.TrimSpace(string(fields[3])); deco != "" {
+			for _, r := range strings.Split(deco, ",") {
+				if tr := strings.TrimSpace(r); tr != "" {
+					d.Refs = append(d.Refs, tr)
+				}
+			}
+		}
+		d.Author = strings.TrimSpace(string(fields[4]))
+		d.AuthorEmail = strings.TrimSpace(string(fields[5]))
+		if ts := strings.TrimSpace(string(fields[6])); ts != "" {
+			if parsed, err := time.Parse(time.RFC3339, ts); err == nil {
+				d.CommittedAt = parsed.UTC()
+			}
+		}
+		d.Subject = strings.TrimSpace(string(fields[7]))
+		d.Body = strings.TrimSpace(string(fields[8]))
+	}
+	if len(parts) == 2 {
+		tail := parts[1]
+		numstatBytes := tail
+		var patchBytes []byte
+		if idx := bytes.Index(tail, []byte("\ndiff --git ")); idx >= 0 {
+			numstatBytes = tail[:idx]
+			patchBytes = tail[idx+1:]
+		} else if bytes.HasPrefix(tail, []byte("diff --git ")) {
+			numstatBytes = nil
+			patchBytes = tail
+		}
+		for _, line := range strings.Split(string(numstatBytes), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" {
+				continue
+			}
+			cols := strings.SplitN(trimmed, "\t", 3)
+			if len(cols) < 3 {
+				continue
+			}
+			fs := DiffFileStat{
+				Path:   cols[2],
+				Status: "M",
+			}
+			if cols[0] == "-" || cols[1] == "-" {
+				fs.Binary = true
+			} else {
+				fs.Additions, _ = strconv.Atoi(cols[0])
+				fs.Deletions, _ = strconv.Atoi(cols[1])
+			}
+			d.Files = append(d.Files, fs)
+		}
+		d.TotalBytes = int64(len(patchBytes))
+		if d.TotalBytes > maxBytes {
+			d.Patch = string(patchBytes[:maxBytes])
+			d.Truncated = true
+		} else {
+			d.Patch = string(patchBytes)
+		}
+	}
+	return d
+}

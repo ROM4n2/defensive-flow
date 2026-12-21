@@ -246,6 +246,9 @@ func (s *Service) sendPlanRevisionMessage(
 		})
 	}
 	prompt := buildPlannerPrompt(loaded.task, sanitizeFeedback(msg))
+	if snap.Draft {
+		prompt = buildDraftPlannerPrompt(loaded.draft, s.DetectRepoProfile(snap.Repo), sanitizeFeedback(msg))
+	}
 	if hist := formatDialogueHistory(df.Messages, workflow.RolePlanner); hist != "" {
 		prompt += "\n近期对话上下文：\n" + hist + "\n"
 	}
@@ -270,6 +273,15 @@ func (s *Service) sendPlanRevisionMessage(
 	}
 	if err := os.WriteFile(filepath.Join(resolvedDir, filepath.FromSlash(artifactRel)), []byte(planText+"\n"), 0o600); err != nil {
 		return RoleMessageResult{}, appErr("evidence", "写入方案文件失败", err.Error(), artifactRel, false)
+	}
+	if snap.Draft && loaded.draft != nil {
+		s.applyPlannerContractToDraft(resolvedDir, loaded.draft, planText)
+		if loaded.draft.Brief != "" {
+			snap.Brief = loaded.draft.Brief
+		}
+		if loaded.draft.Acceptance != "" {
+			snap.Acceptance = loaded.draft.Acceptance
+		}
 	}
 	if _, err := snap.RecordPlan(prof.ID, artifactRel); err != nil {
 		return RoleMessageResult{}, appErr("stale_gate", "登记新方案修订失败", err.Error(), "", true)
@@ -301,7 +313,9 @@ func (s *Service) sendPlanRevisionMessage(
 			Stage:   snap.Stage, Gate: snap.Gate, Timestamp: s.now(),
 		})
 	}
-	view, err := s.inspectUnlocked(loadedWithSnap(resolvedDir, snap, loaded.task))
+	nextLoaded := loadedWithSnap(resolvedDir, snap, loaded.task)
+	nextLoaded.draft = loaded.draft
+	view, err := s.inspectUnlocked(nextLoaded)
 	if err != nil {
 		return RoleMessageResult{}, err
 	}
@@ -378,9 +392,17 @@ func buildRoleChatPrompt(runDir string, loaded loadedWorkbench, history []Dialog
 	} else {
 		b.WriteString("你是代码审查角色（Reviewer，严格只读）。严禁修改文件、提交代码或执行写操作。请直接、清晰地用中文回答用户关于当前实现、风险与审查结论的问题。\n\n")
 	}
-	fmt.Fprintf(&b, "任务简述：%s\n验收标准：%s\n当前阶段：%s\n", loaded.task.Brief, loaded.task.Acceptance, loaded.snap.Stage)
-	if len(loaded.task.Scope) > 0 {
-		fmt.Fprintf(&b, "允许修改范围：%s\n", strings.Join(loaded.task.Scope, ", "))
+	brief := loaded.task.Brief
+	acceptance := loaded.task.Acceptance
+	scope := loaded.task.Scope
+	if loaded.snap.Draft && loaded.draft != nil {
+		brief = loaded.draft.Brief
+		acceptance = loaded.draft.Acceptance
+		scope = loaded.draft.Scope
+	}
+	fmt.Fprintf(&b, "任务简述：%s\n验收标准：%s\n当前阶段：%s\n", brief, acceptance, loaded.snap.Stage)
+	if len(scope) > 0 {
+		fmt.Fprintf(&b, "允许修改范围：%s\n", strings.Join(scope, ", "))
 	}
 	if len(loaded.snap.PlanRevisions) > 0 {
 		latest := loaded.snap.PlanRevisions[len(loaded.snap.PlanRevisions)-1]

@@ -83,9 +83,13 @@ func (s *Service) Inspect(runPath string) (RunView, error) {
 	if err != nil {
 		return RunView{}, err
 	}
-	t := loaded.task
+	var taskPtr *workflow.Task
+	if !loaded.snap.Draft {
+		t := loaded.task
+		taskPtr = &t
+	}
 	s.recordRecentRun(runDir, loaded.snap.Repo)
-	return buildRunView(runDir, runFile, loaded.snap.Repo, false, loaded.snap.Run, &t, loaded.snap.Hashes, loaded.snap.LastError, loaded.snap.HumanFeedback, loaded.snap.UpdatedAt, lock), nil
+	return buildRunView(runDir, runFile, loaded.snap.Repo, false, loaded.snap.Run, taskPtr, loaded.draft, loaded.snap.Hashes, loaded.snap.LastError, loaded.snap.HumanFeedback, loaded.snap.UpdatedAt, lock), nil
 }
 
 // InspectRepo 只读探测任意本地 Git 仓库的当前 HEAD、洁净状态与已跟踪常规文件。
@@ -170,25 +174,17 @@ func (s *Service) Init(ctx context.Context, req InitRequest) (RunView, error) {
 		return RunView{}, appErr("input", "初始化工作台状态机失败", err.Error(), "", false)
 	}
 
-	var outDir string
-	if strings.TrimSpace(req.OutDir) == "" {
+	rawOutDir := strings.TrimSpace(req.OutDir)
+	if rawOutDir == "" {
 		generated, _, err := s.resolveInitOutDir(repoInfo.Root, req.ParentDir)
 		if err != nil {
 			return RunView{}, err
 		}
-		if err := os.MkdirAll(filepath.Dir(generated), 0o700); err != nil {
-			return RunView{}, appErr("input", "创建默认运行父目录失败", err.Error(), generated, false)
-		}
-		outDir = generated
-	} else {
-		outParent, err := canonicalPath(filepath.Dir(req.OutDir))
-		if err != nil {
-			return RunView{}, appErr("input", "输出目录父路径无效", err.Error(), "", false)
-		}
-		outDir = filepath.Join(outParent, filepath.Base(req.OutDir))
-		if pathsOverlap(repoInfo.Root, outDir) {
-			return RunView{}, appErr("input", "输出目录不能与源仓库路径重叠", outDir, "", false)
-		}
+		rawOutDir = generated
+	}
+	outDir, err := prepareInitOutDir(repoInfo.Root, rawOutDir)
+	if err != nil {
+		return RunView{}, err
 	}
 	if err := os.Mkdir(outDir, 0o700); err != nil {
 		return RunView{}, appErr("input", "创建运行输出目录失败（不能覆盖已有目录）", err.Error(), outDir, false)
@@ -205,4 +201,57 @@ func (s *Service) Init(ctx context.Context, req InitRequest) (RunView, error) {
 		return RunView{}, appErr("input", "写入 run.json 失败", err.Error(), outDir, false)
 	}
 	return s.Inspect(outDir)
+}
+
+// prepareInitOutDir 统一规范化运行输出目录、在创建任何目录前校验不与源仓库重叠，并按需创建中间父目录。
+func prepareInitOutDir(repoRoot, rawOutDir string) (string, error) {
+	absOut, err := filepath.Abs(strings.TrimSpace(rawOutDir))
+	if err != nil {
+		return "", appErr("input", "输出目录路径无效", err.Error(), "", false)
+	}
+	absOut = filepath.Clean(absOut)
+	parent := filepath.Dir(absOut)
+	if absOut == parent {
+		return "", appErr("input", "输出目录不能是根目录", absOut, "", false)
+	}
+
+	cur := parent
+	var missing []string
+	var ancestorInfo os.FileInfo
+	for {
+		info, statErr := os.Lstat(cur)
+		if statErr == nil {
+			ancestorInfo = info
+			break
+		}
+		if !os.IsNotExist(statErr) {
+			return "", appErr("input", "输出目录父路径无效", statErr.Error(), "", false)
+		}
+		next := filepath.Dir(cur)
+		if next == cur {
+			return "", appErr("input", "输出目录父路径无效", statErr.Error(), "", false)
+		}
+		missing = append(missing, filepath.Base(cur))
+		cur = next
+	}
+	if !ancestorInfo.IsDir() {
+		return "", appErr("input", "输出目录父路径无效", "父路径存在同名非目录文件: "+cur, "", false)
+	}
+
+	canonAncestor, err := canonicalPath(cur)
+	if err != nil {
+		return "", appErr("input", "输出目录父路径无效", err.Error(), "", false)
+	}
+	canonParent := canonAncestor
+	for i := len(missing) - 1; i >= 0; i-- {
+		canonParent = filepath.Join(canonParent, missing[i])
+	}
+	outDir := filepath.Join(canonParent, filepath.Base(absOut))
+	if pathsOverlap(repoRoot, outDir) {
+		return "", appErr("input", "输出目录不能与源仓库路径重叠", outDir, "", false)
+	}
+	if err := os.MkdirAll(canonParent, 0o700); err != nil {
+		return "", appErr("input", "创建运行输出父目录失败", err.Error(), canonParent, false)
+	}
+	return outDir, nil
 }

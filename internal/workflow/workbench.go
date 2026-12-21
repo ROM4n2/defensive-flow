@@ -37,9 +37,49 @@ func NewWorkbench(task Task, runID, digest string) (Run, error) {
 	}, nil
 }
 
-// 必须经过 NewWorkbench 绑定已校验的 v4 task，纯反序列化快照只供只读查看。
+// NewDraftWorkbench 创建尚未冻结任务契约的草稿态 v4 工作台运行，停在 intake（等待与 Planner 对话与规划）。
+func NewDraftWorkbench(runID, baseSHA, brief string, roles RoleBindings, maxAttempts int) (Run, error) {
+	if strings.TrimSpace(runID) == "" || !validHex(baseSHA, 40) {
+		return Run{}, fmt.Errorf("run ID and valid base SHA are required")
+	}
+	if !ValidProfileID(roles.Planner) || !ValidProfileID(roles.Builder) {
+		return Run{}, fmt.Errorf("invalid planner or builder profile id")
+	}
+	if roles.Reviewer != "" && !ValidProfileID(roles.Reviewer) {
+		return Run{}, fmt.Errorf("invalid reviewer profile id: %q", roles.Reviewer)
+	}
+	if maxAttempts < 0 || maxAttempts > MaxAllowedAttempts {
+		return Run{}, fmt.Errorf("max_attempts must be between 1 and %d (or 0 for default)", MaxAllowedAttempts)
+	}
+	if maxAttempts == 0 {
+		maxAttempts = DefaultMaxAttempts
+	}
+	return Run{
+		SchemaVersion: RunSchemaVersion,
+		Mode:          "workbench",
+		Draft:         true,
+		Stage:         Intake,
+		Gate:          GateNone,
+		Brief:         strings.TrimSpace(brief),
+		RunID:         runID,
+		BaseSHA:       baseSHA,
+		Roles:         roles,
+		MaxAttempts:   maxAttempts,
+	}, nil
+}
+
+// 必须经过 NewWorkbench 绑定已校验的 v4 task（或处于 intake/plan 草稿态），纯反序列化快照只供只读查看。
 func (r *Run) activeWorkbench() error {
-	if r.Mode != "workbench" || r.SchemaVersion != RunSchemaVersion || r.task.SchemaVersion != TaskSchemaVersion || r.StopReason != "" || r.Stage == Complete {
+	if r.Mode != "workbench" || r.SchemaVersion != RunSchemaVersion || r.StopReason != "" || r.Stage == Complete {
+		return fmt.Errorf("an active v4 workbench run is required")
+	}
+	if r.Draft {
+		if r.Stage != Intake && r.Stage != Plan {
+			return fmt.Errorf("draft workbench run is only valid in intake or plan stage")
+		}
+		return nil
+	}
+	if r.task.SchemaVersion != TaskSchemaVersion {
 		return fmt.Errorf("an active v4 workbench run is required")
 	}
 	return nil
@@ -96,6 +136,9 @@ func (r *Run) ConfirmPlan(note string) error {
 	if err := r.activeWorkbench(); err != nil {
 		return err
 	}
+	if r.Draft {
+		return fmt.Errorf("draft run must freeze task contract via FreezeAndConfirmPlan")
+	}
 	if r.Stage != Plan || r.Gate != GateConfirmPlan || len(r.PlanRevisions) == 0 {
 		return fmt.Errorf("stage %q / gate %q cannot confirm plan", r.Stage, r.Gate)
 	}
@@ -110,6 +153,41 @@ func (r *Run) ConfirmPlan(note string) error {
 		Role:     "human",
 		Decision: "plan_confirmed",
 		Evidence: trimmed,
+	})
+	return nil
+}
+
+// FreezeAndConfirmPlan 校验并冻结草稿态任务契约，一次性绑定 spec_sha256 并推进 plan -> build。
+func (r *Run) FreezeAndConfirmPlan(task Task, digest, note string) error {
+	if err := r.activeWorkbench(); err != nil {
+		return err
+	}
+	if !r.Draft {
+		return fmt.Errorf("run contract is already frozen")
+	}
+	if r.Stage != Plan || r.Gate != GateConfirmPlan || len(r.PlanRevisions) == 0 {
+		return fmt.Errorf("stage %q / gate %q cannot confirm plan", r.Stage, r.Gate)
+	}
+	if err := ValidateTask(task, r.RunID, digest); err != nil {
+		return err
+	}
+	revs := slices.Clone(r.PlanRevisions)
+	revs[len(revs)-1].Confirmed = true
+	r.Draft = false
+	r.task = task
+	r.SpecSHA256 = digest
+	r.Brief = task.Brief
+	r.Acceptance = task.Acceptance
+	r.BaseSHA = task.BaseSHA
+	r.Roles = task.Roles
+	r.MaxAttempts = task.EffectiveMaxAttempts()
+	r.PlanRevisions = revs
+	r.Stage = Build
+	r.Gate = GateNone
+	r.Events = append(slices.Clip(r.Events), Event{
+		Role:     "human",
+		Decision: "plan_confirmed",
+		Evidence: strings.TrimSpace(note),
 	})
 	return nil
 }
@@ -141,6 +219,9 @@ func (r *Run) ReturnPlan(reason string) error {
 
 // BeginAttempt 提交新候选并推进 build -> verify；允许跨轮次显式切换 builderProfile。
 func (r *Run) BeginAttempt(sha, builderProfile string) (Key, error) {
+	if r.Draft {
+		return Key{}, fmt.Errorf("cannot execute build while task contract is unfrozen draft")
+	}
 	if err := r.activeWorkbench(); err != nil {
 		return Key{}, err
 	}
@@ -176,6 +257,9 @@ func (r *Run) BeginAttempt(sha, builderProfile string) (Key, error) {
 
 // RecordVerification 登记独立验收结果；通过时按是否配置 Reviewer 决定进入 review 或直通 review_delivery。
 func (r *Run) RecordVerification(report Report) error {
+	if r.Draft {
+		return fmt.Errorf("cannot record verification while task contract is unfrozen draft")
+	}
 	if err := r.activeWorkbench(); err != nil {
 		return err
 	}
@@ -240,6 +324,9 @@ func (r *Run) RecordVerification(report Report) error {
 
 // RecordReview 登记 Reviewer 结构化审查结论：approve -> review_delivery；reject -> build/review_rejection（达上限停机）。
 func (r *Run) RecordReview(review ReviewReport) error {
+	if r.Draft {
+		return fmt.Errorf("cannot record review while task contract is unfrozen draft")
+	}
 	if err := r.activeWorkbench(); err != nil {
 		return err
 	}
@@ -293,6 +380,9 @@ func (r *Run) RecordReview(review ReviewReport) error {
 
 // ConfirmDelivery 校验当前候选 SHA 后将工作台推进至 complete。
 func (r *Run) ConfirmDelivery(candidate string) error {
+	if r.Draft {
+		return fmt.Errorf("cannot confirm delivery while task contract is unfrozen draft")
+	}
 	if err := r.activeWorkbench(); err != nil {
 		return err
 	}

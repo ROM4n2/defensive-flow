@@ -39,11 +39,13 @@ var skippedWorkspaceDirs = map[string]bool{
 }
 
 // WorkspaceFilesRequest 定义只读列出仓库文件的请求参数。
+// Shallow=true 且 Query 为空时仅列出目标目录的直接子项（无递归截断，适合 IDE 懒加载文件夹树）。
 type WorkspaceFilesRequest struct {
-	RunDir string `json:"run_dir,omitempty"`
-	Repo   string `json:"repo,omitempty"`
-	Dir    string `json:"dir,omitempty"`
-	Query  string `json:"query,omitempty"`
+	RunDir  string `json:"run_dir,omitempty"`
+	Repo    string `json:"repo,omitempty"`
+	Dir     string `json:"dir,omitempty"`
+	Query   string `json:"query,omitempty"`
+	Shallow bool   `json:"shallow,omitempty"`
 }
 
 // WorkspaceFileEntry 描述仓库文件树中的一个文件或目录条目。
@@ -63,6 +65,55 @@ type WorkspaceFilesResult struct {
 	Dir       string               `json:"dir,omitempty"`
 	Entries   []WorkspaceFileEntry `json:"entries"`
 	Truncated bool                 `json:"truncated"`
+}
+
+// WriteFileRequest 定义安全写回仓库内已有文本文件（如 Markdown）的请求参数。
+type WriteFileRequest struct {
+	RunDir  string `json:"run_dir,omitempty"`
+	Repo    string `json:"repo,omitempty"`
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+// WriteWorkspaceFile 在严格路径边界与符号链接检查下原子写回仓库内文本文件，并返回刷新后的预览视图。
+func (s *Service) WriteWorkspaceFile(req WriteFileRequest) (FileContentView, error) {
+	repoRoot, err := s.resolveRepoRootForFiles(req.RunDir, req.Repo)
+	if err != nil {
+		return FileContentView{}, err
+	}
+	segs, err := validateRelPathSegments(req.Path)
+	if err != nil {
+		return FileContentView{}, err
+	}
+	for _, seg := range segs {
+		if strings.EqualFold(seg, ".git") {
+			return FileContentView{}, appErr("input", "禁止直接修改 .git 目录内的文件", req.Path, "", false)
+		}
+	}
+	if len(req.Content) > MaxFilePreviewBytes {
+		return FileContentView{}, appErr("input", "文件内容超出单次写入上限（256 KiB）", req.Path, "", false)
+	}
+	canonTarget, _, err := resolveContainedRegularFile(repoRoot, req.Path)
+	if err != nil {
+		return FileContentView{}, err
+	}
+	if err := writeAtomicBytes(canonTarget, []byte(req.Content)); err != nil {
+		return FileContentView{}, appErr("evidence", "写入文件失败", err.Error(), req.Path, false)
+	}
+	s.RecordDiagEvent(DiagLogEntry{
+		Source:  "app",
+		Level:   "info",
+		Op:      "WriteWorkspaceFile",
+		OK:      true,
+		Message: req.Path,
+		Meta:    map[string]string{"repo": repoRoot},
+	})
+	return s.ReadWorkspaceFile(ReadFileRequest{
+		Scope:  "repo",
+		RunDir: req.RunDir,
+		Repo:   req.Repo,
+		Path:   req.Path,
+	})
 }
 
 // ReadFileRequest 定义只读读取仓库或运行目录中单个文件的请求参数。
@@ -273,6 +324,60 @@ func (s *Service) ListWorkspaceFiles(req WorkspaceFilesRequest) (WorkspaceFilesR
 		return WorkspaceFilesResult{}, err
 	}
 	query := strings.ToLower(strings.TrimSpace(req.Query))
+	if req.Shallow && query == "" {
+		dirEntries, readErr := os.ReadDir(startDir)
+		if readErr != nil {
+			return WorkspaceFilesResult{}, appErr("evidence", "读取目录失败", readErr.Error(), cleanRelDir, false)
+		}
+		entries := make([]WorkspaceFileEntry, 0, len(dirEntries))
+		for _, d := range dirEntries {
+			if d.Type()&os.ModeSymlink != 0 {
+				continue
+			}
+			name := d.Name()
+			if d.IsDir() && skippedWorkspaceDirs[name] {
+				continue
+			}
+			info, ierr := d.Info()
+			if ierr != nil {
+				continue
+			}
+			relPath := name
+			if cleanRelDir != "" {
+				relPath = cleanRelDir + "/" + name
+			}
+			ext := strings.ToLower(filepath.Ext(name))
+			kind := "dir"
+			if !d.IsDir() {
+				kind, _, _ = classifyFileExt(ext)
+			}
+			entries = append(entries, WorkspaceFileEntry{
+				Path:       relPath,
+				Name:       name,
+				IsDir:      d.IsDir(),
+				Size:       info.Size(),
+				Ext:        ext,
+				Kind:       kind,
+				ModifiedAt: info.ModTime().UTC(),
+			})
+		}
+		slices.SortFunc(entries, func(a, b WorkspaceFileEntry) int {
+			if a.IsDir != b.IsDir {
+				if a.IsDir {
+					return -1
+				}
+				return 1
+			}
+			return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		})
+		return WorkspaceFilesResult{
+			Root:      repoRoot,
+			Dir:       cleanRelDir,
+			Entries:   entries,
+			Truncated: false,
+		}, nil
+	}
+
 	var entries []WorkspaceFileEntry
 	truncated := false
 

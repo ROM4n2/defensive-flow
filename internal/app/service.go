@@ -29,7 +29,11 @@ type Service struct {
 	starter          proc.Starter
 	indexStore       RunIndexStore
 	agentStore       AgentConfigStore
+	diagLog          DiagLogStore
 	terminal         TerminalPort
+	detectors        []RepoDetector
+	extensions       *WorkbenchExtensionRegistry
+	hooks            []LifecycleHook
 	runSources       []RunSource
 	defaultRunsDir   string
 	now              func() time.Time
@@ -79,9 +83,21 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 	if agentStore == nil {
 		agentStore = NewFileAgentConfigStore("")
 	}
+	diagLog := deps.DiagLog
+	if diagLog == nil {
+		diagLog = NewFileDiagLogStore("")
+	}
 	terminal := deps.Terminal
 	if terminal == nil {
 		terminal = NewExternalTerminal(nil)
+	}
+	detectors := deps.RepoDetectors
+	if len(detectors) == 0 {
+		detectors = DefaultRepoDetectors()
+	}
+	extensions := deps.Extensions
+	if extensions == nil {
+		extensions = DefaultWorkbenchExtensionRegistry()
 	}
 	svc := &Service{
 		workspaces:     ws,
@@ -92,7 +108,11 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 		starter:        starter,
 		indexStore:     idxStore,
 		agentStore:     agentStore,
+		diagLog:        diagLog,
 		terminal:       terminal,
+		detectors:      detectors,
+		extensions:     extensions,
+		hooks:          deps.Hooks,
 		defaultRunsDir: strings.TrimSpace(deps.DefaultRunsDir),
 		now:            func() time.Time { return time.Now().UTC() },
 		hostname:       os.Hostname,
@@ -469,6 +489,24 @@ func (s *Service) commitStepOutcome(ctx context.Context, sc *stepContext, key wo
 		return RunView{}, appErr("evidence", "保存 run.json 失败", err.Error(), sc.runDir, false)
 	}
 	sc.emit("attempt_finished", fmt.Sprintf("第 %d 轮完成：%s", sc.attemptNum, sc.snap.Stage), sc.snap.Stage, sc.snap.Gate)
+	s.emitHook(ctx, HookPayload{
+		Event:     HookVerifyFinished,
+		RunDir:    sc.runDir,
+		Repo:      sc.snap.Repo,
+		Stage:     sc.snap.Stage,
+		Candidate: key.Candidate,
+		Meta:      map[string]string{"outcome": outcome.Report.Outcome, "attempt": fmt.Sprintf("%d", sc.attemptNum)},
+	})
+	if len(sc.snap.Attempts) > 0 && sc.snap.Attempts[len(sc.snap.Attempts)-1].Review != nil {
+		s.emitHook(ctx, HookPayload{
+			Event:     HookReviewFinished,
+			RunDir:    sc.runDir,
+			Repo:      sc.snap.Repo,
+			Stage:     sc.snap.Stage,
+			Candidate: key.Candidate,
+			Meta:      map[string]string{"verdict": sc.snap.Attempts[len(sc.snap.Attempts)-1].Review.Verdict},
+		})
+	}
 	return s.inspectUnlocked(loadedWithSnap(sc.runDir, sc.snap, sc.task))
 }
 
@@ -545,7 +583,7 @@ func (s *Service) stepFailureView(runDir string, view RunView, err error) (RunVi
 }
 
 // ConfirmDelivery 绑定当前候选 SHA，在核对证据后确认交付（不自动合并）。
-func (s *Service) ConfirmDelivery(_ context.Context, runDir, candidateSHA string) (RunView, error) {
+func (s *Service) ConfirmDelivery(ctx context.Context, runDir, candidateSHA string) (RunView, error) {
 	resolvedDir, _, err := resolveRunPaths(runDir)
 	if err != nil {
 		return RunView{}, err
@@ -573,6 +611,13 @@ func (s *Service) ConfirmDelivery(_ context.Context, runDir, candidateSHA string
 	if err := writeAtomicJSON(filepath.Join(resolvedDir, "run.json"), loaded.snap); err != nil {
 		return RunView{}, appErr("evidence", "保存 run.json 失败", err.Error(), resolvedDir, false)
 	}
+	s.emitHook(ctx, HookPayload{
+		Event:     HookRunDelivered,
+		RunDir:    resolvedDir,
+		Repo:      loaded.snap.Repo,
+		Stage:     loaded.snap.Stage,
+		Candidate: candidateSHA,
+	})
 	return s.inspectUnlocked(loaded)
 }
 
@@ -636,8 +681,12 @@ func (s *Service) ReadEvidenceLog(runDir string, attempt int, stream string, off
 }
 
 func (s *Service) inspectUnlocked(loaded loadedWorkbench) (RunView, error) {
-	t := loaded.task
-	return buildRunView(loaded.runDir, filepath.Join(loaded.runDir, "run.json"), loaded.snap.Repo, false, loaded.snap.Run, &t, loaded.snap.Hashes, loaded.snap.LastError, loaded.snap.HumanFeedback, loaded.snap.UpdatedAt, LockInfo{Status: LockUnlocked}), nil
+	var taskPtr *workflow.Task
+	if !loaded.snap.Draft {
+		t := loaded.task
+		taskPtr = &t
+	}
+	return buildRunView(loaded.runDir, filepath.Join(loaded.runDir, "run.json"), loaded.snap.Repo, false, loaded.snap.Run, taskPtr, loaded.draft, loaded.snap.Hashes, loaded.snap.LastError, loaded.snap.HumanFeedback, loaded.snap.UpdatedAt, LockInfo{Status: LockUnlocked}), nil
 }
 
 func loadedWithSnap(runDir string, snap workbenchSnapshot, task workflow.Task) loadedWorkbench {

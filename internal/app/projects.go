@@ -1,0 +1,238 @@
+package app
+
+import (
+	"cmp"
+	"context"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// ProjectEntry 描述持久化在 workbench-index.json 中的已注册本地项目。
+type ProjectEntry struct {
+	Repo          string    `json:"repo"`
+	Name          string    `json:"name"`
+	AddedAt       time.Time `json:"added_at"`
+	LastOpenedAt  time.Time `json:"last_opened_at"`
+	Pinned        bool      `json:"pinned,omitempty"`
+	DetectedStack string    `json:"detected_stack,omitempty"`
+	DefaultVerify []string  `json:"default_verify,omitempty"`
+}
+
+// ProjectInfo 返回面向桌面端与 CLI 的项目概览（含实时 Git 状态与技术栈探测）。
+type ProjectInfo struct {
+	Repo       string      `json:"repo"`
+	Name       string      `json:"name"`
+	Branch     string      `json:"branch"`
+	HeadSHA    string      `json:"head_sha"`
+	Clean      bool        `json:"clean"`
+	Profile    RepoProfile `json:"profile"`
+	RunCount   int         `json:"run_count"`
+	Registered bool        `json:"registered"`
+}
+
+// AddProject 验证本地 Git 仓库、探测技术栈与默认验证命令，并持久化到项目列表（空项目也会常驻）。
+func (s *Service) AddProject(ctx context.Context, repoPath string) (ProjectInfo, error) {
+	if strings.TrimSpace(repoPath) == "" {
+		return ProjectInfo{}, appErr("input", "必须指定本地 Git 仓库目录", "", "", false)
+	}
+	repoInfo, err := s.workspaces.InspectRepo(ctx, repoPath)
+	if err != nil {
+		return ProjectInfo{}, appErr("git", "所选目录不是可用的 Git 仓库", err.Error(), repoPath, false)
+	}
+	profile := s.DetectRepoProfile(repoInfo.Root)
+
+	idx, err := s.indexStore.Load()
+	if err != nil {
+		return ProjectInfo{}, err
+	}
+	now := s.now()
+	key := normalizeCatalogPath(repoInfo.Root)
+	found := false
+	for i := range idx.Projects {
+		if normalizeCatalogPath(idx.Projects[i].Repo) == key {
+			idx.Projects[i].Repo = repoInfo.Root
+			idx.Projects[i].Name = filepath.Base(repoInfo.Root)
+			idx.Projects[i].LastOpenedAt = now
+			idx.Projects[i].DetectedStack = profile.Stack
+			idx.Projects[i].DefaultVerify = slices.Clone(profile.SuggestedVerify)
+			found = true
+			break
+		}
+	}
+	if !found {
+		idx.Projects = append(idx.Projects, ProjectEntry{
+			Repo:          repoInfo.Root,
+			Name:          filepath.Base(repoInfo.Root),
+			AddedAt:       now,
+			LastOpenedAt:  now,
+			DetectedStack: profile.Stack,
+			DefaultVerify: slices.Clone(profile.SuggestedVerify),
+		})
+	}
+	if err := s.indexStore.Save(idx); err != nil {
+		return ProjectInfo{}, err
+	}
+	return ProjectInfo{
+		Repo:       repoInfo.Root,
+		Name:       filepath.Base(repoInfo.Root),
+		Branch:     repoInfo.Branch,
+		HeadSHA:    repoInfo.HeadSHA,
+		Clean:      repoInfo.Clean,
+		Profile:    profile,
+		Registered: true,
+	}, nil
+}
+
+// RemoveProject 仅将项目从注册表移出，不删除本地仓库或任何历史运行目录。
+func (s *Service) RemoveProject(repoPath string) (WorkbenchSettings, error) {
+	if strings.TrimSpace(repoPath) == "" {
+		return WorkbenchSettings{}, appErr("input", "必须指定要移出的项目路径", "", "", false)
+	}
+	idx, err := s.indexStore.Load()
+	if err != nil {
+		return WorkbenchSettings{}, err
+	}
+	target := normalizeCatalogPath(repoPath)
+	next := make([]ProjectEntry, 0, len(idx.Projects))
+	for _, p := range idx.Projects {
+		if normalizeCatalogPath(p.Repo) == target {
+			continue
+		}
+		next = append(next, p)
+	}
+	idx.Projects = next
+	if err := s.indexStore.Save(idx); err != nil {
+		return WorkbenchSettings{}, err
+	}
+	return s.buildSettings(idx), nil
+}
+
+// InspectProject 只读探测本地项目的 Git 状态与技术栈信息。
+func (s *Service) InspectProject(ctx context.Context, repoPath string) (ProjectInfo, error) {
+	if strings.TrimSpace(repoPath) == "" {
+		return ProjectInfo{}, appErr("input", "必须指定项目路径", "", "", false)
+	}
+	repoInfo, err := s.workspaces.InspectRepo(ctx, repoPath)
+	if err != nil {
+		return ProjectInfo{}, appErr("git", "项目仓库探测失败", err.Error(), repoPath, false)
+	}
+	profile := s.DetectRepoProfile(repoInfo.Root)
+
+	registered := false
+	runCount := 0
+	if idx, lerr := s.indexStore.Load(); lerr == nil {
+		key := normalizeCatalogPath(repoInfo.Root)
+		for _, p := range idx.Projects {
+			if normalizeCatalogPath(p.Repo) == key {
+				registered = true
+				break
+			}
+		}
+		for _, e := range idx.Entries {
+			if normalizeCatalogPath(e.Repo) == key {
+				runCount++
+			}
+		}
+	}
+	return ProjectInfo{
+		Repo:       repoInfo.Root,
+		Name:       filepath.Base(repoInfo.Root),
+		Branch:     repoInfo.Branch,
+		HeadSHA:    repoInfo.HeadSHA,
+		Clean:      repoInfo.Clean,
+		Profile:    profile,
+		RunCount:   runCount,
+		Registered: registered,
+	}, nil
+}
+
+func (s *Service) ensureProjectRegistered(repoRoot string, profile RepoProfile) {
+	if s.indexStore == nil || strings.TrimSpace(repoRoot) == "" {
+		return
+	}
+	idx, err := s.indexStore.Load()
+	if err != nil {
+		return
+	}
+	key := normalizeCatalogPath(repoRoot)
+	now := s.now()
+	for i := range idx.Projects {
+		if normalizeCatalogPath(idx.Projects[i].Repo) == key {
+			idx.Projects[i].LastOpenedAt = now
+			if profile.Stack != "" && profile.Stack != "unknown" {
+				idx.Projects[i].DetectedStack = profile.Stack
+				idx.Projects[i].DefaultVerify = slices.Clone(profile.SuggestedVerify)
+			}
+			_ = s.indexStore.Save(idx)
+			return
+		}
+	}
+	idx.Projects = append(idx.Projects, ProjectEntry{
+		Repo:          repoRoot,
+		Name:          filepath.Base(repoRoot),
+		AddedAt:       now,
+		LastOpenedAt:  now,
+		DetectedStack: profile.Stack,
+		DefaultVerify: slices.Clone(profile.SuggestedVerify),
+	})
+	_ = s.indexStore.Save(idx)
+}
+
+func (s *Service) mergeRegisteredProjects(_ context.Context, registered []ProjectEntry, groups []ProjectGroup, repoFilter string) []ProjectGroup {
+	byKey := make(map[string]int, len(groups))
+	out := make([]ProjectGroup, 0, len(groups)+len(registered))
+	for _, g := range groups {
+		key := normalizeCatalogPath(g.Repo)
+		if key == "" {
+			key = "__unknown__"
+		}
+		byKey[key] = len(out)
+		out = append(out, g)
+	}
+	filterKey := normalizeCatalogPath(repoFilter)
+	for _, p := range registered {
+		key := normalizeCatalogPath(p.Repo)
+		if key == "" {
+			continue
+		}
+		if filterKey != "" && key != filterKey {
+			continue
+		}
+		prof := &RepoProfile{
+			Stack:           p.DetectedStack,
+			SuggestedVerify: slices.Clone(p.DefaultVerify),
+			Confidence:      "medium",
+		}
+		if p.DetectedStack == "" {
+			prof = nil
+		}
+		if pos, ok := byKey[key]; ok {
+			out[pos].Registered = true
+			if out[pos].Profile == nil && prof != nil {
+				out[pos].Profile = prof
+			}
+			if p.LastOpenedAt.After(out[pos].LatestActivity) {
+				out[pos].LatestActivity = p.LastOpenedAt
+			}
+			continue
+		}
+		byKey[key] = len(out)
+		out = append(out, ProjectGroup{
+			Repo:           p.Repo,
+			RepoName:       cmp.Or(p.Name, repoDisplayName(p.Repo)),
+			Runs:           []RunSummary{},
+			Registered:     true,
+			Profile:        prof,
+			LatestActivity: maxTime(p.LastOpenedAt, p.AddedAt),
+		})
+	}
+	slices.SortFunc(out, func(a, b ProjectGroup) int {
+		if c := b.LatestActivity.Compare(a.LatestActivity); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.RepoName, b.RepoName)
+	})
+	return out
+}

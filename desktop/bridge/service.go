@@ -156,28 +156,40 @@ func (s *WorkbenchService) ProbeAgents() AgentsResponse {
 
 // Inspect 只读加载并校验 v4（workbench）运行目录或 run.json。
 func (s *WorkbenchService) Inspect(runPath string) RunResponse {
+	start := time.Now()
 	view, err := s.svc.Inspect(runPath)
 	if err != nil {
-		return RunResponse{Error: toAppError("evidence", err)}
+		ae := toAppError("evidence", err)
+		s.traceCall("Inspect", start, map[string]string{"run_dir": runPath}, ae)
+		return RunResponse{Error: ae}
 	}
+	s.traceCall("Inspect", start, map[string]string{"run_dir": view.RunDir}, nil)
 	return RunResponse{View: &view}
 }
 
 // ListRuns 合并本地最近运行索引与浅层扫描结果，返回轻量摘要与仓库分组。
 func (s *WorkbenchService) ListRuns(req app.ListRunsRequest) RunsResponse {
+	start := time.Now()
 	res, err := s.svc.ListRuns(context.Background(), req)
 	if err != nil {
-		return RunsResponse{Error: toAppError("evidence", err)}
+		ae := toAppError("evidence", err)
+		s.traceCall("ListRuns", start, map[string]string{"repo": req.Repo}, ae)
+		return RunsResponse{Error: ae}
 	}
+	s.traceCall("ListRuns", start, map[string]string{"repo": req.Repo}, nil)
 	return RunsResponse{Result: &res}
 }
 
 // ForgetRun 仅将运行目录从最近索引移除，不删除磁盘上的运行目录或证据文件。
 func (s *WorkbenchService) ForgetRun(runDir string) SettingsResponse {
+	start := time.Now()
 	settings, err := s.svc.ForgetRun(runDir)
 	if err != nil {
-		return SettingsResponse{Error: toAppError("input", err)}
+		ae := toAppError("input", err)
+		s.traceCall("ForgetRun", start, map[string]string{"run_dir": runDir}, ae)
+		return SettingsResponse{Error: ae}
 	}
+	s.traceCall("ForgetRun", start, map[string]string{"run_dir": runDir}, nil)
 	return SettingsResponse{Settings: &settings}
 }
 
@@ -192,28 +204,40 @@ func (s *WorkbenchService) GetSettings() SettingsResponse {
 
 // UpdateSettings 更新默认输出目录与额外扫描根目录。
 func (s *WorkbenchService) UpdateSettings(req app.UpdateSettingsRequest) SettingsResponse {
+	start := time.Now()
 	settings, err := s.svc.UpdateSettings(req)
 	if err != nil {
-		return SettingsResponse{Error: toAppError("input", err)}
+		ae := toAppError("input", err)
+		s.traceCall("UpdateSettings", start, nil, ae)
+		return SettingsResponse{Error: ae}
 	}
+	s.traceCall("UpdateSettings", start, nil, nil)
 	return SettingsResponse{Settings: &settings}
 }
 
 // SuggestRunDir 为指定 Git 仓库生成不重叠、尚不存在的建议运行目录。
 func (s *WorkbenchService) SuggestRunDir(req app.SuggestRunDirRequest) SuggestRunDirResponse {
+	start := time.Now()
 	suggestion, err := s.svc.SuggestRunDir(context.Background(), req)
 	if err != nil {
-		return SuggestRunDirResponse{Error: toAppError("input", err)}
+		ae := toAppError("input", err)
+		s.traceCall("SuggestRunDir", start, map[string]string{"repo": req.Repo, "parent_dir": req.ParentDir}, ae)
+		return SuggestRunDirResponse{Error: ae}
 	}
+	s.traceCall("SuggestRunDir", start, map[string]string{"repo": req.Repo, "run_dir": suggestion.RunDir}, nil)
 	return SuggestRunDirResponse{Suggestion: &suggestion}
 }
 
 // InspectRepo 只读探测任意本地 Git 仓库的 HEAD、洁净度与已跟踪常规文件。
 func (s *WorkbenchService) InspectRepo(repo string) RepoResponse {
+	start := time.Now()
 	info, err := s.svc.InspectRepo(context.Background(), repo)
 	if err != nil {
-		return RepoResponse{Error: toAppError("git", err)}
+		ae := toAppError("git", err)
+		s.traceCall("InspectRepo", start, map[string]string{"repo": repo}, ae)
+		return RepoResponse{Error: ae}
 	}
+	s.traceCall("InspectRepo", start, map[string]string{"repo": info.Root}, nil)
 	return RepoResponse{Repo: &info}
 }
 
@@ -237,20 +261,29 @@ func (s *WorkbenchService) ComputeTaskDigest(task workflow.Task) DigestResponse 
 
 // Init 初始化新的 v4 工作台运行目录。
 func (s *WorkbenchService) Init(req app.InitRequest) RunResponse {
+	start := time.Now()
 	req.Source = "desktop"
+	meta := map[string]string{"repo": req.Repo, "out_dir": req.OutDir, "parent_dir": req.ParentDir}
 	view, err := s.svc.Init(context.Background(), req)
 	if err != nil {
-		return RunResponse{Error: toAppError("input", err)}
+		ae := toAppError("input", err)
+		s.traceCall("Init", start, meta, ae)
+		return RunResponse{Error: ae}
 	}
+	meta["run_dir"] = view.RunDir
+	s.traceCall("Init", start, meta, nil)
 	s.emitEvent(eventWorkbenchUpdated, view)
 	return RunResponse{View: &view}
 }
 
 // RunPlan 触发只读 Planner 生成或修订方案。
 func (s *WorkbenchService) RunPlan(req app.PlanRequest) RunResponse {
+	start := time.Now()
 	key, err := normalizeRunKey(req.RunDir)
 	if err != nil {
-		return RunResponse{Error: newBridgeError("input", "运行目录路径无效", err.Error(), false)}
+		ae := newBridgeError("input", "运行目录路径无效", err.Error(), false)
+		s.traceCall("RunPlan", start, map[string]string{"run_dir": req.RunDir}, ae)
+		return RunResponse{Error: ae}
 	}
 	req.Source = "desktop"
 
@@ -260,7 +293,9 @@ func (s *WorkbenchService) RunPlan(req app.PlanRequest) RunResponse {
 	if _, busy := s.active[key]; busy {
 		s.mu.Unlock()
 		cancel(nil)
-		return RunResponse{Error: newBridgeError("run_locked", "当前桌面窗口已有运行中的步骤，请等待完成或先中止", key, true)}
+		ae := newBridgeError("run_locked", "当前桌面窗口已有运行中的步骤，请等待完成或先中止", key, true)
+		s.traceCall("RunPlan", start, map[string]string{"run_dir": key}, ae)
+		return RunResponse{Error: ae}
 	}
 	s.active[key] = entry
 	s.mu.Unlock()
@@ -285,39 +320,53 @@ func (s *WorkbenchService) RunPlan(req app.PlanRequest) RunResponse {
 			viewPtr = &v
 			s.emitEvent(eventWorkbenchUpdated, view)
 		}
-		return RunResponse{View: viewPtr, Error: toAppError("executor", planErr)}
+		ae := toAppError("executor", planErr)
+		s.traceCall("RunPlan", start, map[string]string{"run_dir": key}, ae)
+		return RunResponse{View: viewPtr, Error: ae}
 	}
+	s.traceCall("RunPlan", start, map[string]string{"run_dir": key}, nil)
 	s.emitEvent(eventWorkbenchUpdated, view)
 	return RunResponse{View: &view}
 }
 
 // ConfirmPlan 人工拍板最新方案修订并推进至 build。
 func (s *WorkbenchService) ConfirmPlan(req app.ConfirmPlanRequest) RunResponse {
+	start := time.Now()
 	req.Source = "desktop"
 	view, err := s.svc.ConfirmPlan(context.Background(), req)
 	if err != nil {
-		return RunResponse{Error: toAppError("stale_gate", err)}
+		ae := toAppError("stale_gate", err)
+		s.traceCall("ConfirmPlan", start, map[string]string{"run_dir": req.RunDir}, ae)
+		return RunResponse{Error: ae}
 	}
+	s.traceCall("ConfirmPlan", start, map[string]string{"run_dir": view.RunDir}, nil)
 	s.emitEvent(eventWorkbenchUpdated, view)
 	return RunResponse{View: &view}
 }
 
 // ReturnPlan 人工打回最新方案修订并附意见。
 func (s *WorkbenchService) ReturnPlan(req app.ReturnPlanRequest) RunResponse {
+	start := time.Now()
 	req.Source = "desktop"
 	view, err := s.svc.ReturnPlan(context.Background(), req)
 	if err != nil {
-		return RunResponse{Error: toAppError("input", err)}
+		ae := toAppError("input", err)
+		s.traceCall("ReturnPlan", start, map[string]string{"run_dir": req.RunDir}, ae)
+		return RunResponse{Error: ae}
 	}
+	s.traceCall("ReturnPlan", start, map[string]string{"run_dir": view.RunDir}, nil)
 	s.emitEvent(eventWorkbenchUpdated, view)
 	return RunResponse{View: &view}
 }
 
 // ExecuteStep 触发受控单轮执行，防同目录重入并实时推送进度事件。
 func (s *WorkbenchService) ExecuteStep(req app.StepRequest) RunResponse {
+	start := time.Now()
 	key, err := normalizeRunKey(req.RunDir)
 	if err != nil {
-		return RunResponse{Error: newBridgeError("input", "运行目录路径无效", err.Error(), false)}
+		ae := newBridgeError("input", "运行目录路径无效", err.Error(), false)
+		s.traceCall("ExecuteStep", start, map[string]string{"run_dir": req.RunDir}, ae)
+		return RunResponse{Error: ae}
 	}
 	req.Source = "desktop"
 
@@ -328,9 +377,9 @@ func (s *WorkbenchService) ExecuteStep(req app.StepRequest) RunResponse {
 	if _, busy := s.active[key]; busy {
 		s.mu.Unlock()
 		cancel(nil)
-		return RunResponse{
-			Error: newBridgeError("run_locked", "当前桌面窗口已有运行中的步骤，请等待完成或先中止", key, true),
-		}
+		ae := newBridgeError("run_locked", "当前桌面窗口已有运行中的步骤，请等待完成或先中止", key, true)
+		s.traceCall("ExecuteStep", start, map[string]string{"run_dir": key}, ae)
+		return RunResponse{Error: ae}
 	}
 	s.active[key] = entry
 	s.mu.Unlock()
@@ -356,8 +405,11 @@ func (s *WorkbenchService) ExecuteStep(req app.StepRequest) RunResponse {
 			viewPtr = &v
 			s.emitEvent(eventWorkbenchUpdated, view)
 		}
-		return RunResponse{View: viewPtr, Error: toAppError("executor", stepErr)}
+		ae := toAppError("executor", stepErr)
+		s.traceCall("ExecuteStep", start, map[string]string{"run_dir": key}, ae)
+		return RunResponse{View: viewPtr, Error: ae}
 	}
+	s.traceCall("ExecuteStep", start, map[string]string{"run_dir": key}, nil)
 	s.emitEvent(eventWorkbenchUpdated, view)
 	return RunResponse{View: &view}
 }
@@ -414,21 +466,29 @@ func (s *WorkbenchService) CancelAllAndWait(timeout time.Duration) bool {
 
 // ConfirmDelivery 绑定候选 SHA 确认交付（不自动合并）。
 func (s *WorkbenchService) ConfirmDelivery(runDir, candidateSHA string) RunResponse {
+	start := time.Now()
 	view, err := s.svc.ConfirmDelivery(context.Background(), runDir, candidateSHA)
 	if err != nil {
-		return RunResponse{Error: toAppError("stale_candidate", err)}
+		ae := toAppError("stale_candidate", err)
+		s.traceCall("ConfirmDelivery", start, map[string]string{"run_dir": runDir}, ae)
+		return RunResponse{Error: ae}
 	}
+	s.traceCall("ConfirmDelivery", start, map[string]string{"run_dir": view.RunDir}, nil)
 	s.emitEvent(eventWorkbenchUpdated, view)
 	return RunResponse{View: &view}
 }
 
 // ReturnCandidate 在验收或失败复核闸门人工退回候选。
 func (s *WorkbenchService) ReturnCandidate(req app.ReturnRequest) RunResponse {
+	start := time.Now()
 	req.Source = "desktop"
 	view, err := s.svc.ReturnCandidate(context.Background(), req)
 	if err != nil {
-		return RunResponse{Error: toAppError("input", err)}
+		ae := toAppError("input", err)
+		s.traceCall("ReturnCandidate", start, map[string]string{"run_dir": req.RunDir}, ae)
+		return RunResponse{Error: ae}
 	}
+	s.traceCall("ReturnCandidate", start, map[string]string{"run_dir": view.RunDir}, nil)
 	s.emitEvent(eventWorkbenchUpdated, view)
 	return RunResponse{View: &view}
 }
@@ -471,11 +531,15 @@ func (s *WorkbenchService) ReadCandidateDiff(req app.DiffRequest) DiffResponse {
 
 // Unlock 安全清理运行目录残留锁，实际解锁成功时推送最新运行快照。
 func (s *WorkbenchService) Unlock(req app.UnlockRequest) UnlockResponse {
+	start := time.Now()
 	req.Source = "desktop"
 	result, err := s.svc.Unlock(context.Background(), req)
 	if err != nil {
-		return UnlockResponse{Error: toAppError("lock_active", err)}
+		ae := toAppError("lock_active", err)
+		s.traceCall("Unlock", start, map[string]string{"run_dir": req.RunDir}, ae)
+		return UnlockResponse{Error: ae}
 	}
+	s.traceCall("Unlock", start, map[string]string{"run_dir": result.RunDir}, nil)
 	if result.Unlocked {
 		s.emitEvent(eventWorkbenchUpdated, result.CurrentView)
 	}
@@ -484,37 +548,49 @@ func (s *WorkbenchService) Unlock(req app.UnlockRequest) UnlockResponse {
 
 // PickDirectory 调起原生目录选择对话框。
 func (s *WorkbenchService) PickDirectory(title string) PathResponse {
+	start := time.Now()
 	s.mu.Lock()
 	fn := s.pickDir
 	s.mu.Unlock()
 	if fn == nil {
-		return PathResponse{Error: newBridgeError("input", "当前环境不支持原生目录选择器", "", false)}
+		ae := newBridgeError("input", "当前环境不支持原生目录选择器", "", false)
+		s.traceCall("PickDirectory", start, map[string]string{"title": title}, ae)
+		return PathResponse{Error: ae}
 	}
 	if strings.TrimSpace(title) == "" {
 		title = "选择目录"
 	}
 	path, err := fn(title)
 	if err != nil {
-		return PathResponse{Error: toAppError("input", err)}
+		ae := toAppError("input", err)
+		s.traceCall("PickDirectory", start, map[string]string{"title": title}, ae)
+		return PathResponse{Error: ae}
 	}
+	s.traceCall("PickDirectory", start, map[string]string{"title": title, "picked": path}, nil)
 	return PathResponse{Path: path}
 }
 
 // PickSpecFile 调起原生 task.json 文件选择对话框。
 func (s *WorkbenchService) PickSpecFile(title string) PathResponse {
+	start := time.Now()
 	s.mu.Lock()
 	fn := s.pickFile
 	s.mu.Unlock()
 	if fn == nil {
-		return PathResponse{Error: newBridgeError("input", "当前环境不支持原生文件选择器", "", false)}
+		ae := newBridgeError("input", "当前环境不支持原生文件选择器", "", false)
+		s.traceCall("PickSpecFile", start, map[string]string{"title": title}, ae)
+		return PathResponse{Error: ae}
 	}
 	if strings.TrimSpace(title) == "" {
 		title = "选择任务文件（task.json）"
 	}
 	path, err := fn(title, "JSON 文件", "*.json")
 	if err != nil {
-		return PathResponse{Error: toAppError("input", err)}
+		ae := toAppError("input", err)
+		s.traceCall("PickSpecFile", start, map[string]string{"title": title}, ae)
+		return PathResponse{Error: ae}
 	}
+	s.traceCall("PickSpecFile", start, map[string]string{"title": title, "picked": path}, nil)
 	return PathResponse{Path: path}
 }
 
