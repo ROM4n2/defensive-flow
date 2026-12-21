@@ -1,5 +1,6 @@
 import { Call, Events } from "@wailsio/runtime";
 import type {
+  AbsorbTributaryResponse,
   AgentProfile,
   AgentsCatalogResponse,
   AgentsResponse,
@@ -41,16 +42,22 @@ import type {
   RunResponse,
   RunSessionVerifyRequest,
   RunSessionVerifyResponse,
+  RunTributaryVerifyRequest,
+  RunTributaryVerifyResponse,
   RunsResponse,
   RunView,
   SendSessionMessageRequest,
   SendSessionMessageResponse,
+  SendTributaryMessageRequest,
+  SendTributaryMessageResponse,
   SessionDeltaEvent,
   SessionResponse,
   SessionsListResponse,
   SessionView,
   SettingsResponse,
   SpecPreviewResponse,
+  StartTributaryRequest,
+  StartTributaryResponse,
   StepRequest,
   StreamEvent,
   StreamEventsResponse,
@@ -59,6 +66,8 @@ import type {
   Task,
   TerminalCapabilitiesResponse,
   TerminalLaunchResponse,
+  TributaryResponse,
+  TributaryView,
   UnlockRequest,
   UnlockResponse,
   UpdateDraftRequest,
@@ -185,7 +194,19 @@ export const workbenchApi = {
   dispatchWorker: (req: DispatchWorkerRequest) =>
     invoke<DispatchWorkerResponse>("DispatchWorker", req),
   runSessionVerify: (req: RunSessionVerifyRequest) =>
-    invoke<RunSessionVerifyResponse>("RunSessionVerify", req)
+    invoke<RunSessionVerifyResponse>("RunSessionVerify", req),
+  startTributary: (req: StartTributaryRequest) =>
+    invoke<StartTributaryResponse>("StartTributary", req),
+  inspectTributary: (sessionId: string, tribId: string) =>
+    invoke<TributaryResponse>("InspectTributary", sessionId, tribId),
+  sendTributaryMessage: (req: SendTributaryMessageRequest) =>
+    invoke<SendTributaryMessageResponse>("SendTributaryMessage", req),
+  cancelTributaryTurn: (sessionId: string, tribId: string) =>
+    invoke<CancelResponse>("CancelTributaryTurn", sessionId, tribId),
+  runTributaryVerify: (req: RunTributaryVerifyRequest) =>
+    invoke<RunTributaryVerifyResponse>("RunTributaryVerify", req),
+  absorbTributaryToMain: (sessionId: string, tribId: string) =>
+    invoke<AbsorbTributaryResponse>("AbsorbTributaryToMain", sessionId, tribId)
 };
 
 export function onProgressEvent(handler: (ev: ProgressEvent) => void): () => void {
@@ -251,6 +272,20 @@ export function onSessionUpdatedEvent(handler: (view: SessionView) => void): () 
       const payload = Array.isArray(event.data) ? event.data[0] : event.data;
       if (payload && typeof payload === "object") {
         handler(payload as SessionView);
+      }
+    });
+  } catch {
+    return () => {};
+  }
+}
+
+export function onTributaryUpdatedEvent(handler: (view: TributaryView) => void): () => void {
+  if (!isWailsRuntimeAvailable()) return () => {};
+  try {
+    return Events.On("tributary:updated", (event) => {
+      const payload = Array.isArray(event.data) ? event.data[0] : event.data;
+      if (payload && typeof payload === "object") {
+        handler(payload as TributaryView);
       }
     });
   } catch {

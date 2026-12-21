@@ -39,6 +39,7 @@ export interface SessionMessage {
   tools?: SessionToolEvent[];
   worker_result?: WorkerDispatchCard;
   verify_result?: SessionVerifyCard;
+  confluence?: ConfluenceCard;
   status?: "completed" | "cancelled" | "error" | string;
   error?: string;
   created_at: string;
@@ -46,6 +47,7 @@ export interface SessionMessage {
 
 export interface SessionDeltaEvent {
   session_id: string;
+  lane_id?: string;
   message_id: string;
   kind: "thinking" | "text_delta" | "tool_call" | "tool_result" | "command_output" | "file_change" | "permission_denied" | "done" | "error" | string;
   delta?: string;
@@ -81,6 +83,7 @@ export interface SessionRuntimeStatus {
 export interface SessionView {
   session: SessionRecord;
   messages: SessionMessage[];
+  tributaries?: TributarySummary[];
   runtime_status: SessionRuntimeStatus;
 }
 
@@ -175,5 +178,160 @@ export interface RunSessionVerifyResult {
 
 export interface RunSessionVerifyResponse {
   result?: RunSessionVerifyResult;
+  error?: AppError;
+}
+
+// ADR-0011 河道并行支流与 L0/L1/L2 分级汇流契约
+export type ConfluenceTier = "L0" | "L1" | "L2" | string;
+
+export interface TributaryRecord {
+  schema_version: number;
+  id: string;
+  session_id: string;
+  title: string;
+  brief: string;
+  worker_profile: string;
+  status: "running" | "completed" | "needs_attention" | "cancelled" | "error" | string;
+  confluence_tier?: ConfluenceTier;
+  tier_reason?: string;
+  systemic_suggestion?: string;
+  summary?: string;
+  worktree_path?: string;
+  worktree_branch?: string;
+  base_sha?: string;
+  latest_commit_sha?: string;
+  changed_files_count?: number;
+  no_edit?: boolean;
+  verify_ran?: boolean;
+  verify_passed?: boolean;
+  verify_exit_code?: number;
+  verify_fail_count?: number;
+  absorbed?: boolean;
+  message_count: number;
+  turn_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TributarySummary {
+  id: string;
+  session_id: string;
+  title: string;
+  worker_profile: string;
+  status: "running" | "completed" | "needs_attention" | "cancelled" | "error" | string;
+  confluence_tier?: ConfluenceTier;
+  tier_reason?: string;
+  systemic_suggestion?: string;
+  summary?: string;
+  worktree_path?: string;
+  worktree_branch?: string;
+  latest_commit_sha?: string;
+  changed_files_count?: number;
+  no_edit?: boolean;
+  verify_ran?: boolean;
+  verify_passed?: boolean;
+  absorbed?: boolean;
+  updated_at: string;
+}
+
+export interface TributaryView {
+  tributary: TributaryRecord;
+  messages: SessionMessage[];
+  runtime_status: SessionRuntimeStatus;
+}
+
+export interface ConfluenceCard {
+  tributary_id: string;
+  title: string;
+  worker_profile: string;
+  tier: ConfluenceTier;
+  reason?: string;
+  summary?: string;
+  systemic_suggestion?: string;
+  worktree_dir?: string;
+  worktree_branch?: string;
+  base_sha?: string;
+  commit_sha?: string;
+  files?: DiffFileStat[];
+  patch?: string;
+  truncated?: boolean;
+  no_edit?: boolean;
+  verify_ran?: boolean;
+  verify_passed?: boolean;
+  verify_exit_code?: number;
+  verify_output?: string;
+  absorbed?: boolean;
+  duration_ms: number;
+}
+
+export interface StartTributaryRequest {
+  session_id: string;
+  brief: string;
+  title?: string;
+  worker_profile?: string;
+  verify_command?: string[];
+  skip_auto_verify?: boolean;
+}
+
+export interface StartTributaryResult {
+  view: TributaryView;
+  main_view: SessionView;
+  confluence_msg?: SessionMessage;
+}
+
+export interface SendTributaryMessageRequest {
+  session_id: string;
+  tributary_id: string;
+  message: string;
+  verify_command?: string[];
+  skip_auto_verify?: boolean;
+}
+
+export interface SendTributaryMessageResult {
+  view: TributaryView;
+  user: SessionMessage;
+  message: SessionMessage;
+}
+
+export interface RunTributaryVerifyRequest {
+  session_id: string;
+  tributary_id: string;
+  command?: string[];
+}
+
+export interface RunTributaryVerifyResult {
+  view: TributaryView;
+  message: SessionMessage;
+  card: SessionVerifyCard;
+}
+
+export interface AbsorbTributaryResult {
+  main_view: SessionView;
+  view: TributaryView;
+  summary: string;
+}
+
+export interface TributaryResponse {
+  tributary?: TributaryView;
+  error?: AppError;
+}
+
+export interface StartTributaryResponse {
+  result?: StartTributaryResult;
+  error?: AppError;
+}
+
+export interface SendTributaryMessageResponse {
+  result?: SendTributaryMessageResult;
+  error?: AppError;
+}
+
+export interface RunTributaryVerifyResponse {
+  result?: RunTributaryVerifyResult;
+  error?: AppError;
+}
+
+export interface AbsorbTributaryResponse {
+  result?: AbsorbTributaryResult;
   error?: AppError;
 }

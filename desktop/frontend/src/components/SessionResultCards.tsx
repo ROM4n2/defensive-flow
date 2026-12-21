@@ -6,6 +6,7 @@ import {
   Copy,
   FileDiff,
   GitBranch,
+  Loader2,
   Play,
   Terminal,
   XCircle
@@ -15,13 +16,24 @@ import type { SessionVerifyCard, WorkerDispatchCard } from "../types";
 export const WorkerResultCardView: React.FC<{
   card: WorkerDispatchCard;
   onInspectDiff: (card: WorkerDispatchCard) => void;
-  onRunVerify: () => void;
-  onOpenWorktreeTerminal: (dir: string) => void;
+  onRunVerify: () => Promise<boolean> | void;
+  onOpenWorktreeTerminal: (dir: string) => Promise<boolean> | void;
   onCopyText: (text: string, label: string) => void;
 }> = ({ card, onInspectDiff, onRunVerify, onOpenWorktreeTerminal, onCopyText }) => {
+  const [busyKey, setBusyKey] = useState("");
   const shortSHA = card.commit_sha ? card.commit_sha.slice(0, 8) : "";
   const totalAdd = (card.files ?? []).reduce((acc, f) => acc + f.additions, 0);
   const totalDel = (card.files ?? []).reduce((acc, f) => acc + f.deletions, 0);
+
+  const runAction = async (key: string, fn: () => Promise<boolean> | void) => {
+    if (busyKey) return;
+    setBusyKey(key);
+    try {
+      await fn();
+    } finally {
+      setBusyKey("");
+    }
+  };
 
   return (
     <div className="worker-card">
@@ -68,19 +80,27 @@ export const WorkerResultCardView: React.FC<{
           </button>
         )}
         {card.worktree_dir && (
-          <button className="btn sm" type="button" onClick={onRunVerify}>
-            <Play size={12} />
-            <span>运行测试</span>
+          <button
+            className="btn sm"
+            type="button"
+            disabled={busyKey === "verify"}
+            onClick={() => void runAction("verify", onRunVerify)}
+          >
+            {busyKey === "verify" ? <Loader2 size={12} className="spin" /> : <Play size={12} />}
+            <span>{busyKey === "verify" ? "运行中…" : "运行测试"}</span>
           </button>
         )}
         {card.worktree_dir && (
           <button
             className="btn sm"
             type="button"
-            onClick={() => onOpenWorktreeTerminal(card.worktree_dir!)}
+            disabled={busyKey === "term"}
+            onClick={() =>
+              void runAction("term", () => onOpenWorktreeTerminal(card.worktree_dir!))
+            }
           >
-            <Terminal size={12} />
-            <span>打开 Worktree</span>
+            {busyKey === "term" ? <Loader2 size={12} className="spin" /> : <Terminal size={12} />}
+            <span>{busyKey === "term" ? "打开中…" : "打开 Worktree"}</span>
           </button>
         )}
         {card.commit_sha && (

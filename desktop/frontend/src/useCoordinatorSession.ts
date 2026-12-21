@@ -24,7 +24,7 @@ export function useCoordinatorSession(
 ) {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeSession, setActiveSession] = useState<SessionView | null>(null);
-  const [streamingTurn, setStreamingTurn] = useState<StreamingTurnState | null>(null);
+  const [streamingByLane, setStreamingByLane] = useState<Record<string, StreamingTurnState>>({});
   const [optimisticUserText, setOptimisticUserText] = useState<string | null>(null);
   const [sessionSending, setSessionSending] = useState(false);
 
@@ -37,23 +37,21 @@ export function useCoordinatorSession(
     if (batch.length === 0) return;
     pendingDeltasRef.current = [];
 
-    const last = batch[batch.length - 1];
-    if (last.kind === "done" || last.kind === "error") {
-      setStreamingTurn((curr) => (curr && curr.sessionId === last.session_id ? null : curr));
-      setOptimisticUserText(null);
-      return;
-    }
-
-    setStreamingTurn((curr) => {
-      let state: StreamingTurnState | null = curr;
+    setStreamingByLane((curr) => {
+      const next = { ...curr };
       for (const ev of batch) {
+        const laneKey = `${ev.session_id}:${ev.lane_id || "main"}`;
         if (ev.kind === "done" || ev.kind === "error") {
-          state = null;
+          delete next[laneKey];
+          if ((ev.lane_id || "main") === "main") {
+            setOptimisticUserText(null);
+          }
           continue;
         }
+        const existing = next[laneKey];
         const base: StreamingTurnState =
-          state && state.sessionId === ev.session_id && state.messageId === ev.message_id
-            ? state
+          existing && existing.sessionId === ev.session_id && existing.messageId === ev.message_id
+            ? existing
             : {
                 sessionId: ev.session_id,
                 messageId: ev.message_id,
@@ -64,11 +62,11 @@ export function useCoordinatorSession(
                 startedAt: Date.now()
               };
         if (ev.kind === "thinking") {
-          state = { ...base, thinking: base.thinking + (ev.delta ?? "") };
+          next[laneKey] = { ...base, thinking: base.thinking + (ev.delta ?? "") };
         } else if (ev.kind === "text_delta") {
-          state = { ...base, text: base.text + (ev.delta ?? "") };
+          next[laneKey] = { ...base, text: base.text + (ev.delta ?? "") };
         } else {
-          state = {
+          next[laneKey] = {
             ...base,
             tools: [
               ...base.tools,
@@ -84,7 +82,7 @@ export function useCoordinatorSession(
           };
         }
       }
-      return state;
+      return next;
     });
   }, []);
 
@@ -138,7 +136,6 @@ export function useCoordinatorSession(
       }
       if (res.session) {
         setActiveSession(res.session);
-        setStreamingTurn(null);
         setOptimisticUserText(null);
         return res.session;
       }
@@ -154,15 +151,18 @@ export function useCoordinatorSession(
       onError(null);
       setSessionSending(true);
       setOptimisticUserText(trimmed);
-      setStreamingTurn({
-        sessionId,
-        messageId: "pending",
-        profileId: overrideProfile ?? "",
-        thinking: "",
-        text: "",
-        tools: [],
-        startedAt: Date.now()
-      });
+      setStreamingByLane((prev) => ({
+        ...prev,
+        [`${sessionId}:main`]: {
+          sessionId,
+          messageId: "pending",
+          profileId: overrideProfile ?? "",
+          thinking: "",
+          text: "",
+          tools: [],
+          startedAt: Date.now()
+        }
+      }));
       try {
         const res = await workbenchApi.sendSessionMessage({
           session_id: sessionId,
@@ -179,12 +179,11 @@ export function useCoordinatorSession(
         void refreshSessions();
         return true;
       } finally {
-        pendingDeltasRef.current = [];
-        if (rafRef.current !== null) {
-          cancelAnimationFrame(rafRef.current);
-          rafRef.current = null;
-        }
-        setStreamingTurn(null);
+        setStreamingByLane((prev) => {
+          const next = { ...prev };
+          delete next[`${sessionId}:main`];
+          return next;
+        });
         setOptimisticUserText(null);
         setSessionSending(false);
       }
@@ -235,7 +234,6 @@ export function useCoordinatorSession(
 
   const clearActiveSession = useCallback(() => {
     setActiveSession(null);
-    setStreamingTurn(null);
     setOptimisticUserText(null);
   }, []);
 
@@ -245,15 +243,18 @@ export function useCoordinatorSession(
       if (!trimmed || sessionSending) return false;
       onError(null);
       setSessionSending(true);
-      setStreamingTurn({
-        sessionId,
-        messageId: "pending-worker",
-        profileId: workerProfile ?? "",
-        thinking: "",
-        text: "",
-        tools: [],
-        startedAt: Date.now()
-      });
+      setStreamingByLane((prev) => ({
+        ...prev,
+        [`${sessionId}:main`]: {
+          sessionId,
+          messageId: "pending-worker",
+          profileId: workerProfile ?? "",
+          thinking: "",
+          text: "",
+          tools: [],
+          startedAt: Date.now()
+        }
+      }));
       try {
         const res = await workbenchApi.dispatchWorker({
           session_id: sessionId,
@@ -270,12 +271,11 @@ export function useCoordinatorSession(
         void refreshSessions();
         return true;
       } finally {
-        pendingDeltasRef.current = [];
-        if (rafRef.current !== null) {
-          cancelAnimationFrame(rafRef.current);
-          rafRef.current = null;
-        }
-        setStreamingTurn(null);
+        setStreamingByLane((prev) => {
+          const next = { ...prev };
+          delete next[`${sessionId}:main`];
+          return next;
+        });
         setSessionSending(false);
       }
     },
@@ -301,10 +301,16 @@ export function useCoordinatorSession(
     [onError]
   );
 
+  const streamingTurn = activeSession
+    ? (streamingByLane[`${activeSession.session.id}:main`] ?? null)
+    : null;
+
   return {
     sessions,
     activeSession,
+    setActiveSessionView: setActiveSession,
     streamingTurn,
+    streamingByLane,
     optimisticUserText,
     sessionSending,
     refreshSessions,

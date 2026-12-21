@@ -1,4 +1,5 @@
 import React from "react";
+import { Toaster } from "sonner";
 import { NewRunModal } from "../NewRunModal";
 import { DEMO_AGENTS } from "../demoData";
 import type {
@@ -110,6 +111,7 @@ export const AppOverlays: React.FC<AppOverlaysProps> = ({
         onSelectProject={onSelectProject}
       />
 
+      <Toaster position="bottom-right" richColors closeButton />
       {toast && <div className="toast">{toast}</div>}
     </>
   );

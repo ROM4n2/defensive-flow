@@ -1,4 +1,4 @@
-import type { CommitDetail, DiffView, WorkerDispatchCard } from "./types";
+import type { CommitDetail, ConfluenceCard, DiffView, WorkerDispatchCard } from "./types";
 
 export interface CommandActions {
   addProject: () => void;
@@ -70,6 +70,21 @@ export function workerCardToDiffView(card: WorkerDispatchCard, runDir: string): 
   const patch = card.patch ?? "";
   return {
     run_dir: runDir,
+    attempt: 0,
+    against: "base",
+    from_sha: card.base_sha ?? "",
+    to_sha: card.commit_sha ?? "",
+    files: card.files ?? [],
+    patch,
+    truncated: Boolean(card.truncated),
+    total_bytes: patch.length
+  };
+}
+
+export function confluenceCardToDiffView(card: ConfluenceCard, repo: string): DiffView {
+  const patch = card.patch ?? "";
+  return {
+    run_dir: repo,
     attempt: 0,
     against: "base",
     from_sha: card.base_sha ?? "",

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
+import { toast as sonnerToast } from "sonner";
 import { onProgressEvent, onStreamEvent, onUpdatedEvent, workbenchApi } from "./api";
 import {
   DEMO_AGENTS,
@@ -24,7 +25,7 @@ import { RunWorkspace } from "./components/RunWorkspace";
 import { Sidebar } from "./components/Sidebar";
 import { TopBanners } from "./components/TopBanners";
 import type { LogStream } from "./components/TestOutputTab";
-import { commitDetailToDiffView, dispatchWorkbenchCommand, workerCardToDiffView } from "./commands";
+import { commitDetailToDiffView, confluenceCardToDiffView, dispatchWorkbenchCommand, workerCardToDiffView } from "./commands";
 import { appendCoalescedStreamEvent } from "./streamCoalesce";
 import { useAgentsState } from "./useAgentsState";
 import { useCoordinatorSession } from "./useCoordinatorSession";
@@ -70,12 +71,8 @@ export default function App() {
   const [loadingRuns, setLoadingRuns] = useState(false);
 
   const [bannerError, setBannerError] = useState<AppError | null>(null);
-  const [toast, setToast] = useState("");
   const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => {
-      setToast((curr) => (curr === msg ? "" : curr));
-    }, 2200);
+    sonnerToast(msg);
   }, []);
 
   const {
@@ -791,32 +788,30 @@ export default function App() {
                   sessionView={coord.activeSession}
                   agents={agents}
                   streamingTurn={coord.streamingTurn}
+                  streamingByLane={coord.streamingByLane}
                   optimisticUserText={coord.optimisticUserText}
                   sending={coord.sessionSending}
                   leftCollapsed={leftCollapsed}
                   rightCollapsed={rightCollapsed}
                   onExpandLeft={() => setLeftCollapsed(false)}
-                  onToggleRight={() => {
-                    setRightCollapsed((c) => !c);
-                    setRightMaximized(false);
-                  }}
+                  onToggleRight={() => { setRightCollapsed((c) => !c); setRightMaximized(false); }}
                   onOpenTerminal={() => void handleOpenTerminal("repo")}
-                  onOpenWorktreeTerminal={(dir) => void workbenchApi.openWorktreeTerminal({ repo: dir, target: "repo" })}
-                  onSendMessage={(msg, ov) =>
-                    coord.sendMessage(coord.activeSession!.session.id, msg, ov)
-                  }
-                  onDispatchWorker={(brief, worker) =>
-                    coord.dispatchWorker(coord.activeSession!.session.id, brief, worker)
-                  }
-                  onRunVerify={() => coord.runSessionVerify(coord.activeSession!.session.id)}
-                  onInspectWorkerDiff={(card) => {
-                    setDiff(workerCardToDiffView(card, coord.activeSession?.session.repo ?? ""));
-                    setDiffError("");
-                    setInspectorTab("diff");
-                    setRightCollapsed(false);
+                  onOpenWorktreeTerminal={async (dir) => {
+                    const tid = sonnerToast.loading("正在打开隔离 Worktree 终端…");
+                    const res = await workbenchApi.openWorktreeTerminal({ repo: dir, target: "repo" });
+                    if (res.error) { sonnerToast.error(res.error.message || "打开终端失败", { id: tid }); return false; }
+                    sonnerToast.success("已在系统终端打开 Worktree", { id: tid });
+                    return true;
                   }}
+                  onSendMessage={(msg, ov) => coord.sendMessage(coord.activeSession!.session.id, msg, ov)}
+                  onRunVerify={() => coord.runSessionVerify(coord.activeSession!.session.id)}
+                  onInspectWorkerDiff={(card) => { setDiff(workerCardToDiffView(card, coord.activeSession?.session.repo ?? "")); setDiffError(""); setInspectorTab("diff"); setRightCollapsed(false); }}
+                  onInspectConfluenceDiff={(card) => { setDiff(confluenceCardToDiffView(card, coord.activeSession?.session.repo ?? "")); setDiffError(""); setInspectorTab("diff"); setRightCollapsed(false); }}
                   onCopyText={copyText}
                   onCancelTurn={() => void coord.cancelTurn()}
+                  onMainViewUpdate={coord.setActiveSessionView}
+                  onRefreshSessions={() => void coord.refreshSessions()}
+                  onError={setBannerError}
                 />
               ) : !view && selectedRepo ? (
                 <ProjectHome
@@ -990,7 +985,7 @@ export default function App() {
         hasRun={Boolean(view)}
         onRunCommand={handleCommand}
         onSelectProject={(repo) => void selectProject(repo)}
-        toast={toast}
+        toast=""
       />
     </div>
   );

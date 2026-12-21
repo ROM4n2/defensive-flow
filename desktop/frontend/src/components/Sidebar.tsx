@@ -7,6 +7,7 @@ import {
   MessageSquare,
   PanelLeftClose,
   Plus,
+  Puzzle,
   RefreshCw,
   Search,
   Settings,
@@ -148,6 +149,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="sb-badge">
               {availableAgentCount}/{totalAgentCount}
             </span>
+          </button>
+          <button
+            className="sb-nav-btn"
+            type="button"
+            disabled
+            title="插件扩展槽位已按 ADR-0009/0011 预留，后续开放"
+          >
+            <span className="sb-nav-left">
+              <Puzzle size={14} />
+              <span>插件</span>
+            </span>
+            <span className="sb-badge">预留</span>
           </button>
         </div>
 

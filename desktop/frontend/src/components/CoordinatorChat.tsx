@@ -1,28 +1,37 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ChevronDown,
-  ChevronRight,
+  ArrowLeft,
+  ArrowDownLeft,
   GitBranch,
+  Loader2,
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
-  Send,
-  ShieldAlert,
-  Square,
-  Terminal,
-  Wrench,
-  X
+  Play,
+  Terminal
 } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import type { AgentEntry, SessionMessage, SessionToolEvent, SessionView, WorkerDispatchCard } from "../types";
+import type {
+  AgentEntry,
+  AppError,
+  ConfluenceCard,
+  SessionMessage,
+  SessionView,
+  WorkerDispatchCard
+} from "../types";
 import type { StreamingTurnState } from "../useCoordinatorSession";
+import { useRiverFlow } from "../useRiverFlow";
+import { ComposerWithCompletion } from "./ComposerWithCompletion";
+import { ConfluenceCardView } from "./ConfluenceCardView";
+import { ExecutionProcessBar } from "./ExecutionProcessBar";
+import { LiveTributaryWaterCards, RiverStreamMap } from "./RiverStreamMap";
 import { VerifyResultCardView, WorkerResultCardView } from "./SessionResultCards";
+import { StreamingMarkdown } from "./StreamingMarkdown";
 
 interface CoordinatorChatProps {
   sessionView: SessionView;
   agents: AgentEntry[];
   streamingTurn: StreamingTurnState | null;
+  streamingByLane: Record<string, StreamingTurnState>;
   optimisticUserText: string | null;
   sending: boolean;
   leftCollapsed: boolean;
@@ -30,13 +39,16 @@ interface CoordinatorChatProps {
   onExpandLeft: () => void;
   onToggleRight: () => void;
   onOpenTerminal: () => void;
-  onOpenWorktreeTerminal: (dir: string) => void;
+  onOpenWorktreeTerminal: (dir: string) => Promise<boolean>;
   onSendMessage: (message: string, overrideProfile?: string) => Promise<boolean>;
-  onDispatchWorker: (brief: string, workerProfile: string) => Promise<boolean>;
   onRunVerify: () => Promise<boolean>;
   onInspectWorkerDiff: (card: WorkerDispatchCard) => void;
+  onInspectConfluenceDiff: (card: ConfluenceCard) => void;
   onCopyText: (text: string, label: string) => void;
   onCancelTurn: () => void;
+  onMainViewUpdate: (view: SessionView) => void;
+  onRefreshSessions: () => void;
+  onError: (err: AppError | null) => void;
 }
 
 const STARTER_PROMPTS = [
@@ -45,126 +57,93 @@ const STARTER_PROMPTS = [
   "帮我评估一个新需求的实现思路"
 ];
 
-const ToolPillsRow: React.FC<{ tools: SessionToolEvent[] }> = ({ tools }) => {
-  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
-  if (!tools.length) return null;
-  const visible = tools.slice(-16);
-  const selected = selectedIdx !== null ? visible[selectedIdx] : null;
-  const detailText = selected
-    ? selected.detail ||
-      [selected.path ? `路径: ${selected.path}` : "", selected.summary || "", selected.status ? `状态: ${selected.status}` : ""]
-        .filter(Boolean)
-        .join("\n")
-    : "";
-
-  return (
-    <div className="chat-tools-wrap">
-      <div className="chat-tools-row">
-        {visible.map((t, idx) => {
-          const isErr = t.kind === "permission_denied" || t.status === "failed" || t.status === "error";
-          const isActive = selectedIdx === idx;
-          const label = t.title || t.path || t.summary || t.kind;
-          return (
-            <button
-              key={`${t.kind}-${idx}`}
-              type="button"
-              className={`chat-tool-pill${isErr ? " err" : ""}${isActive ? " active" : ""}`}
-              title={isActive ? "收起详情" : "点击查看工具输入/输出"}
-              onClick={() => setSelectedIdx(isActive ? null : idx)}
-            >
-              {isErr ? <ShieldAlert size={11} /> : <Wrench size={11} />}
-              <span className="truncate">{label}</span>
-              {isActive ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
-            </button>
-          );
-        })}
-      </div>
-      {selected && detailText && (
-        <pre className="chat-tool-detail">{detailText}</pre>
-      )}
-    </div>
-  );
-};
-
 const HistoryMessageItem = React.memo<{
   m: SessionMessage;
   fallbackProfile: string;
   onInspectWorkerDiff: (card: WorkerDispatchCard) => void;
-  onRunVerify: () => void;
-  onOpenWorktreeTerminal: (dir: string) => void;
+  onInspectConfluenceDiff: (card: ConfluenceCard) => void;
+  onDiveInTributary: (tribId: string) => void;
+  onAbsorbTributary: (tribId: string) => Promise<boolean>;
+  onRunTributaryVerify: (tribId: string) => Promise<boolean>;
+  onRunVerify: () => Promise<boolean>;
+  onOpenWorktreeTerminal: (dir: string) => Promise<boolean>;
   onCopyText: (text: string, label: string) => void;
-}>(({ m, fallbackProfile, onInspectWorkerDiff, onRunVerify, onOpenWorktreeTerminal, onCopyText }) => (
-  <div className={`chat-msg ${m.sender}`}>
-    <div className="chat-msg-meta">
-      <span>{m.sender === "user" ? "你" : m.profile_id || fallbackProfile}</span>
-      {m.kind === "worker_dispatch" && <span className="pill jade">Worker 派工</span>}
-      {m.kind === "verify_result" && <span className="pill">可选验证</span>}
-      {m.status === "cancelled" && <span className="pill">已取消</span>}
-      {m.status === "error" && <span className="pill red">出错</span>}
-    </div>
-    {m.sender === "assistant" ? (
-      <div className="chat-bubble assistant">
-        <ThinkingCollapse thinking={m.thinking ?? ""} thinkingMs={m.thinking_ms} />
-        <ToolPillsRow tools={m.tools ?? []} />
-        {m.content ? (
-          <div className="qa-body md-doc">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
-          </div>
-        ) : m.error && !m.worker_result ? (
-          <div className="chat-error-text">{m.error}</div>
-        ) : !m.worker_result && !m.verify_result ? (
-          <div className="muted-sm">（无文本输出）</div>
-        ) : null}
-        {m.worker_result && (
-          <WorkerResultCardView
-            card={m.worker_result}
-            onInspectDiff={onInspectWorkerDiff}
-            onRunVerify={onRunVerify}
-            onOpenWorktreeTerminal={onOpenWorktreeTerminal}
-            onCopyText={onCopyText}
-          />
-        )}
-        {m.verify_result && <VerifyResultCardView card={m.verify_result} />}
+}>(
+  ({
+    m,
+    fallbackProfile,
+    onInspectWorkerDiff,
+    onInspectConfluenceDiff,
+    onDiveInTributary,
+    onAbsorbTributary,
+    onRunTributaryVerify,
+    onRunVerify,
+    onOpenWorktreeTerminal,
+    onCopyText
+  }) => (
+    <div className={`chat-msg ${m.sender}`}>
+      <div className="chat-msg-meta">
+        <span>{m.sender === "user" ? "你" : m.profile_id || fallbackProfile}</span>
+        {m.kind === "worker_dispatch" && <span className="pill jade">Worker</span>}
+        {m.kind === "verify_result" && <span className="pill">验证</span>}
+        {m.kind === "confluence" && <span className="pill">汇流</span>}
+        {m.status === "cancelled" && <span className="pill">已取消</span>}
+        {m.status === "error" && <span className="pill red">出错</span>}
       </div>
-    ) : (
-      <div className="chat-bubble user">{m.content}</div>
-    )}
-  </div>
-));
-
-const ThinkingCollapse: React.FC<{
-  thinking: string;
-  thinkingMs?: number;
-  live?: boolean;
-  autoCollapse?: boolean;
-}> = ({ thinking, thinkingMs, live = false, autoCollapse = false }) => {
-  const [open, setOpen] = useState(live && !autoCollapse);
-
-  useEffect(() => {
-    if (live && autoCollapse) {
-      setOpen(false);
-    }
-  }, [live, autoCollapse]);
-
-  if (!thinking.trim()) return null;
-  const secLabel = thinkingMs && thinkingMs > 0 ? `已思考 ${(thinkingMs / 1000).toFixed(1)}s` : live ? "思考中…" : "查看思考过程";
-
-  return (
-    <div className="chat-thinking">
-      <button type="button" className="chat-thinking-head" onClick={() => setOpen((o) => !o)}>
-        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-        {live && !autoCollapse && <span className="pulse-dot" />}
-        <span>{secLabel}</span>
-      </button>
-      {open && <pre className="chat-thinking-body">{thinking}</pre>}
+      {m.sender === "assistant" ? (
+        <div className="chat-bubble assistant">
+          {m.confluence ? (
+            <ConfluenceCardView
+              card={m.confluence}
+              onDiveIn={onDiveInTributary}
+              onAbsorb={onAbsorbTributary}
+              onInspectDiff={onInspectConfluenceDiff}
+              onRunVerify={onRunTributaryVerify}
+              onOpenWorktreeTerminal={onOpenWorktreeTerminal}
+              onCopyText={onCopyText}
+            />
+          ) : (
+            <>
+              <ExecutionProcessBar
+                key={m.id}
+                messageId={m.id}
+                thinking={m.thinking}
+                thinkingMs={m.thinking_ms}
+                tools={m.tools}
+              />
+              {m.content ? (
+                <StreamingMarkdown content={m.content} streaming={false} />
+              ) : m.error && !m.worker_result ? (
+                <div className="chat-error-text">{m.error}</div>
+              ) : !m.worker_result && !m.verify_result ? (
+                <div className="muted-sm">（无文本输出）</div>
+              ) : null}
+              {m.worker_result && (
+                <WorkerResultCardView
+                  card={m.worker_result}
+                  onInspectDiff={onInspectWorkerDiff}
+                  onRunVerify={onRunVerify}
+                  onOpenWorktreeTerminal={onOpenWorktreeTerminal}
+                  onCopyText={onCopyText}
+                />
+              )}
+              {m.verify_result && <VerifyResultCardView card={m.verify_result} />}
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="chat-bubble user">{m.content}</div>
+      )}
     </div>
-  );
-};
+  )
+);
+HistoryMessageItem.displayName = "HistoryMessageItem";
 
 export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
   sessionView,
   agents,
   streamingTurn,
+  streamingByLane,
   optimisticUserText,
   sending,
   leftCollapsed,
@@ -174,20 +153,56 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
   onOpenTerminal,
   onOpenWorktreeTerminal,
   onSendMessage,
-  onDispatchWorker,
   onRunVerify,
   onInspectWorkerDiff,
+  onInspectConfluenceDiff,
   onCopyText,
-  onCancelTurn
+  onCancelTurn,
+  onMainViewUpdate,
+  onRefreshSessions,
+  onError
 }) => {
   const { session, messages, runtime_status: rt } = sessionView;
-  const [draft, setDraft] = useState("");
+  const [draftMain, setDraftMain] = useState("");
+  const [draftByTrib, setDraftByTrib] = useState<Record<string, string>>({});
   const [selectedProfile, setSelectedProfile] = useState(session.profile_id);
-  const [showDispatch, setShowDispatch] = useState(false);
-  const [dispatchBrief, setDispatchBrief] = useState("");
+  const [showBranchDrawer, setShowBranchDrawer] = useState(false);
+  const [tribBusyKey, setTribBusyKey] = useState("");
   const builderOptions = agents.filter((a) => a.profile.roles.includes("builder"));
+  const coordinatorOptions = agents.filter((a) => a.profile.roles.includes("planner"));
   const [workerProfile, setWorkerProfile] = useState(builderOptions[0]?.profile.id ?? "codex-cli");
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const river = useRiverFlow(session.id, onError, onMainViewUpdate, onRefreshSessions);
+  const mergedTributaries = useMemo(
+    () => river.mergeSummaries(sessionView.tributaries),
+    [river, sessionView.tributaries]
+  );
+
+  const isMainLane = river.activeLane === "main";
+  const activeTribView = !isMainLane ? river.tributaryViews[river.activeLane] : undefined;
+  const activeTribSummary = !isMainLane
+    ? mergedTributaries.find((t) => t.id === river.activeLane)
+    : undefined;
+  const activeStream = isMainLane
+    ? streamingTurn
+    : (streamingByLane[`${session.id}:${river.activeLane}`] ?? null);
+  const activeMessages = isMainLane ? messages : (activeTribView?.messages ?? []);
+  const activeSending = isMainLane
+    ? sending
+    : Boolean(river.sendingByTrib[river.activeLane] || activeTribSummary?.status === "running");
+  const activeOptimistic = isMainLane
+    ? optimisticUserText
+    : (river.optimisticByTrib[river.activeLane] ?? null);
+  const activeDraft = isMainLane ? draftMain : (draftByTrib[river.activeLane] ?? "");
+
+  const setActiveDraft = (val: string) => {
+    if (isMainLane) {
+      setDraftMain(val);
+    } else {
+      setDraftByTrib((prev) => ({ ...prev, [river.activeLane]: val }));
+    }
+  };
 
   useEffect(() => {
     setSelectedProfile(session.profile_id);
@@ -198,44 +213,66 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
     if (el) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages.length, streamingTurn?.text, streamingTurn?.thinking, streamingTurn?.tools.length, optimisticUserText]);
+  }, [
+    river.activeLane,
+    activeMessages.length,
+    activeStream?.text,
+    activeStream?.thinking,
+    activeStream?.tools.length,
+    activeOptimistic
+  ]);
 
-  const coordinatorOptions = agents.filter((a) => a.profile.roles.includes("planner"));
-  const hasLiveTurn = Boolean(optimisticUserText || (streamingTurn && streamingTurn.sessionId === session.id));
-  const activeStream = streamingTurn && streamingTurn.sessionId === session.id ? streamingTurn : null;
-
-  const openDispatchDrawer = () => {
-    const lastAssistant = [...messages].reverse().find((m) => m.sender === "assistant" && m.content);
-    setDispatchBrief(draft.trim() || lastAssistant?.content.slice(0, 600) || "");
-    setShowDispatch(true);
-  };
-
-  const handleDispatchSubmit = async () => {
-    const trimmed = dispatchBrief.trim();
-    if (!trimmed || sending) return;
-    setShowDispatch(false);
-    const ok = await onDispatchWorker(trimmed, workerProfile);
-    if (!ok) setShowDispatch(true);
-  };
+  const lastCoordinatorReply = useMemo(() => {
+    const found = [...messages]
+      .reverse()
+      .find((m) => m.sender === "assistant" && m.kind !== "confluence" && m.content);
+    return found?.content ?? "";
+  }, [messages]);
 
   const handleSend = async () => {
-    const trimmed = draft.trim();
-    if (!trimmed || sending) return;
-    if (trimmed.startsWith("/dispatch ")) {
-      const brief = trimmed.slice("/dispatch ".length).trim();
-      if (brief) {
-        setDraft("");
-        await onDispatchWorker(brief, workerProfile);
-        return;
-      }
+    const trimmed = activeDraft.trim();
+    if (!trimmed || activeSending) return;
+    if (trimmed === "/branch" && isMainLane) {
+      setActiveDraft("");
+      setShowBranchDrawer(true);
+      return;
     }
-    setDraft("");
-    const override = selectedProfile !== session.profile_id ? selectedProfile : undefined;
-    const ok = await onSendMessage(trimmed, override);
-    if (!ok) {
-      setDraft(trimmed);
+    if (trimmed === "/verify") {
+      setActiveDraft("");
+      if (!isMainLane) {
+        await river.runTributaryVerify(river.activeLane);
+      } else {
+        await onRunVerify();
+      }
+      return;
+    }
+    if (trimmed === "/clear") {
+      setActiveDraft("");
+      return;
+    }
+    setActiveDraft("");
+    if (isMainLane) {
+      const override = selectedProfile !== session.profile_id ? selectedProfile : undefined;
+      const ok = await onSendMessage(trimmed, override);
+      if (!ok) setDraftMain(trimmed);
+    } else {
+      const tribId = river.activeLane;
+      const ok = await river.sendTributaryMessage(tribId, trimmed);
+      if (!ok) setDraftByTrib((prev) => ({ ...prev, [tribId]: trimmed }));
     }
   };
+
+  const runBannerAction = async (key: string, fn: () => Promise<boolean>) => {
+    if (tribBusyKey) return;
+    setTribBusyKey(key);
+    try {
+      await fn();
+    } finally {
+      setTribBusyKey("");
+    }
+  };
+
+  const hasLiveTurn = Boolean(activeOptimistic || activeStream);
 
   return (
     <main className="col col-center">
@@ -272,41 +309,140 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
         </div>
       </div>
 
-      <div className="chat-scroll" ref={scrollRef}>
-        {messages.length === 0 && !hasLiveTurn ? (
-          <div className="chat-empty">
-            <h3>和协调者自然聊聊「{session.repo_name}」</h3>
-            <p>
-              长驻会话保持上下文连续；直接提问、探讨设计或让它整理方案，无需填表或走强制阶段流。
-            </p>
-            <div className="starter-chips">
-              {STARTER_PROMPTS.map((p) => (
-                <button key={p} type="button" className="starter-chip" onClick={() => setDraft(p)}>
-                  {p}
-                </button>
-              ))}
-            </div>
+      <RiverStreamMap
+        tributaries={mergedTributaries}
+        activeLane={river.activeLane}
+        onSelectLane={river.selectLane}
+        onOpenNewTributary={() => {
+          river.selectLane("main");
+          setShowBranchDrawer(true);
+        }}
+      />
+
+      {!isMainLane && (
+        <div className="trib-banner">
+          <div className="trib-banner-left">
+            <button className="btn sm" type="button" onClick={() => river.selectLane("main")}>
+              <ArrowLeft size={12} />
+              <span>返回主河道</span>
+            </button>
+            <strong className="truncate" style={{ maxWidth: 220, fontSize: 13 }}>
+              {activeTribView?.tributary.title || activeTribSummary?.title || river.activeLane}
+            </strong>
+            {(activeTribView?.tributary.worktree_branch || activeTribSummary?.worktree_branch) && (
+              <span className="pill mono">
+                <GitBranch size={11} />{" "}
+                {(activeTribView?.tributary.worktree_branch || activeTribSummary?.worktree_branch || "").replace(
+                  /^dfs-flow\//,
+                  ""
+                )}
+              </span>
+            )}
           </div>
+          <div className="trib-banner-actions">
+            <button
+              className="btn sm"
+              type="button"
+              disabled={tribBusyKey === "verify"}
+              onClick={() =>
+                void runBannerAction("verify", () => river.runTributaryVerify(river.activeLane))
+              }
+            >
+              {tribBusyKey === "verify" ? <Loader2 size={12} className="spin" /> : <Play size={12} />}
+              <span>{tribBusyKey === "verify" ? "运行中…" : "运行测试"}</span>
+            </button>
+            {(activeTribView?.tributary.worktree_path || activeTribSummary?.worktree_path) && (
+              <button
+                className="btn sm"
+                type="button"
+                disabled={tribBusyKey === "term"}
+                onClick={() =>
+                  void runBannerAction("term", () =>
+                    onOpenWorktreeTerminal(
+                      activeTribView?.tributary.worktree_path ||
+                        activeTribSummary?.worktree_path ||
+                        ""
+                    )
+                  )
+                }
+              >
+                {tribBusyKey === "term" ? (
+                  <Loader2 size={12} className="spin" />
+                ) : (
+                  <Terminal size={12} />
+                )}
+                <span>{tribBusyKey === "term" ? "打开中…" : "打开 Worktree"}</span>
+              </button>
+            )}
+            <button
+              className="btn sm jade"
+              type="button"
+              disabled={activeTribView?.tributary.absorbed || tribBusyKey === "absorb"}
+              onClick={() =>
+                void runBannerAction("absorb", () => river.absorbTributary(river.activeLane))
+              }
+            >
+              <ArrowDownLeft size={12} />
+              <span>{activeTribView?.tributary.absorbed ? "已汇入" : "汇入主线"}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="chat-scroll" ref={scrollRef}>
+        {activeMessages.length === 0 && !hasLiveTurn ? (
+          isMainLane ? (
+            <div className="chat-empty">
+              <h3>和协调者自然聊聊「{session.repo_name}」</h3>
+              <p>主河道保持上下文连续；需要并行实施时随时点「新支流」或输入 /branch 分出隔离 Worktree。</p>
+              <div className="starter-chips">
+                {STARTER_PROMPTS.map((p) => (
+                  <button key={p} type="button" className="starter-chip" onClick={() => setDraftMain(p)}>
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="chat-empty">
+              <p>正在加载支流消息…</p>
+            </div>
+          )
         ) : (
           <div className="chat-timeline">
-            {messages.map((m) => (
+            {activeMessages.map((m) => (
               <HistoryMessageItem
                 key={m.id}
                 m={m}
-                fallbackProfile={session.profile_id}
+                fallbackProfile={
+                  isMainLane
+                    ? session.profile_id
+                    : activeTribView?.tributary.worker_profile || workerProfile
+                }
                 onInspectWorkerDiff={onInspectWorkerDiff}
-                onRunVerify={() => void onRunVerify()}
+                onInspectConfluenceDiff={onInspectConfluenceDiff}
+                onDiveInTributary={(id) => river.selectLane(id)}
+                onAbsorbTributary={river.absorbTributary}
+                onRunTributaryVerify={river.runTributaryVerify}
+                onRunVerify={onRunVerify}
                 onOpenWorktreeTerminal={onOpenWorktreeTerminal}
                 onCopyText={onCopyText}
               />
             ))}
 
-            {optimisticUserText && (
+            {isMainLane && (
+              <LiveTributaryWaterCards
+                tributaries={mergedTributaries}
+                onDiveIn={(id) => river.selectLane(id)}
+              />
+            )}
+
+            {activeOptimistic && (
               <div className="chat-msg user">
                 <div className="chat-msg-meta">
                   <span>你</span>
                 </div>
-                <div className="chat-bubble user">{optimisticUserText}</div>
+                <div className="chat-bubble user">{activeOptimistic}</div>
               </div>
             )}
 
@@ -317,20 +453,20 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
                   <span className="pill jade">回复中…</span>
                 </div>
                 <div className="chat-bubble assistant">
-                  <ThinkingCollapse
+                  <ExecutionProcessBar
+                    key={activeStream.messageId}
+                    messageId={activeStream.messageId}
                     thinking={activeStream.thinking}
+                    tools={activeStream.tools}
                     live
-                    autoCollapse={Boolean(activeStream.text)}
+                    hasBody={Boolean(activeStream.text)}
                   />
-                  <ToolPillsRow tools={activeStream.tools} />
                   {activeStream.text ? (
-                    <div className="qa-body md-doc">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{activeStream.text}</ReactMarkdown>
-                    </div>
+                    <StreamingMarkdown content={activeStream.text} streaming />
                   ) : !activeStream.thinking && activeStream.tools.length === 0 ? (
                     <div className="pending-row">
                       <span className="pulse-dot" />
-                      <span>正在思考并按需只读查看仓库…</span>
+                      <span>正在思考…</span>
                     </div>
                   ) : null}
                 </div>
@@ -340,111 +476,36 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
         )}
       </div>
 
-      <div className="chat-composer-bar">
-        {showDispatch && (
-          <div className="dispatch-drawer">
-            <div className="dispatch-drawer-head">
-              <span className="worker-card-title">
-                <GitBranch size={13} />
-                <span>派工到隔离 Worktree（零 Hook 污染）</span>
-              </span>
-              <button className="mini-icon-btn" type="button" onClick={() => setShowDispatch(false)}>
-                <X size={13} />
-              </button>
-            </div>
-            <textarea
-              className="dispatch-input"
-              rows={3}
-              value={dispatchBrief}
-              onChange={(e) => setDispatchBrief(e.target.value)}
-              placeholder="简述要让 Worker 在隔离 Worktree 中完成什么改动…"
-            />
-            <div className="dispatch-drawer-foot">
-              <label className="chip-select">
-                <span>Worker</span>
-                <select value={workerProfile} onChange={(e) => setWorkerProfile(e.target.value)}>
-                  {builderOptions.map((a) => (
-                    <option key={a.profile.id} value={a.profile.id}>
-                      {a.profile.id}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                className="btn sm primary"
-                type="button"
-                disabled={!dispatchBrief.trim() || sending}
-                onClick={() => void handleDispatchSubmit()}
-              >
-                <GitBranch size={12} />
-                <span>派给 Worker 实现</span>
-              </button>
-            </div>
-          </div>
-        )}
-        <div className="chat-composer-box">
-          <textarea
-            className="composer-input"
-            rows={2}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void handleSend();
-              }
-            }}
-            placeholder={`向 ${selectedProfile} 发送消息…（Enter 发送，输入 /dispatch 任务说明 可直接派工）`}
-          />
-          <div className="chat-composer-foot">
-            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <label className="chip-select" title="协调者模型（可随时切换，历史保留）">
-                <span>协调者</span>
-                <select
-                  value={selectedProfile}
-                  disabled={sending}
-                  onChange={(e) => setSelectedProfile(e.target.value)}
-                >
-                  {coordinatorOptions.map((a) => (
-                    <option key={a.profile.id} value={a.profile.id}>
-                      {a.profile.id}
-                    </option>
-                  ))}
-                  {!coordinatorOptions.some((a) => a.profile.id === selectedProfile) && (
-                    <option value={selectedProfile}>{selectedProfile}</option>
-                  )}
-                </select>
-              </label>
-              <button
-                className="btn sm ghost-btn"
-                type="button"
-                disabled={sending}
-                title="将当前思路派给 Worker 在隔离 Worktree 中实现"
-                onClick={openDispatchDrawer}
-              >
-                <GitBranch size={12} />
-                <span>派工到 Worktree</span>
-              </button>
-            </div>
-            {sending ? (
-              <button className="btn sm primary" type="button" onClick={onCancelTurn}>
-                <Square size={11} />
-                <span>中止</span>
-              </button>
-            ) : (
-              <button
-                className="btn sm jade"
-                type="button"
-                disabled={!draft.trim()}
-                onClick={() => void handleSend()}
-              >
-                <Send size={12} />
-                <span>发送</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
+      <ComposerWithCompletion
+        mode={isMainLane ? "main" : "tributary"}
+        draft={activeDraft}
+        onChangeDraft={setActiveDraft}
+        sending={activeSending}
+        selectedProfile={selectedProfile}
+        coordinatorOptions={coordinatorOptions}
+        onChangeProfile={setSelectedProfile}
+        builderOptions={builderOptions}
+        workerProfile={workerProfile}
+        onChangeWorkerProfile={setWorkerProfile}
+        tributaries={mergedTributaries}
+        lastCoordinatorReply={lastCoordinatorReply}
+        showBranchDrawer={showBranchDrawer}
+        onChangeShowBranchDrawer={setShowBranchDrawer}
+        onSend={() => void handleSend()}
+        onCancel={() =>
+          isMainLane ? onCancelTurn() : void river.cancelTributaryTurn(river.activeLane)
+        }
+        onStartTributary={(brief, title, profile) =>
+          river.startTributary(brief, title, profile)
+        }
+        onTriggerVerify={() => {
+          if (!isMainLane) {
+            void river.runTributaryVerify(river.activeLane);
+          } else {
+            void onRunVerify();
+          }
+        }}
+      />
     </main>
   );
 };

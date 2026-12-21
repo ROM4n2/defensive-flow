@@ -1,0 +1,475 @@
+/* ADR-0011 形态甲「河道并行支流与分级汇流」样式层（独立于 styles.css，避免单文件膨胀） */
+
+/* 正文提权：去重灰框、加深对比度、拉大呼吸感 */
+.chat-bubble.assistant {
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+  box-shadow: none;
+}
+
+.chat-bubble.assistant .qa-body.md-doc {
+  color: #161d24;
+  font-size: 14px;
+  line-height: 1.72;
+}
+
+.chat-bubble.assistant .qa-body.md-doc p {
+  margin: 0 0 10px;
+}
+
+/* 顶部河道地图条 */
+.river-map-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  background: rgba(255, 255, 255, 0.72);
+  border-bottom: 1px solid rgba(25, 35, 45, 0.08);
+  min-height: 36px;
+}
+
+.river-chips-scroll {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.river-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(25, 35, 45, 0.14);
+  flex-shrink: 0;
+}
+
+.river-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(25, 35, 45, 0.12);
+  background: rgba(255, 255, 255, 0.85);
+  color: #36414c;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 210px;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.river-chip:hover {
+  border-color: rgba(25, 118, 96, 0.45);
+  background: #f5fbf8;
+}
+
+.river-chip.active {
+  border-color: #197660;
+  background: rgba(25, 118, 96, 0.1);
+  color: #125847;
+  font-weight: 600;
+}
+
+.river-chip.is-l2 {
+  border-color: rgba(194, 65, 12, 0.45);
+}
+
+.river-chip-title {
+  max-width: 130px;
+}
+
+.river-chip-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: rgba(25, 35, 45, 0.08);
+}
+
+.river-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.river-dot.running {
+  background: #0d9488;
+  animation: pulse 1.3s ease-in-out infinite;
+}
+.river-dot.l0 {
+  background: #16a34a;
+}
+.river-dot.l1 {
+  background: #d97706;
+}
+.river-dot.l2 {
+  background: #dc2626;
+}
+.river-dot.cancelled {
+  background: #94a3b8;
+}
+
+.river-new-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 7px;
+  border: 1px dashed rgba(25, 118, 96, 0.45);
+  background: transparent;
+  color: #125847;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.river-new-btn:hover {
+  background: rgba(25, 118, 96, 0.08);
+}
+
+/* 潜入支流顶部条 */
+.trib-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 14px;
+  background: rgba(240, 248, 245, 0.9);
+  border-bottom: 1px solid rgba(25, 118, 96, 0.16);
+  flex-wrap: wrap;
+}
+
+.trib-banner-left,
+.trib-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 单行可折叠「执行过程」暗流条 */
+.exec-process-bar {
+  margin-bottom: 8px;
+  border: 1px solid rgba(25, 35, 45, 0.08);
+  border-radius: 8px;
+  background: rgba(246, 248, 250, 0.72);
+  overflow: hidden;
+}
+
+.exec-process-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: none;
+  background: transparent;
+  color: #5c6873;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.exec-process-head:hover {
+  background: rgba(25, 35, 45, 0.04);
+  color: #24303c;
+}
+
+.exec-process-title {
+  font-weight: 600;
+}
+
+.exec-process-meta {
+  color: #71808e;
+}
+
+.exec-process-ticker {
+  margin-left: auto;
+  max-width: 240px;
+  font-size: 11px;
+  color: #0f766e;
+}
+
+.exec-process-body {
+  padding: 8px 10px 10px;
+  border-top: 1px solid rgba(25, 35, 45, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.exec-process-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #6b7785;
+  margin-bottom: 4px;
+}
+
+/* 主河道运行中支流活体水牌 */
+.water-cards-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+
+.water-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(13, 148, 136, 0.3);
+  background: rgba(240, 253, 250, 0.85);
+  color: #134e4a;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.water-card:hover {
+  background: #ccfbf1;
+}
+
+.water-card-left,
+.water-card-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.water-card-icon {
+  color: #0d9488;
+  flex-shrink: 0;
+}
+
+.water-card-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #0f766e;
+  flex-shrink: 0;
+}
+
+.water-card-title {
+  font-weight: 600;
+  max-width: 240px;
+}
+
+.water-card-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: #4b5563;
+}
+
+/* L0 / L1 / L2 汇流卡 */
+.confluence-card {
+  border-radius: 11px;
+  border: 1px solid rgba(25, 35, 45, 0.14);
+  background: #ffffff;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.confluence-card.tier-l0 {
+  border-left: 3px solid #16a34a;
+}
+
+.confluence-card.tier-l1 {
+  border-left: 3px solid #d97706;
+  background: #fffdf5;
+}
+
+.confluence-card.tier-l2 {
+  border-left: 3px solid #dc2626;
+  background: #fffaf8;
+}
+
+.confluence-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.confluence-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.confluence-title {
+  font-size: 14px;
+  font-weight: 650;
+  color: #161d24;
+}
+
+.confluence-tier-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+.confluence-tier-pill.tier-l0 {
+  background: #dcfce7;
+  color: #166534;
+}
+.confluence-tier-pill.tier-l1 {
+  background: #fef3c7;
+  color: #92400e;
+}
+.confluence-tier-pill.tier-l2 {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.confluence-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #5c6873;
+}
+
+.verify-ok {
+  color: #15803d;
+  font-weight: 600;
+}
+.verify-bad {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.confluence-reason {
+  font-size: 12px;
+  color: #52606d;
+}
+
+.confluence-summary {
+  font-size: 13px;
+  line-height: 1.55;
+  color: #1f2933;
+  white-space: pre-wrap;
+}
+
+.confluence-systemic {
+  border-radius: 8px;
+  border: 1px solid rgba(194, 65, 12, 0.25);
+  background: #fff7ed;
+  padding: 8px 10px;
+}
+
+.confluence-systemic-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #c2410c;
+  margin-bottom: 3px;
+}
+
+.confluence-systemic-body {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #431407;
+  white-space: pre-wrap;
+}
+
+.confluence-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+
+/* 输入框补全浮层与支流抽屉 */
+.composer-anchor {
+  position: relative;
+}
+
+.completion-popover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  background: #ffffff;
+  border: 1px solid rgba(25, 35, 45, 0.14);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+  padding: 4px;
+  z-index: 40;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.completion-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  cursor: pointer;
+  color: #1f2933;
+}
+
+.completion-item.active,
+.completion-item:hover {
+  background: rgba(25, 118, 96, 0.1);
+  color: #125847;
+}
+
+.completion-key {
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.completion-desc {
+  color: #616e7c;
+  font-size: 12px;
+}
+
+.branch-title-input {
+  width: 100%;
+  border: 1px solid rgba(25, 35, 45, 0.14);
+  border-radius: 7px;
+  padding: 6px 9px;
+  font-size: 12.5px;
+  margin-bottom: 6px;
+  background: #fff;
+  color: #161d24;
+}
+
+.branch-foot-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* 旋转加载图标 */
+.spin {
+  animation: river-spin 0.9s linear infinite;
+}
+
+@keyframes river-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
