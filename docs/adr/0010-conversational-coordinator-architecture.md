@@ -7,6 +7,8 @@ decision-makers: ROM4n2
 
 # ADR 0010：转向对话式协调者架构、长会话运行时、可选安全带与渐进退场策略
 
+> **已演进至 [ADR 0011](0011-river-flow-parallel-tributaries-and-confluence.md)**：Phase 1 长驻对话协调者与零 Hook 原则完整延续；Phase 2 单 Worktree 阻塞派工（`DispatchWorker` / `RunSessionVerify`）演进为 ADR-0011 非阻塞并行支流、后台静默 Verifier 与 L0/L1/L2 分级汇流。
+
 ## 1. 背景与问题陈述
 
 在 [ADR 0009](0009-project-first-workbench-extensions-and-pragmatic-deps.md) 落地后，使用 `bin/dfs-flow-desktop.exe` 对真实仓库 `coKernel` 与 `opencode-acp` 进行 dogfooding 暴露出 **路线 B（硬编码线性状态机）** 的四个结构性缺陷：

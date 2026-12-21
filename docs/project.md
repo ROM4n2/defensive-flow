@@ -38,3 +38,9 @@
 - **路线 A（对话式协调者）为主轴**：单一连续流式对话区（正文与气泡同步流式生长、思考折叠、工具胶囊内联），零 Hook 污染，显式轻触发派 Worker 到隔离 Worktree，并预留自动 Tool/MCP 插槽。
 - **面向对象模型为 C-ready**：收敛为 `Project -> Session -> Workspace (Repo / Worktree)`，后续放开同项目多会话并列 Worktree 即可平滑演进为 ADE。
 - **安全与防造假降级为可选安全带**：默认只守 Worktree 隔离、不自动合并、不改外部 Agent 全局配置三条底线；旧硬状态机与强制契约哈希冻结进入降级冻结期，待新协调者链路真机跑通后整块清理。
+
+## 演进：河道并行支流与分级汇流（ADR-0011，2026-12-21）
+
+- 按 [ADR 0011](adr/0011-river-flow-parallel-tributaries-and-confluence.md) 将 Phase 2 单 Worktree 阻塞派工演进为形态甲「主河道 + 多条并行隔离支流 + 后台静默 Verifier + L0/L1/L2 分级汇流（含 `【体系改进建议】` 上浮通道）」。
+- 前端流式 Markdown 采用 `remend` + `marked.lexer` + 现有 `react-markdown`；异步防连点与汇流通知采用 `sonner`；`/` 与 `@` 补全复用已有 `cmdk`。
+- 后续演进项与发散点子统一沉淀于 [roadmap.md](roadmap.md)。

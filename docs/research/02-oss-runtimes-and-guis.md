@@ -16,3 +16,5 @@
 - **`coder/agentapi`**：侧重 HTTP + PTY 屏幕抓取控制 TUI，而本项目已具备原生 ACP 与结构化流事件。
 - **`kart-io/goagent` / `Protocol-Lattice/go-agent` / `OpenHands` / `ii-agent-runtime`**：偏向自持 LLM API Key 或重型容器/图框架，与本项目“本地已登录异构 CLI / ACP 编排”定位错位。
 - **`@assistant-ui/react`（MIT）**：Phase 1–2 保持现有轻量栈（`react-markdown` + `remark-gfm` + `lucide-react`），仅在后续交互卡片复杂度显著超出自研维护性价比时按 ADR-0009 评审引入。
+- **`streamdown`（Apache-2.0，2026-12-21 评估）**：强依赖 Tailwind CSS 扫描类名（`@source`），与当前纯 CSS 前端栈冲突；改为仅引入其拆出的零依赖自愈包 `remend@1.5.2` + `marked@18.4.2`（`marked.lexer`）。
+- **`react-mentions`（MIT，2026-12-21 评估）**：长期停维且与 React 19 peer deps 冲突；改为复用仓内已安装的 `cmdk@^1.1.1` + 原生 `<textarea>` 实现 `/` 与 `@` 内联补全。

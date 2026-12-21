@@ -7,6 +7,8 @@ decision-makers: ROM4n2
 
 # ADR 0007：异构多 Agent 四角色原生编排、ACP 协议插槽与真实工程任务契约
 
+> **演进与部分废弃（见 [ADR 0010](0010-conversational-coordinator-architecture.md) / [ADR 0011](0011-river-flow-parallel-tributaries-and-confluence.md)）**：保留异构角色与原生 ACP 协议插槽；六阶段硬线性状态机已冻结并进入退场期。
+
 ## 1. 背景与问题陈述
 
 [ADR 0006](0006-modular-architecture-and-dependency-policy.md) 已完成 `dfs-flow` 的正交插槽重构（`proc` / `workspace` / `executor` / `verifier` / `evidence` / `workflow` / `app` + `arch_test.go`），地基已干净。但当前工作台业务模型仍停留在早期单文件 Go 试点假设上，导致无法解决个人开发者的核心痛点：

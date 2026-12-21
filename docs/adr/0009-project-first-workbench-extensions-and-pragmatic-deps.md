@@ -7,6 +7,8 @@ decision-makers: ROM4n2
 
 # ADR 0009：项目优先工作台、延迟契约冻结、声明式扩展注册表与务实依赖准入
 
+> **延续与部分修订（见 [ADR 0010](0010-conversational-coordinator-architecture.md) / [ADR 0011](0011-river-flow-parallel-tributaries-and-confluence.md)）**：保留 Project-First、扩展插槽与 §3.3 务实分级依赖策略；`ConfirmPlan` 强制冻结 `task.json`/`spec_sha256` 已降级退场。
+
 ## 1. 背景与问题陈述
 
 在 [ADR 0008](0008-structured-event-stream-git-graph-and-delivery-workbench.md) 完成三栏桌面工作台与结构化事件流之后，首次真机试用（指向本地 `coKernel` 仓库）暴露出三项结构性问题：

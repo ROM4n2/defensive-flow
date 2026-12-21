@@ -19,6 +19,8 @@
   - **帧级合批（`requestAnimationFrame`）**：高频 token 增量按帧批量写入 UI 状态，避免每字符触发 React 整棵树重渲染。
   - **历史消息隔离（`React.memo` / AST Memo）**：新 token 只更新末尾活跃气泡，**绝不**重渲染上方历史 Markdown。
   - **轻量 CSS 过渡仅在流式期开启**，结束后移除额外包装层；**禁用**自定义 JS `setInterval` 逐字打字机定时器（会引入延迟与状态失步）。
+- **前端落地选型（`2026-12-21` `pnpm view` 实测，Tier A，见 ADR-0011）**：
+  - 选用 **`remend@1.5.2`**（Apache-2.0，0 传递依赖，从 `streamdown` 拆出的独立语法自愈预处理器，无 Tailwind 依赖）+ **`marked@18.4.2`**（MIT，0 传递依赖，仅用 `marked.lexer` 切分顶层块配合 `React.memo` 缓存历史块）+ 已有 `react-markdown@^10.1.0`。
 - **后端配合**：ACP 增量合并阈值需兼顾实时性与低频事件开销（当前已在 `internal/executor/acp.go` 收紧为正文 `32B/45ms`、思考 `64B/80ms`）。
 
 ### 2.2 视觉主次分层（消除阅读疲劳）
@@ -33,3 +35,6 @@
   - 输入 `/` 即弹出浮动指令菜单（如 `/branch` 分出支流、`/verify` 运行测试、`/clear` 清空输入），支持 `↑`/`↓` 选择与 `Tab` / `Enter` 补全。
   - 输入 `@` 可显式引用已有支流结论或仓库文件，精准注入上下文而不污染全局。
 - **外部异步动作防连点**：打开 Worktree 终端、运行测试等所有耗时动作必须立即进入 `loading` + 按钮禁用 + Toast 反馈（杜绝 2 秒无响应导致连点弹出 4 个终端）。
+- **轻量通知与补全选型（`2026-12-21` `pnpm view` 实测，Tier A，见 ADR-0011）**：
+  - **`sonner@2.0.8`**（MIT，0 传递依赖，兼容 React 19，~9.2 kB gzipped）承载 `loading`/结果堆叠 Toast 与 L0/L2 汇流到达提示；
+  - 复用已安装的 **`cmdk@^1.1.1`**（MIT）+ 原生 `<textarea>` 实现 `/` 与 `@` 内联补全。
