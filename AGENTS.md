@@ -4,7 +4,7 @@
 
 - 模块路径：`github.com/ROM4n2/defensive-flow`
 - 语言：Go 1.26，根模块遵循 ADR-0009 务实分级依赖策略（标准库优先；官方 `golang.org/x/*` 与经评估的轻量 MIT/Apache-2.0/BSD/ISC 库可直引）；`desktop/` 为独立子模块
-- 定位：面向个人开发者的多 Agent 编码工作台，核心是流程状态、角色交接和验收证据；已收敛为唯一工作台架构（`wb` + `internal/app` + 正交插槽 + 独立桌面壳），详见 `docs/project.md` 与 `docs/adr/`。
+- 定位：面向个人开发者的**对话式协调者多 Agent 编码工作台**（见 ADR 0010）。前台以自然连续的流式对话为主轴（路线 A），底层以 `Project -> Session -> Workspace` 为未来并行多会话/多 Worktree ADE（路线 C）预留干净扩展底座；早期硬状态机与防造假证据校验已降级为可选后台安全带并进入渐进退场期。
 
 ## 常用命令
 
@@ -18,20 +18,23 @@
 
 - `cmd/dfs-flow/`：CLI 唯一入口与 `wb` 子命令实现；`wb --json` 统一输出 Envelope v1。
 - `internal/app/`：CLI 与桌面端共享的应用编排层（协议封套与 `SuggestedAction`、工作台服务、项目注册 `projects.go`、草稿态与延迟冻结 `draft.go`、扩展插槽 `detector.go`/`extensions.go`/`hooks.go`、应用诊断日志 `diaglog.go`、锁探测/解锁、日志与候选 Diff、Ports 注入与原子持久化）。
-- `internal/workflow/`：纯内存零 I/O 的阶段状态、人工闸门与转移状态机。
-- `internal/evidence/`：任务契约解析（`ParseTask`/`TaskDigest`）、规范 JSON 与 `go test -json` 证据完整性校验。
+- `internal/workflow/`：（过渡期降级冻结，见 ADR 0010）既有纯内存阶段状态与人工闸门状态机，待新协调者链路真机跑通后渐进退场。
+- `internal/evidence/`：（可选安全带，见 ADR 0010）既有任务契约解析（`ParseTask`/`TaskDigest`）与证据校验工具，不再主导前台流程。
 - `internal/proc/`：统一跨平台子进程运行时（裁剪移植 MIT `gastownhall/gascity`，进程组/Job Object 回收、活动感知空闲超时与绝对上限、`CachedLookPath`）。
 - `internal/workspace/`：Git 仓库探测、工作树隔离、洁净提交与只读 `ReadCommitDiff` 适配器。
-- `internal/executor/`：可插拔无状态执行器接口、`Registry` 与内置 `claude`/`codex` 适配器。
-- `internal/verifier/`：可插拔独立验收器接口与 `GoTestVerifier` 适配器。
+- `internal/executor/`：可插拔执行器接口、`Registry` 与内置 `claude`/`codex`/`acp` 适配器（按 ADR 0010 演进为有状态会话运行时：ACP 长连接复用 + CLI `resume` 与探测缓存）。
+- `internal/verifier/`：可插拔独立验收器接口与 `GoTestVerifier` 适配器（可选触发，非前台阻塞门禁）。
 - `internal/arch_test.go`：静态包依赖 DAG、`os/exec` 出口与 `go.mod` `replace` 护栏。
 - `desktop/`：独立 Wails v3 桌面子模块与 `desktop/bridge` 薄适配层（仅导入 `internal/app` 与 `internal/workflow`）。
 - `docs/adr/`：架构决策记录，按编号命名。
 - `docs/specs/`：里程碑设计规格。
 - `docs/project.md`：立项背景与阶段交付。
 
-## 架构红线（渐进式披露与模块化插槽，见 ADR 0006）
+## 架构红线（渐进式披露与模块化插槽，见 ADR 0006 & ADR 0010）
 
+- **对话优先与零 Hook 污染（ADR 0010）**：前台以自然连续的流式对话为中心，不得将后台审计或硬状态机暴露为前台强制打卡流；跨 Agent 交接采用显式轻量摘要/计划文档 + 隔离 Worktree，严禁通过侵入式 Hook / Skill 污染模型上下文与注意力。
+- **有状态会话优先（ADR 0010）**：优先复用长驻 ACP 会话或 CLI `resume` 与一次性探测缓存，避免每轮冷启动子进程与丢失上下文。
+- **旧硬状态机冻结（渐进退场，ADR 0010）**：现有 `internal/workflow` 硬阶段闸门与 `task.json` / `spec_sha256` 强制冻结路径仅维持过渡期可编译可测试，不再在其上继续堆叠新交互补丁；待新协调者链路真机跑通后整块清理，不保留长期双轨。
 - **禁止上帝包与双轨包袱**：严禁把工作树、执行器、验收器、进程控制、证据校验和主循环揉进单个包或超长函数；项目未发版前不保留已淘汰旧路径的双份执行逻辑，优先收敛为单一、干净、可维护的架构。
 - **渐进式披露与单向依赖 DAG**：
   - 入口层（`cmd/dfs-flow`、`desktop/bridge`）只依赖 `internal/app` 及必要值类型，严禁穿透引用底层适配器包。
@@ -50,9 +53,8 @@
 
 ## 编码与协作约定
 
-- 流程阶段保持固定集合，不让模型决定任意转移。
-- 验收以候选标识为准：只有对应标识的检查结果可以放行，标识变化必须重新验收。
-- 不自动合并，不修改外部 Agent 的全局配置。
+- 默认轻量安全底线：写操作在隔离 Git Worktree 中进行、绝不自动合并、不修改外部 Agent 的全局配置。
+- 能跑通优先：防造假、严格 commit SHA 验收与不可变证据链退居按需启用的后台安全带（待真实观察到 Agent 脱离沙箱或 Worktree 越界后再按需强化），不作为前台默认门槛。
 - 协议与规则单一真源在 `internal/app`：Envelope v1、`SuggestedAction`、日志/路径边界、Diff 构建与锁存活判定；CLI 与 `desktop/bridge` 只做参数解析与转发，不重复实现。
 - `wb --json` 在成功与失败路径都向 `stdout` 输出单个合法 Envelope；`ok == false` 退出非 0，`stderr` 不重复打印错误文本。
 - `internal/app.Service` 与全部叶子适配器不引入进程级全局可变状态（显式只读路径缓存除外），所有读写与锁按运行目录隔离。
