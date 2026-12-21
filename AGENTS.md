@@ -28,6 +28,7 @@
 - `desktop/`：独立 Wails v3 桌面子模块与 `desktop/bridge` 薄适配层（仅导入 `internal/app` 与 `internal/workflow`）。
 - `docs/adr/`：架构决策记录，按编号命名。
 - `docs/specs/`：里程碑设计规格。
+- `docs/research/`：业界多 Agent UI/UX、开源运行时与本项目「河流汇流」模型常驻调研知识库（入口路由表 `docs/research/README.md`）；涉及 UX/架构/选型决策先查路由表，避免重复调研。
 - `docs/project.md`：立项背景与阶段交付。
 
 ## 架构红线（渐进式披露与模块化插槽，见 ADR 0006 & ADR 0010）
@@ -59,5 +60,6 @@
 - `wb --json` 在成功与失败路径都向 `stdout` 输出单个合法 Envelope；`ok == false` 退出非 0，`stderr` 不重复打印错误文本。
 - `internal/app.Service` 与全部叶子适配器不引入进程级全局可变状态（显式只读路径缓存除外），所有读写与锁按运行目录隔离。
 - 文档与注释使用中文；代码标识符遵循 Go 惯例。
+- 调研先查表：开展 UI/UX、多 Agent 协作或运行时选型前先查阅 `docs/research/README.md`，仅对新增盲区或版本变动做增量调研并回填。
 - 涉及架构方向的改动，先在 `docs/adr/` 增加或更新决策记录。
 - 提交前运行 `dfs-cli run`（自动覆盖根模块与 desktop 子模块），不提交构建产物、运行输出目录或凭据文件。
