@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -32,6 +32,7 @@ import type {
   UpdateDraftRequest
 } from "../types";
 import { PlanContractCard } from "./PlanContractCard";
+import { coalesceStreamEvents } from "../streamCoalesce";
 
 interface RunWorkspaceProps {
   view: RunView | null;
@@ -110,7 +111,9 @@ export const RunWorkspace: React.FC<RunWorkspaceProps> = (props) => {
   const [dialogueRole, setDialogueRole] = useState<Role>("planner");
   const [chatText, setChatText] = useState("");
   const [sendingChat, setSendingChat] = useState(false);
+  const [pendingUserMsg, setPendingUserMsg] = useState<string | null>(null);
   const [expandedEvent, setExpandedEvent] = useState<number | null>(null);
+  const mergedStream = useMemo(() => coalesceStreamEvents(streamEvents), [streamEvents]);
 
   if (!view) {
     return (
@@ -187,14 +190,28 @@ export const RunWorkspace: React.FC<RunWorkspaceProps> = (props) => {
 
   const filteredDialogue = dialogueMessages.filter((m) => m.role === dialogueRole);
 
+  const hasPlannerDiscussion = dialogueMessages.some((m) => m.role === "planner");
+  const hasBrief = Boolean((view.task?.brief || view.draft?.brief || "").trim());
+  const canTriggerPlan = Boolean(latestPlan || hasBrief || hasPlannerDiscussion);
+  const isPrePlanDiscussion = !latestPlan && (view.stage === "intake" || view.stage === "plan");
+
+  const STARTER_PROMPTS = [
+    "介绍一下这个项目的定位、目录结构和当前状态",
+    "梳理当前仓库最近的改动与未完成任务",
+    "帮我评估一个新需求的实现思路"
+  ];
+
   const handleSendChat = async () => {
     const trimmed = chatText.trim();
     if (!trimmed || sendingChat) return;
     setSendingChat(true);
+    setPendingUserMsg(trimmed);
+    setChatText("");
     try {
       const ok = await props.onSendDialogue(dialogueRole, trimmed);
-      if (ok) setChatText("");
+      if (!ok) setChatText(trimmed);
     } finally {
+      setPendingUserMsg(null);
       setSendingChat(false);
     }
   };
@@ -237,11 +254,12 @@ export const RunWorkspace: React.FC<RunWorkspaceProps> = (props) => {
         <button
           className="btn jade"
           type="button"
-          disabled={props.busyAction}
+          disabled={props.busyAction || !canTriggerPlan}
+          title={!canTriggerPlan ? "请先与架构规划师讨论项目现状与需求，再生成实现方案" : undefined}
           onClick={props.onRunPlan}
         >
           <Play size={12} />
-          <span>{latestPlan ? "重新规划" : "开始规划"}</span>
+          <span>{latestPlan ? "重新规划" : hasPlannerDiscussion ? "基于讨论生成方案" : "生成方案"}</span>
         </button>
       );
     }
@@ -468,120 +486,174 @@ export const RunWorkspace: React.FC<RunWorkspaceProps> = (props) => {
           </section>
         )}
 
-        {/* 结构化执行事件时间线 */}
-        <section className="stream-section">
-          <div className="sec-title">
-            <span>结构化执行流（{streamEvents.length}）</span>
-            <button className="mini-link-btn" type="button" onClick={() => props.onJumpTab("logs")}>
-              查看原始输出
-            </button>
-          </div>
-          {streamEvents.length === 0 ? (
-            <div className="timeline-empty">
-              暂无执行事件。点击底部主操作按钮开始规划或实现后，这里会实时呈现工具调用、命令执行与文件变更。
-            </div>
-          ) : (
-            <div className="stream-list">
-              {streamEvents.slice(-80).map((ev, idx) => {
-                const isOpen = expandedEvent === idx;
-                const isErr = ev.kind === "error" || ev.kind === "permission_denied";
-                return (
-                  <div
-                    key={`${ev.seq}-${idx}`}
-                    className={`stream-item${isErr ? " err" : ""}`}
-                  >
-                    <button
-                      className="stream-item-head"
-                      type="button"
-                      onClick={() => setExpandedEvent(isOpen ? null : idx)}
-                    >
-                      <span className="stream-left">
-                        {ev.detail ? (
-                          isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />
-                        ) : (
-                          <span className="stream-icon-pad">
-                            {isErr ? <ShieldAlert size={12} /> : <Wrench size={12} />}
-                          </span>
-                        )}
-                        <span className={`pill${isErr ? " red" : ev.kind === "file_change" ? " jade" : ""}`}>
-                          {STREAM_LABELS[ev.kind] || ev.kind}
-                        </span>
-                        <span className="stream-summary">
-                          {ev.summary || ev.title || ev.path || "—"}
-                        </span>
-                      </span>
-                      <span className="muted-sm mono">{ev.profile_id || ev.role || ""}</span>
-                    </button>
-                    {isOpen && ev.detail && (
-                      <pre className="stream-detail">{ev.detail}</pre>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* 轻量只读追问区（无前置勾选框，讨论与交接彻底分离） */}
-        <section className="dialogue-section">
-          <div className="sec-title">
-            <div className="role-tabs">
-              <button
-                type="button"
-                className={`role-tab${dialogueRole === "planner" ? " active" : ""}`}
-                onClick={() => setDialogueRole("planner")}
-              >
-                架构规划
-              </button>
-              <button
-                type="button"
-                className={`role-tab${dialogueRole === "reviewer" ? " active" : ""}`}
-                onClick={() => setDialogueRole("reviewer")}
-              >
-                代码审查
-              </button>
-            </div>
-            <span className="muted-sm">只读追问</span>
-          </div>
-
-          {filteredDialogue.length > 0 && (
-            <div className="qa-list">
-              {filteredDialogue.map((m) => (
-                <div key={m.id} className={`qa-item ${m.sender}`}>
-                  <div className="qa-meta">
-                    {m.sender === "user" ? "你" : m.profile_id || roleLabel}
-                  </div>
-                  <div className="qa-body">{m.content}</div>
+        {(() => {
+          const streamSection = (
+            <section className="stream-section">
+              <div className="sec-title">
+                <span>结构化执行流（{mergedStream.length}）</span>
+                <button className="mini-link-btn" type="button" onClick={() => props.onJumpTab("logs")}>
+                  查看原始输出
+                </button>
+              </div>
+              {mergedStream.length === 0 ? (
+                <div className="timeline-empty">
+                  暂无执行事件。与架构规划师开始讨论或点击底部主操作按钮后，这里会实时呈现工具调用、命令执行与分析摘要。
                 </div>
-              ))}
-            </div>
-          )}
+              ) : (
+                <div className="stream-list">
+                  {mergedStream.slice(-80).map((ev, idx) => {
+                    const isOpen = expandedEvent === idx;
+                    const isErr = ev.kind === "error" || ev.kind === "permission_denied";
+                    return (
+                      <div
+                        key={`${ev.seq}-${idx}`}
+                        className={`stream-item${isErr ? " err" : ""}`}
+                      >
+                        <button
+                          className="stream-item-head"
+                          type="button"
+                          onClick={() => setExpandedEvent(isOpen ? null : idx)}
+                        >
+                          <span className="stream-left">
+                            {ev.detail ? (
+                              isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />
+                            ) : (
+                              <span className="stream-icon-pad">
+                                {isErr ? <ShieldAlert size={12} /> : <Wrench size={12} />}
+                              </span>
+                            )}
+                            <span className={`pill${isErr ? " red" : ev.kind === "file_change" ? " jade" : ""}`}>
+                              {STREAM_LABELS[ev.kind] || ev.kind}
+                            </span>
+                            <span className="stream-summary">
+                              {ev.summary || ev.title || ev.path || "—"}
+                            </span>
+                          </span>
+                          <span className="muted-sm mono">{ev.profile_id || ev.role || ""}</span>
+                        </button>
+                        {isOpen && ev.detail && (
+                          <pre className="stream-detail">{ev.detail}</pre>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          );
 
-          <div className="qa-composer">
-            <textarea
-              className="composer-input"
-              rows={2}
-              value={chatText}
-              onChange={(e) => setChatText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void handleSendChat();
-                }
-              }}
-              placeholder={`向 ${roleLabel} (${activeRoleProfile}) 发送…`}
-            />
-            <button
-              className="btn jade sm"
-              type="button"
-              disabled={!chatText.trim() || sendingChat || props.stepRunning}
-              onClick={() => void handleSendChat()}
-            >
-              <Send size={12} />
-              <span>发送</span>
-            </button>
-          </div>
-        </section>
+          const dialogueSection = (
+            <section className={`dialogue-section${isPrePlanDiscussion ? " discussion-first" : ""}`}>
+              <div className="sec-title">
+                <div className="role-tabs">
+                  <button
+                    type="button"
+                    className={`role-tab${dialogueRole === "planner" ? " active" : ""}`}
+                    onClick={() => setDialogueRole("planner")}
+                  >
+                    架构规划
+                  </button>
+                  <button
+                    type="button"
+                    className={`role-tab${dialogueRole === "reviewer" ? " active" : ""}`}
+                    onClick={() => setDialogueRole("reviewer")}
+                  >
+                    代码审查
+                  </button>
+                </div>
+                <span className="muted-sm">
+                  {isPrePlanDiscussion ? "项目探索与需求讨论（只读）" : "只读追问"}
+                </span>
+              </div>
+
+              {(filteredDialogue.length > 0 || pendingUserMsg) && (
+                <div className="qa-list">
+                  {filteredDialogue.map((m) => (
+                    <div key={m.id} className={`qa-item ${m.sender}`}>
+                      <div className="qa-meta">
+                        {m.sender === "user" ? "你" : m.profile_id || roleLabel}
+                      </div>
+                      {m.sender === "agent" ? (
+                        <div className="qa-body md-doc">
+                          <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+                        </div>
+                      ) : (
+                        <div className="qa-body">{m.content}</div>
+                      )}
+                    </div>
+                  ))}
+                  {pendingUserMsg && (
+                    <>
+                      <div className="qa-item user">
+                        <div className="qa-meta">你</div>
+                        <div className="qa-body">{pendingUserMsg}</div>
+                      </div>
+                      <div className="qa-item agent pending">
+                        <div className="qa-meta">{activeRoleProfile}</div>
+                        <div className="qa-body pending-row">
+                          <span className="pulse-dot" />
+                          <span>{roleLabel} ({activeRoleProfile}) 正在只读阅读仓库并思考…</span>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {isPrePlanDiscussion && dialogueRole === "planner" && filteredDialogue.length === 0 && !pendingUserMsg && (
+                <div className="starter-chips">
+                  {STARTER_PROMPTS.map((starter) => (
+                    <button
+                      key={starter}
+                      type="button"
+                      className="starter-chip"
+                      onClick={() => setChatText(starter)}
+                    >
+                      {starter}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="qa-composer">
+                <textarea
+                  className="composer-input"
+                  rows={2}
+                  value={chatText}
+                  onChange={(e) => setChatText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      void handleSendChat();
+                    }
+                  }}
+                  placeholder={`向 ${roleLabel} (${activeRoleProfile}) 发送…`}
+                />
+                <button
+                  className="btn jade sm"
+                  type="button"
+                  disabled={!chatText.trim() || sendingChat || props.stepRunning}
+                  onClick={() => void handleSendChat()}
+                >
+                  <Send size={12} />
+                  <span>发送</span>
+                </button>
+              </div>
+            </section>
+          );
+
+          return isPrePlanDiscussion ? (
+            <>
+              {dialogueSection}
+              {streamSection}
+            </>
+          ) : (
+            <>
+              {streamSection}
+              {dialogueSection}
+            </>
+          );
+        })()}
       </div>
 
       {/* 底部阶段操作栏 */}

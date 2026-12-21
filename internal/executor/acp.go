@@ -176,6 +176,7 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 		SessionId: sessionID,
 		Prompt:    []acp.ContentBlock{acp.TextBlock(req.Prompt)},
 	})
+	client.flushPending()
 	if promptErr != nil {
 		waitRes, waitErr := shutdown(true)
 		return client.result(version), classifyACPError("acp prompt", promptErr, waitRes, waitErr)
@@ -251,8 +252,71 @@ type acpClient struct {
 
 	mu             sync.Mutex
 	text           strings.Builder
+	pendingKind    StreamEventKind
+	pendingBuf     strings.Builder
+	pendingSince   time.Time
 	toolEvents     atomic.Int64
 	deniedRequests atomic.Int64
+}
+
+func (c *acpClient) drainPendingLocked() (StreamEvent, bool) {
+	if c.pendingBuf.Len() == 0 {
+		return StreamEvent{}, false
+	}
+	kind := c.pendingKind
+	fullText := c.pendingBuf.String()
+	c.pendingBuf.Reset()
+	c.pendingKind = ""
+	c.pendingSince = time.Time{}
+	title := "输出"
+	if kind == StreamThinking {
+		title = "推理"
+	}
+	return StreamEvent{
+		Kind:    kind,
+		Title:   title,
+		Summary: clipSummary(fullText, 220),
+		Detail:  fullText,
+	}, true
+}
+
+func (c *acpClient) appendChunk(kind StreamEventKind, text string) {
+	if text == "" {
+		return
+	}
+	var toEmit []StreamEvent
+	c.mu.Lock()
+	if c.pendingKind != "" && c.pendingKind != kind {
+		if ev, ok := c.drainPendingLocked(); ok {
+			toEmit = append(toEmit, ev)
+		}
+	}
+	if c.pendingBuf.Len() == 0 {
+		c.pendingKind = kind
+		c.pendingSince = time.Now()
+	}
+	c.pendingBuf.WriteString(text)
+	shouldFlush := c.pendingBuf.Len() >= 300 ||
+		(strings.Contains(text, "\n") && c.pendingBuf.Len() >= 60) ||
+		time.Since(c.pendingSince) >= 800*time.Millisecond
+	if shouldFlush {
+		if ev, ok := c.drainPendingLocked(); ok {
+			toEmit = append(toEmit, ev)
+		}
+	}
+	c.mu.Unlock()
+	for _, ev := range toEmit {
+		c.emitter.emit(ev)
+	}
+}
+
+func (c *acpClient) flushPending() {
+	c.mu.Lock()
+	ev, ok := c.drainPendingLocked()
+	c.mu.Unlock()
+	if ok {
+		c.emitter.emit(ev)
+	}
 }
 
 func (c *acpClient) result(version string) InvokeResult {
@@ -275,13 +339,14 @@ func (c *acpClient) SessionUpdate(_ context.Context, params acp.SessionNotificat
 		c.text.WriteString(text)
 		c.mu.Unlock()
 		c.writeDiag([]byte(text))
-		c.emitter.emit(StreamEvent{Kind: StreamTextDelta, Title: "输出", Summary: clipSummary(text, 220), Detail: text})
+		c.appendChunk(StreamTextDelta, text)
 	}
 	if thought := params.Update.AgentThoughtChunk; thought != nil && thought.Content.Text != nil {
 		text := thought.Content.Text.Text
-		c.emitter.emit(StreamEvent{Kind: StreamThinking, Title: "推理", Summary: clipSummary(text, 220), Detail: text})
+		c.appendChunk(StreamThinking, text)
 	}
 	if tc := params.Update.ToolCall; tc != nil {
+		c.flushPending()
 		c.toolEvents.Add(1)
 		c.emitter.emit(StreamEvent{
 			Kind:    StreamToolCall,
@@ -291,6 +356,7 @@ func (c *acpClient) SessionUpdate(_ context.Context, params acp.SessionNotificat
 		})
 	}
 	if tcu := params.Update.ToolCallUpdate; tcu != nil {
+		c.flushPending()
 		status := ""
 		if v, ok := tcu.Status.Value(); ok {
 			status = string(v)
@@ -317,6 +383,7 @@ func (c *acpClient) RequestPermission(_ context.Context, params acp.RequestPermi
 		}
 		return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}, nil
 	}
+	c.flushPending()
 	c.deniedRequests.Add(1)
 	c.writeDiag([]byte(fmt.Sprintf("[dfs-flow] denied permission (%s): %s\n", params.ToolCall.ToolCallId, reason)))
 	c.emitter.emit(StreamEvent{
@@ -346,6 +413,7 @@ func (c *acpClient) ReadTextFile(_ context.Context, params acp.ReadTextFileReque
 	c.proc.TouchActivity()
 	safePath, err := isPathAllowed(c.req.WorkDir, nil, params.Path, false)
 	if err != nil {
+		c.flushPending()
 		c.deniedRequests.Add(1)
 		c.writeDiag([]byte(fmt.Sprintf("[dfs-flow] denied read_text_file %s: %v\n", params.Path, err)))
 		return acp.ReadTextFileResponse{}, fmt.Errorf("read denied: %w", err)
@@ -376,12 +444,14 @@ func (c *acpClient) ReadTextFile(_ context.Context, params acp.ReadTextFileReque
 func (c *acpClient) WriteTextFile(_ context.Context, params acp.WriteTextFileRequest) (acp.WriteTextFileResponse, error) {
 	c.proc.TouchActivity()
 	if c.req.effectivePermission() != PermWorktreeWrite {
+		c.flushPending()
 		c.deniedRequests.Add(1)
 		c.writeDiag([]byte(fmt.Sprintf("[dfs-flow] denied write_text_file in read_only mode: %s\n", params.Path)))
 		return acp.WriteTextFileResponse{}, errors.New("write denied: read-only role")
 	}
 	safePath, err := isPathAllowed(c.req.WorkDir, c.req.AllowedScope, params.Path, true)
 	if err != nil {
+		c.flushPending()
 		c.deniedRequests.Add(1)
 		c.writeDiag([]byte(fmt.Sprintf("[dfs-flow] denied write_text_file %s: %v\n", params.Path, err)))
 		return acp.WriteTextFileResponse{}, fmt.Errorf("write denied: %w", err)

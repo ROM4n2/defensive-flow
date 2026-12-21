@@ -120,16 +120,16 @@ export const ProjectHome: React.FC<ProjectHomeProps> = ({
                   handleSubmit();
                 }
               }}
-              placeholder="描述你想在这个项目里完成什么…（无需手填表单或输出目录，Planner 会先只读分析仓库并起草方案与验收标准）"
+              placeholder="先和架构规划师聊聊：了解项目现状、探讨设计思路，或描述你想解决的问题…（只读讨论，讨论清楚后再生成实现方案）"
             />
             <div className="proj-composer-foot">
               <span className="muted-sm">
                 <Sparkles size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-                Ctrl+Enter 直接发送 · 留空点击也可先进入讨论草稿
+                Ctrl+Enter 发送给架构规划师只读讨论 · 留空点击也可先进入空白讨论
               </span>
               <button className="btn primary" type="submit" disabled={busy}>
                 <Send size={13} />
-                <span>{busy ? "创建中…" : prompt.trim() ? "开始规划" : "新建空草稿"}</span>
+                <span>{busy ? "创建中…" : prompt.trim() ? "开始讨论" : "新建空白讨论"}</span>
               </button>
             </div>
           </form>

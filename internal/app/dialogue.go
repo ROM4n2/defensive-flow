@@ -24,7 +24,7 @@ const (
 	// MaxDialogueMessages 限制单个运行目录保留的对话消息条数上限。
 	MaxDialogueMessages = 60
 	// MaxDialoguePromptTurns 限制拼接进只读提示词的最近历史消息条数。
-	MaxDialoguePromptTurns = 8
+	MaxDialoguePromptTurns = 12
 
 	dialogueFileName = "dialogue.local.json"
 )
@@ -388,9 +388,13 @@ func (s *Service) sendReadOnlyChatMessage(
 func buildRoleChatPrompt(runDir string, loaded loadedWorkbench, history []DialogueMessage, role workflow.Role, msg string) string {
 	var b strings.Builder
 	if role == workflow.RolePlanner {
-		b.WriteString("你是架构规划角色（Planner，严格只读）。严禁修改文件、提交代码或执行写操作。请直接、清晰地用中文回答用户关于当前方案与架构的问题。\n\n")
+		if len(loaded.snap.PlanRevisions) == 0 {
+			b.WriteString("你是架构规划师（Planner，严格只读）。当前处于前期项目探索与需求讨论阶段，尚未生成正式改动方案。严禁修改文件、提交代码或执行写操作。请先按需只读查看仓库文档与源码，用清晰的中文 Markdown 回答用户问题、梳理项目现状、帮助澄清需求与边界；不要在用户未明确要求或需求尚不清晰时强行输出死板的实现计划。\n\n")
+		} else {
+			b.WriteString("你是架构规划角色（Planner，严格只读）。严禁修改文件、提交代码或执行写操作。请直接、清晰地用中文 Markdown 回答用户关于当前方案与架构的问题。\n\n")
+		}
 	} else {
-		b.WriteString("你是代码审查角色（Reviewer，严格只读）。严禁修改文件、提交代码或执行写操作。请直接、清晰地用中文回答用户关于当前实现、风险与审查结论的问题。\n\n")
+		b.WriteString("你是代码审查角色（Reviewer，严格只读）。严禁修改文件、提交代码或执行写操作。请直接、清晰地用中文 Markdown 回答用户关于当前实现、风险与审查结论的问题。\n\n")
 	}
 	brief := loaded.task.Brief
 	acceptance := loaded.task.Acceptance
@@ -400,7 +404,13 @@ func buildRoleChatPrompt(runDir string, loaded loadedWorkbench, history []Dialog
 		acceptance = loaded.draft.Acceptance
 		scope = loaded.draft.Scope
 	}
-	fmt.Fprintf(&b, "任务简述：%s\n验收标准：%s\n当前阶段：%s\n", brief, acceptance, loaded.snap.Stage)
+	if strings.TrimSpace(brief) != "" {
+		fmt.Fprintf(&b, "任务简述：%s\n", brief)
+	}
+	if strings.TrimSpace(acceptance) != "" {
+		fmt.Fprintf(&b, "验收标准：%s\n", acceptance)
+	}
+	fmt.Fprintf(&b, "当前阶段：%s\n", loaded.snap.Stage)
 	if len(scope) > 0 {
 		fmt.Fprintf(&b, "允许修改范围：%s\n", strings.Join(scope, ", "))
 	}
@@ -445,13 +455,27 @@ func formatDialogueHistory(messages []DialogueMessage, role workflow.Role) strin
 		if m.Sender == "agent" {
 			who = string(m.Role)
 		}
-		text := m.Content
-		if len(text) > 600 {
-			text = text[:600] + "…"
-		}
+		text := truncateUTF8(m.Content, 1600)
 		fmt.Fprintf(&b, "- %s: %s\n", who, text)
 	}
 	return strings.TrimSpace(b.String())
+}
+
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := 0
+	for i := range s {
+		if i > maxBytes {
+			break
+		}
+		cut = i
+	}
+	if cut == 0 {
+		return s
+	}
+	return s[:cut] + "…"
 }
 
 func summarizePlanText(planText string, rev int) string {

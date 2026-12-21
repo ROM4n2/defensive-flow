@@ -444,3 +444,74 @@ func TestACPDriverCancelAndIdleTimeoutTerminate(t *testing.T) {
 		}
 	})
 }
+
+func TestACPClientCoalescesTokenChunks(t *testing.T) {
+	var got []StreamEvent
+	req := InvokeRequest{
+		Role:    workflow.RolePlanner,
+		Profile: AgentProfile{ID: "opencode-acp"},
+		OnEvent: func(ev StreamEvent) { got = append(got, ev) },
+	}
+	client := &acpClient{
+		req:       req,
+		proc:      noopProc{},
+		writeDiag: func([]byte) {},
+		emitter:   newEventEmitter(req),
+	}
+
+	ctx := t.Context()
+	for _, tok := range []string{"a", " concise", ",", " executable", " plan", "."} {
+		if err := client.SessionUpdate(ctx, acp.SessionNotification{
+			SessionId: "s1",
+			Update: acp.SessionUpdate{
+				AgentThoughtChunk: &acp.SessionUpdateAgentThoughtChunk{
+					SessionUpdate: "agent_thought_chunk",
+					Content:       acp.TextBlock(tok),
+				},
+			},
+		}); err != nil {
+			t.Fatalf("SessionUpdate thought failed: %v", err)
+		}
+	}
+	if err := client.SessionUpdate(ctx, acp.SessionNotification{
+		SessionId: "s1",
+		Update: acp.SessionUpdate{
+			ToolCall: &acp.SessionUpdateToolCall{
+				SessionUpdate: "tool_call",
+				ToolCallId:    "tc-1",
+				Title:         "read README.md",
+				Kind:          acp.ToolKindRead,
+				Status:        acp.ToolCallStatusCompleted,
+			},
+		},
+	}); err != nil {
+		t.Fatalf("SessionUpdate tool_call failed: %v", err)
+	}
+	for _, tok := range []string{"Hello", " ", "world"} {
+		if err := client.SessionUpdate(ctx, acp.SessionNotification{
+			SessionId: "s1",
+			Update: acp.SessionUpdate{
+				AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
+					SessionUpdate: "agent_message_chunk",
+					Content:       acp.TextBlock(tok),
+				},
+			},
+		}); err != nil {
+			t.Fatalf("SessionUpdate message failed: %v", err)
+		}
+	}
+	client.flushPending()
+
+	if len(got) != 3 {
+		t.Fatalf("expected 3 coalesced events, got %d: %+v", len(got), got)
+	}
+	if got[0].Kind != StreamThinking || got[0].Detail != "a concise, executable plan." {
+		t.Fatalf("unexpected thinking event: %+v", got[0])
+	}
+	if got[1].Kind != StreamToolCall {
+		t.Fatalf("unexpected tool_call event: %+v", got[1])
+	}
+	if got[2].Kind != StreamTextDelta || got[2].Detail != "Hello world" {
+		t.Fatalf("unexpected text_delta event: %+v", got[2])
+	}
+}

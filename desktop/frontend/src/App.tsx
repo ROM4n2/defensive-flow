@@ -16,17 +16,15 @@ import {
   DEMO_VIEW
 } from "./demoData";
 import { AgentsView } from "./components/AgentsView";
-import { CommandPalette } from "./components/CommandPalette";
+import { AppOverlays } from "./components/AppOverlays";
 import { ProjectHome } from "./components/ProjectHome";
-import { ReturnModal } from "./components/ReturnModal";
 import { RightInspector, type InspectorTab } from "./components/RightInspector";
 import { RunWorkspace } from "./components/RunWorkspace";
-import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { TopBanners } from "./components/TopBanners";
 import type { LogStream } from "./components/TestOutputTab";
-import { NewRunModal } from "./NewRunModal";
 import { commitDetailToDiffView, dispatchWorkbenchCommand } from "./commands";
+import { appendCoalescedStreamEvent } from "./streamCoalesce";
 import { useAgentsState } from "./useAgentsState";
 import type {
   AppError,
@@ -380,7 +378,7 @@ export default function App() {
       void refreshRuns();
     });
     const offStream = onStreamEvent((ev) => {
-      setStreamEvents((prev) => [...prev.slice(-240), ev]);
+      setStreamEvents((prev) => appendCoalescedStreamEvent(prev, ev, 240));
     });
     return () => {
       offProg();
@@ -460,7 +458,7 @@ export default function App() {
     setDraftBusy(true);
     setBannerError(null);
     try {
-      const res = await workbenchApi.initDraft({ repo, brief: brief.trim() || undefined });
+      const res = await workbenchApi.initDraft({ repo });
       if (res.error) {
         setBannerError(res.error);
         return;
@@ -469,16 +467,23 @@ export default function App() {
       const created = res.view;
       await applyView(created);
       void refreshRuns();
-      if (brief.trim()) {
+      const openingMsg = brief.trim();
+      if (openingMsg) {
         setStepRunning(true);
-        setRunningLabel("Planner 正在只读分析仓库并起草方案…");
+        setRunningLabel("架构规划师正在只读了解仓库并回复…");
         try {
-          const planRes = await workbenchApi.runPlan({
+          const msgRes = await workbenchApi.sendRoleMessage({
             run_dir: created.run_dir,
-            override_planner: overridePlanner || undefined
+            role: "planner",
+            message: openingMsg,
+            override_profile: overridePlanner || undefined,
+            revise_plan: false
           });
-          if (planRes.error) setBannerError(planRes.error);
-          if (planRes.view) await applyView(planRes.view);
+          if (msgRes.error) setBannerError(msgRes.error);
+          if (msgRes.result) {
+            setDialogueMessages(msgRes.result.messages ?? []);
+            if (msgRes.result.view) await applyView(msgRes.result.view);
+          }
         } finally {
           setStepRunning(false);
           setLiveProgress(null);
@@ -948,52 +953,38 @@ export default function App() {
         </Group>
       </div>
 
-      {showNewModal && (
-        <NewRunModal
-          onClose={() => setShowNewModal(false)}
-          demoAgents={agents.length > 0 ? agents : DEMO_AGENTS}
-          onCreated={(created) => {
-            setShowNewModal(false);
-            setDemoMode(false);
-            void applyView(created);
-            void refreshRuns();
-          }}
-        />
-      )}
-
-      {showSettings && (
-        <SettingsModal
-          settings={settings}
-          onClose={() => setShowSettings(false)}
-          onSave={handleSaveSettings}
-        />
-      )}
-
-      {returnModal && (
-        <ReturnModal
-          kind={returnModal}
-          reason={returnReason}
-          stopAfter={returnStopAfter}
-          busy={busyAction}
-          onChangeReason={setReturnReason}
-          onChangeStopAfter={setReturnStopAfter}
-          onClose={() => setReturnModal(null)}
-          onSubmit={() => void handleSubmitReturn()}
-        />
-      )}
-
-      <CommandPalette
-        open={showCommandPalette}
-        onOpenChange={setShowCommandPalette}
-        commands={extensions?.commands ?? []}
+      <AppOverlays
+        showNewModal={showNewModal}
+        onCloseNewModal={() => setShowNewModal(false)}
+        agents={agents}
+        onCreatedRun={(created) => {
+          setShowNewModal(false);
+          setDemoMode(false);
+          void applyView(created);
+          void refreshRuns();
+        }}
+        showSettings={showSettings}
+        settings={settings}
+        onCloseSettings={() => setShowSettings(false)}
+        onSaveSettings={handleSaveSettings}
+        returnModal={returnModal}
+        returnReason={returnReason}
+        returnStopAfter={returnStopAfter}
+        busyAction={busyAction}
+        onChangeReturnReason={setReturnReason}
+        onChangeReturnStopAfter={setReturnStopAfter}
+        onCloseReturnModal={() => setReturnModal(null)}
+        onSubmitReturn={() => void handleSubmitReturn()}
+        showCommandPalette={showCommandPalette}
+        onChangeCommandPalette={setShowCommandPalette}
+        extensions={extensions}
         projects={projects}
         hasProject={Boolean(selectedRepo || view?.repo)}
         hasRun={Boolean(view)}
         onRunCommand={handleCommand}
         onSelectProject={(repo) => void selectProject(repo)}
+        toast={toast}
       />
-
-      {toast && <div className="toast">{toast}</div>}
     </div>
   );
 }
