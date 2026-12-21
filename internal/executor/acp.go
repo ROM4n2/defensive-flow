@@ -154,7 +154,7 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 	})
 	if err != nil {
 		waitRes, waitErr := shutdown(false)
-		return client.result(version), classifyACPError("acp initialize", err, waitRes, waitErr)
+		return client.result(version, string(sessionID)), classifyACPError("acp initialize", err, waitRes, waitErr)
 	}
 	if initResp.AgentInfo != nil {
 		version = strings.TrimSpace(initResp.AgentInfo.Name + " " + initResp.AgentInfo.Version)
@@ -167,7 +167,7 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 	})
 	if err != nil {
 		waitRes, waitErr := shutdown(false)
-		return client.result(version), classifyACPError("acp new_session", err, waitRes, waitErr)
+		return client.result(version, string(sessionID)), classifyACPError("acp new_session", err, waitRes, waitErr)
 	}
 	sessionID = sessResp.SessionId
 	p.TouchActivity()
@@ -179,7 +179,7 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 	client.flushPending()
 	if promptErr != nil {
 		waitRes, waitErr := shutdown(true)
-		return client.result(version), classifyACPError("acp prompt", promptErr, waitRes, waitErr)
+		return client.result(version, string(sessionID)), classifyACPError("acp prompt", promptErr, waitRes, waitErr)
 	}
 
 	// 正常完成：先关 stdin 给 Agent 优雅退出窗口，再检查进程退出码与受控故障。
@@ -218,15 +218,15 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 	case <-time.After(1 * time.Second):
 	}
 	if waitOutcome.res.Fault == proc.FaultIdleTimeout || waitOutcome.res.Fault == proc.FaultCeilingTimeout || waitOutcome.res.Fault == proc.FaultProcess {
-		return client.result(version), classifyACPError("acp exit", waitOutcome.err, waitOutcome.res, waitOutcome.err)
+		return client.result(version, string(sessionID)), classifyACPError("acp exit", waitOutcome.err, waitOutcome.res, waitOutcome.err)
 	}
 	if !terminatedByClient && (waitOutcome.res.Fault != proc.FaultNone || waitOutcome.res.ExitCode != 0) {
 		if waitOutcome.err == nil {
 			waitOutcome.err = fmt.Errorf("exit %d", waitOutcome.res.ExitCode)
 		}
-		return client.result(version), classifyACPError("acp exit", waitOutcome.err, waitOutcome.res, waitOutcome.err)
+		return client.result(version, string(sessionID)), classifyACPError("acp exit", waitOutcome.err, waitOutcome.res, waitOutcome.err)
 	}
-	return client.result(version), nil
+	return client.result(version, string(sessionID)), nil
 }
 
 func classifyACPError(stage string, rpcErr error, waitRes proc.Result, waitErr error) error {
@@ -257,6 +257,45 @@ type acpClient struct {
 	pendingSince   time.Time
 	toolEvents     atomic.Int64
 	deniedRequests atomic.Int64
+}
+
+func (c *acpClient) beginTurn(req InvokeRequest, writeDiag func([]byte)) {
+	c.mu.Lock()
+	c.req = req
+	if writeDiag != nil {
+		c.writeDiag = writeDiag
+	}
+	c.emitter = newEventEmitter(req)
+	c.text.Reset()
+	c.pendingBuf.Reset()
+	c.pendingKind = ""
+	c.pendingSince = time.Time{}
+	c.mu.Unlock()
+	c.toolEvents.Store(0)
+	c.deniedRequests.Store(0)
+}
+
+func (c *acpClient) currentReq() InvokeRequest {
+	c.mu.Lock()
+	req := c.req
+	c.mu.Unlock()
+	return req
+}
+
+func (c *acpClient) emitEvent(ev StreamEvent) {
+	c.mu.Lock()
+	em := c.emitter
+	c.mu.Unlock()
+	em.emit(ev)
+}
+
+func (c *acpClient) writeDiagSafe(b []byte) {
+	c.mu.Lock()
+	fn := c.writeDiag
+	c.mu.Unlock()
+	if fn != nil {
+		fn(b)
+	}
 }
 
 func (c *acpClient) drainPendingLocked() (StreamEvent, bool) {
@@ -306,7 +345,7 @@ func (c *acpClient) appendChunk(kind StreamEventKind, text string) {
 	}
 	c.mu.Unlock()
 	for _, ev := range toEmit {
-		c.emitter.emit(ev)
+		c.emitEvent(ev)
 	}
 }
 
@@ -315,11 +354,11 @@ func (c *acpClient) flushPending() {
 	ev, ok := c.drainPendingLocked()
 	c.mu.Unlock()
 	if ok {
-		c.emitter.emit(ev)
+		c.emitEvent(ev)
 	}
 }
 
-func (c *acpClient) result(version string) InvokeResult {
+func (c *acpClient) result(version, sessionID string) InvokeResult {
 	c.mu.Lock()
 	text := c.text.String()
 	c.mu.Unlock()
@@ -328,6 +367,7 @@ func (c *acpClient) result(version string) InvokeResult {
 		ToolEvents:     int(c.toolEvents.Load()),
 		DeniedRequests: int(c.deniedRequests.Load()),
 		Version:        version,
+		SessionID:      sessionID,
 	}
 }
 
@@ -338,7 +378,7 @@ func (c *acpClient) SessionUpdate(_ context.Context, params acp.SessionNotificat
 		c.mu.Lock()
 		c.text.WriteString(text)
 		c.mu.Unlock()
-		c.writeDiag([]byte(text))
+		c.writeDiagSafe([]byte(text))
 		c.appendChunk(StreamTextDelta, text)
 	}
 	if thought := params.Update.AgentThoughtChunk; thought != nil && thought.Content.Text != nil {
@@ -348,7 +388,7 @@ func (c *acpClient) SessionUpdate(_ context.Context, params acp.SessionNotificat
 	if tc := params.Update.ToolCall; tc != nil {
 		c.flushPending()
 		c.toolEvents.Add(1)
-		c.emitter.emit(StreamEvent{
+		c.emitEvent(StreamEvent{
 			Kind:    StreamToolCall,
 			Title:   tc.Title,
 			Summary: string(tc.Kind),
@@ -365,7 +405,7 @@ func (c *acpClient) SessionUpdate(_ context.Context, params acp.SessionNotificat
 		if v, ok := tcu.Title.Value(); ok {
 			title = v
 		}
-		c.emitter.emit(StreamEvent{
+		c.emitEvent(StreamEvent{
 			Kind:   StreamToolResult,
 			Title:  title,
 			Status: status,
@@ -376,7 +416,7 @@ func (c *acpClient) SessionUpdate(_ context.Context, params acp.SessionNotificat
 
 func (c *acpClient) RequestPermission(_ context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
 	c.proc.TouchActivity()
-	allow, reason := evaluatePermission(c.req, params.ToolCall)
+	allow, reason := evaluatePermission(c.currentReq(), params.ToolCall)
 	if allow {
 		if id, ok := pickPermissionOption(params.Options, acp.PermissionOptionKindAllowOnce, acp.PermissionOptionKindAllowAlways); ok {
 			return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeSelected(id)}, nil
@@ -385,8 +425,8 @@ func (c *acpClient) RequestPermission(_ context.Context, params acp.RequestPermi
 	}
 	c.flushPending()
 	c.deniedRequests.Add(1)
-	c.writeDiag([]byte(fmt.Sprintf("[dfs-flow] denied permission (%s): %s\n", params.ToolCall.ToolCallId, reason)))
-	c.emitter.emit(StreamEvent{
+	c.writeDiagSafe([]byte(fmt.Sprintf("[dfs-flow] denied permission (%s): %s\n", params.ToolCall.ToolCallId, reason)))
+	c.emitEvent(StreamEvent{
 		Kind:    StreamPermissionDenied,
 		Title:   "权限已拒绝",
 		Summary: clipSummary(reason, 220),
@@ -411,11 +451,12 @@ func pickPermissionOption(opts []acp.PermissionOption, preferred ...acp.Permissi
 
 func (c *acpClient) ReadTextFile(_ context.Context, params acp.ReadTextFileRequest) (acp.ReadTextFileResponse, error) {
 	c.proc.TouchActivity()
-	safePath, err := isPathAllowed(c.req.WorkDir, nil, params.Path, false)
+	req := c.currentReq()
+	safePath, err := isPathAllowed(req.WorkDir, nil, params.Path, false)
 	if err != nil {
 		c.flushPending()
 		c.deniedRequests.Add(1)
-		c.writeDiag([]byte(fmt.Sprintf("[dfs-flow] denied read_text_file %s: %v\n", params.Path, err)))
+		c.writeDiagSafe([]byte(fmt.Sprintf("[dfs-flow] denied read_text_file %s: %v\n", params.Path, err)))
 		return acp.ReadTextFileResponse{}, fmt.Errorf("read denied: %w", err)
 	}
 	data, err := os.ReadFile(safePath)
@@ -443,17 +484,18 @@ func (c *acpClient) ReadTextFile(_ context.Context, params acp.ReadTextFileReque
 
 func (c *acpClient) WriteTextFile(_ context.Context, params acp.WriteTextFileRequest) (acp.WriteTextFileResponse, error) {
 	c.proc.TouchActivity()
-	if c.req.effectivePermission() != PermWorktreeWrite {
+	req := c.currentReq()
+	if req.effectivePermission() != PermWorktreeWrite {
 		c.flushPending()
 		c.deniedRequests.Add(1)
-		c.writeDiag([]byte(fmt.Sprintf("[dfs-flow] denied write_text_file in read_only mode: %s\n", params.Path)))
+		c.writeDiagSafe([]byte(fmt.Sprintf("[dfs-flow] denied write_text_file in read_only mode: %s\n", params.Path)))
 		return acp.WriteTextFileResponse{}, errors.New("write denied: read-only role")
 	}
-	safePath, err := isPathAllowed(c.req.WorkDir, c.req.AllowedScope, params.Path, true)
+	safePath, err := isPathAllowed(req.WorkDir, req.AllowedScope, params.Path, true)
 	if err != nil {
 		c.flushPending()
 		c.deniedRequests.Add(1)
-		c.writeDiag([]byte(fmt.Sprintf("[dfs-flow] denied write_text_file %s: %v\n", params.Path, err)))
+		c.writeDiagSafe([]byte(fmt.Sprintf("[dfs-flow] denied write_text_file %s: %v\n", params.Path, err)))
 		return acp.WriteTextFileResponse{}, fmt.Errorf("write denied: %w", err)
 	}
 	if info, lerr := os.Lstat(safePath); lerr == nil && info.Mode()&os.ModeSymlink != 0 {

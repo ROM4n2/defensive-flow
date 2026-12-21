@@ -72,6 +72,8 @@ type InvokeRequest struct {
 	CeilingTimeout time.Duration
 	BaseSHA        string
 	CandidateSHA   string
+	SessionID      string
+	PersistSession bool
 }
 
 func (r InvokeRequest) effectivePermission() PermissionMode {
@@ -90,6 +92,7 @@ type InvokeResult struct {
 	ToolEvents     int
 	DeniedRequests int
 	Version        string
+	SessionID      string
 }
 
 // Invoker 抽象角色感知的统一执行器插槽。

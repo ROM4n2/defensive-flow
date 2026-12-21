@@ -84,9 +84,22 @@ type lineStreamWriter struct {
 	raw       bytes.Buffer
 	extracted strings.Builder
 	sawJSON   bool
+	sessionID string
 	diag      io.Writer
 	parseLine func(line string) (handled bool, text string)
 	onPlain   func(line string)
+}
+
+func (w *lineStreamWriter) SessionID() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.sessionID
+}
+
+func (w *lineStreamWriter) setSessionIDLocked(id string) {
+	if strings.TrimSpace(id) != "" {
+		w.sessionID = strings.TrimSpace(id)
+	}
 }
 
 func (w *lineStreamWriter) Write(p []byte) (int, error) {
@@ -163,9 +176,10 @@ func newCodexStreamWriter(req InvokeRequest) *lineStreamWriter {
 	}
 	w.parseLine = func(line string) (bool, string) {
 		var env struct {
-			Type    string `json:"type"`
-			Message string `json:"message"`
-			Error   *struct {
+			Type     string `json:"type"`
+			ThreadID string `json:"thread_id"`
+			Message  string `json:"message"`
+			Error    *struct {
 				Message string `json:"message"`
 			} `json:"error"`
 			Item *struct {
@@ -187,7 +201,11 @@ func newCodexStreamWriter(req InvokeRequest) *lineStreamWriter {
 			return false, ""
 		}
 		switch env.Type {
-		case "thread.started", "turn.started", "turn.completed":
+		case "thread.started":
+			w.setSessionIDLocked(env.ThreadID)
+			emitter.emit(StreamEvent{Kind: StreamLifecycle, Title: env.Type, Status: "ok"})
+			return true, ""
+		case "turn.started", "turn.completed":
 			emitter.emit(StreamEvent{Kind: StreamLifecycle, Title: env.Type, Status: "ok"})
 			return true, ""
 		case "turn.failed", "error":
@@ -287,10 +305,11 @@ func newClaudeStreamWriter(req InvokeRequest) *lineStreamWriter {
 	var sawResult bool
 	w.parseLine = func(line string) (bool, string) {
 		var env struct {
-			Type    string `json:"type"`
-			Subtype string `json:"subtype"`
-			Result  string `json:"result"`
-			IsError bool   `json:"is_error"`
+			Type      string `json:"type"`
+			Subtype   string `json:"subtype"`
+			SessionID string `json:"session_id"`
+			Result    string `json:"result"`
+			IsError   bool   `json:"is_error"`
 			Message *struct {
 				Content []struct {
 					Type    string          `json:"type"`
@@ -307,6 +326,7 @@ func newClaudeStreamWriter(req InvokeRequest) *lineStreamWriter {
 		}
 		switch env.Type {
 		case "system":
+			w.setSessionIDLocked(env.SessionID)
 			emitter.emit(StreamEvent{Kind: StreamLifecycle, Title: "system:" + env.Subtype, Status: "ok"})
 			return true, ""
 		case "assistant":
@@ -347,6 +367,7 @@ func newClaudeStreamWriter(req InvokeRequest) *lineStreamWriter {
 			}
 			return true, ""
 		case "result":
+			w.setSessionIDLocked(env.SessionID)
 			if env.IsError {
 				emitter.emit(StreamEvent{Kind: StreamError, Title: "执行失败", Summary: clipSummary(env.Result, 220), Detail: env.Result, Status: "error"})
 				return true, ""

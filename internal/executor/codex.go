@@ -7,15 +7,25 @@ import (
 	"io"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ROM4n2/defensive-flow/internal/proc"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
-// Codex 是角色感知的无状态 Codex CLI 适配器，支持 Planner/Builder/Reviewer。
+const cliProbeCacheTTL = 10 * time.Minute
+
+type cachedProbe struct {
+	version   string
+	expiresAt time.Time
+}
+
+// Codex 是角色感知的 Codex CLI 适配器，支持 Planner/Builder/Reviewer、探测缓存与会话 resume。
 type Codex struct {
-	runner proc.Runner
+	runner     proc.Runner
+	probeMu    sync.Mutex
+	probeCache map[string]cachedProbe
 }
 
 // NewCodex 创建基于指定 proc.Runner 的 Codex 适配器。
@@ -23,7 +33,35 @@ func NewCodex(runner proc.Runner) *Codex {
 	if runner == nil {
 		runner = proc.NewOSRunner()
 	}
-	return &Codex{runner: runner}
+	return &Codex{runner: runner, probeCache: make(map[string]cachedProbe)}
+}
+
+func (c *Codex) getCachedProbe(bin string) (string, bool) {
+	c.probeMu.Lock()
+	defer c.probeMu.Unlock()
+	if c.probeCache == nil {
+		return "", false
+	}
+	entry, ok := c.probeCache[bin]
+	if !ok || time.Now().After(entry.expiresAt) {
+		return "", false
+	}
+	return entry.version, true
+}
+
+func (c *Codex) setCachedProbe(bin, version string) {
+	c.probeMu.Lock()
+	defer c.probeMu.Unlock()
+	if c.probeCache == nil {
+		c.probeCache = make(map[string]cachedProbe)
+	}
+	c.probeCache[bin] = cachedProbe{version: version, expiresAt: time.Now().Add(cliProbeCacheTTL)}
+}
+
+func (c *Codex) invalidateProbe(bin string) {
+	c.probeMu.Lock()
+	defer c.probeMu.Unlock()
+	delete(c.probeCache, bin)
 }
 
 func codexBinary(cmd string) (string, error) {
@@ -54,35 +92,44 @@ func (c *Codex) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, er
 		ceiling = defaultExecutorCeiling
 	}
 
-	var versionOut bytes.Buffer
-	res, err := c.runner.Run(ctx, proc.Spec{
-		Path:           bin,
-		Args:           []string{"--version"},
-		Dir:            req.WorkDir,
-		Env:            mergeProfileEnv(req.Profile.Env),
-		Stdout:         &versionOut,
-		CeilingTimeout: ceiling,
-		GracePeriod:    2 * time.Second,
-	})
-	if err != nil || res.ExitCode != 0 {
-		return InvokeResult{}, fmtExecErr("codex version", res, err)
+	var version string
+	cached := false
+	if req.PersistSession {
+		version, cached = c.getCachedProbe(bin)
 	}
-	version := strings.TrimSpace(versionOut.String())
-	if !strings.HasPrefix(version, "codex-cli ") || len(version) > 120 || strings.ContainsAny(version, "\r\n") {
-		return InvokeResult{}, fmt.Errorf("unexpected codex version: %q", version)
+	if !cached {
+		var versionOut bytes.Buffer
+		res, err := c.runner.Run(ctx, proc.Spec{
+			Path:           bin,
+			Args:           []string{"--version"},
+			Dir:            req.WorkDir,
+			Env:            mergeProfileEnv(req.Profile.Env),
+			Stdout:         &versionOut,
+			CeilingTimeout: ceiling,
+			GracePeriod:    2 * time.Second,
+		})
+		if err != nil || res.ExitCode != 0 {
+			return InvokeResult{}, fmtExecErr("codex version", res, err)
+		}
+		version = strings.TrimSpace(versionOut.String())
+		if !strings.HasPrefix(version, "codex-cli ") || len(version) > 120 || strings.ContainsAny(version, "\r\n") {
+			return InvokeResult{}, fmt.Errorf("unexpected codex version: %q", version)
+		}
+		if res, err = c.runner.Run(ctx, proc.Spec{
+			Path:           bin,
+			Args:           []string{"login", "status"},
+			Dir:            req.WorkDir,
+			Env:            mergeProfileEnv(req.Profile.Env),
+			CeilingTimeout: ceiling,
+			GracePeriod:    2 * time.Second,
+		}); err != nil || res.ExitCode != 0 {
+			return InvokeResult{Version: version}, fmtExecErr("codex login status", res, err)
+		}
+		if req.PersistSession {
+			c.setCachedProbe(bin, version)
+		}
 	}
 	out := InvokeResult{Version: version}
-
-	if res, err = c.runner.Run(ctx, proc.Spec{
-		Path:           bin,
-		Args:           []string{"login", "status"},
-		Dir:            req.WorkDir,
-		Env:            mergeProfileEnv(req.Profile.Env),
-		CeilingTimeout: ceiling,
-		GracePeriod:    2 * time.Second,
-	}); err != nil || res.ExitCode != 0 {
-		return out, fmtExecErr("codex login status", res, err)
-	}
 
 	args := codexRoleArgs(req)
 	var (
@@ -90,7 +137,7 @@ func (c *Codex) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, er
 		stdout io.Writer = &outBuf
 		sw     *lineStreamWriter
 	)
-	if req.OnEvent != nil {
+	if req.OnEvent != nil || req.PersistSession {
 		sw = newCodexStreamWriter(req)
 		stdout = sw
 	} else if req.DiagnosticLog != nil {
@@ -100,7 +147,7 @@ func (c *Codex) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, er
 	if args[len(args)-1] == "-" {
 		stdin = strings.NewReader(req.Prompt)
 	}
-	res, err = c.runner.Run(ctx, proc.Spec{
+	res, err := c.runner.Run(ctx, proc.Spec{
 		Path:           bin,
 		Args:           args,
 		Dir:            req.WorkDir,
@@ -115,6 +162,7 @@ func (c *Codex) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, er
 	if sw != nil {
 		sw.Flush()
 		out.Text = sw.Text()
+		out.SessionID = sw.SessionID()
 	} else {
 		out.Text = outBuf.String()
 	}
@@ -122,12 +170,23 @@ func (c *Codex) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, er
 		if res.Fault == proc.FaultCancelled || res.Fault == proc.FaultIdleTimeout || res.Fault == proc.FaultCeilingTimeout {
 			return out, err
 		}
+		c.invalidateProbe(bin)
 		return out, fmt.Errorf("codex exec: %w", err)
 	}
 	return out, nil
 }
 
 func codexRoleArgs(req InvokeRequest) []string {
+	if req.PersistSession && strings.TrimSpace(req.SessionID) != "" {
+		args := []string{"exec", "resume"}
+		if req.OnEvent != nil || req.PersistSession {
+			args = append(args, "--json")
+		}
+		if req.Profile.Model != "" {
+			args = append(args, "-m", req.Profile.Model)
+		}
+		return append(args, strings.TrimSpace(req.SessionID), "-")
+	}
 	// codex exec review 在有自定义 prompt 时与 --commit/--base 存在参数互斥，
 	// 因此仅在无自定义结构化 prompt 且指定 CandidateSHA 时走 review 子命令，
 	// 其余审查与规划均使用严格只读沙箱 exec --sandbox read-only。
@@ -142,8 +201,12 @@ func codexRoleArgs(req InvokeRequest) []string {
 	if req.effectivePermission() == PermWorktreeWrite {
 		sandbox = "workspace-write"
 	}
-	args := []string{"exec", "--ephemeral", "--sandbox", sandbox, "-C", req.WorkDir}
-	if req.OnEvent != nil {
+	args := []string{"exec"}
+	if !req.PersistSession {
+		args = append(args, "--ephemeral")
+	}
+	args = append(args, "--sandbox", sandbox, "-C", req.WorkDir)
+	if req.OnEvent != nil || req.PersistSession {
 		args = append(args, "--json")
 	}
 	if req.Profile.Model != "" {

@@ -31,10 +31,15 @@ func runFakeACPAgent(mode string) int {
 }
 
 type fakeACPAgent struct {
-	mode string
-	conn *acp.AgentSideConnection
-	mu   sync.Mutex
-	cwd  string
+	mode        string
+	conn        *acp.AgentSideConnection
+	mu          sync.Mutex
+	cwd         string
+	initCount   int
+	sessCount   int
+	promptCount int
+	cancelCount int
+	cancelCh    chan struct{}
 }
 
 func (a *fakeACPAgent) Authenticate(context.Context, acp.AuthenticateRequest) (acp.AuthenticateResponse, error) {
@@ -43,7 +48,20 @@ func (a *fakeACPAgent) Authenticate(context.Context, acp.AuthenticateRequest) (a
 func (a *fakeACPAgent) Logout(context.Context, acp.LogoutRequest) (acp.LogoutResponse, error) {
 	return acp.LogoutResponse{}, nil
 }
-func (a *fakeACPAgent) Cancel(context.Context, acp.CancelNotification) error { return nil }
+func (a *fakeACPAgent) Cancel(context.Context, acp.CancelNotification) error {
+	a.mu.Lock()
+	a.cancelCount++
+	ch := a.cancelCh
+	a.mu.Unlock()
+	if ch != nil {
+		select {
+		case <-ch:
+		default:
+			close(ch)
+		}
+	}
+	return nil
+}
 func (a *fakeACPAgent) CloseSession(context.Context, acp.CloseSessionRequest) (acp.CloseSessionResponse, error) {
 	return acp.CloseSessionResponse{}, nil
 }
@@ -64,6 +82,9 @@ func (a *fakeACPAgent) SetSessionMode(context.Context, acp.SetSessionModeRequest
 }
 
 func (a *fakeACPAgent) Initialize(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
+	a.mu.Lock()
+	a.initCount++
+	a.mu.Unlock()
 	return acp.InitializeResponse{
 		ProtocolVersion: acp.ProtocolVersionNumber,
 		AgentInfo: &acp.Implementation{
@@ -76,8 +97,10 @@ func (a *fakeACPAgent) Initialize(context.Context, acp.InitializeRequest) (acp.I
 func (a *fakeACPAgent) NewSession(_ context.Context, req acp.NewSessionRequest) (acp.NewSessionResponse, error) {
 	a.mu.Lock()
 	a.cwd = req.Cwd
+	a.sessCount++
+	n := a.sessCount
 	a.mu.Unlock()
-	return acp.NewSessionResponse{SessionId: acp.SessionId("sess-1")}, nil
+	return acp.NewSessionResponse{SessionId: acp.SessionId(fmt.Sprintf("sess-%d", n))}, nil
 }
 
 func permOptions() []acp.PermissionOption {
@@ -91,6 +114,84 @@ func (a *fakeACPAgent) Prompt(ctx context.Context, req acp.PromptRequest) (acp.P
 	a.mu.Lock()
 	cwd := a.cwd
 	a.mu.Unlock()
+
+	if a.mode == "acp-persistent" {
+		promptText := ""
+		for _, blk := range req.Prompt {
+			if blk.Text != nil {
+				promptText += blk.Text.Text
+			}
+		}
+		a.mu.Lock()
+		a.promptCount++
+		pCount := a.promptCount
+		iCount := a.initCount
+		sCount := a.sessCount
+		if strings.Contains(promptText, "WAIT_CANCEL") {
+			ch := make(chan struct{})
+			a.cancelCh = ch
+			a.mu.Unlock()
+			_ = a.conn.SessionUpdate(ctx, acp.SessionNotification{
+				SessionId: req.SessionId,
+				Update: acp.SessionUpdate{
+					AgentThoughtChunk: &acp.SessionUpdateAgentThoughtChunk{
+						SessionUpdate: "agent_thought_chunk",
+						Content:       acp.TextBlock("working..."),
+					},
+				},
+			})
+			select {
+			case <-ch:
+			case <-ctx.Done():
+			}
+			a.mu.Lock()
+			cc := a.cancelCount
+			a.mu.Unlock()
+			_ = a.conn.SessionUpdate(ctx, acp.SessionNotification{
+				SessionId: req.SessionId,
+				Update: acp.SessionUpdate{
+					AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
+						SessionUpdate: "agent_message_chunk",
+						Content:       acp.TextBlock(fmt.Sprintf("cancelled=%d", cc)),
+					},
+				},
+			})
+			return acp.PromptResponse{}, nil
+		}
+		a.mu.Unlock()
+		reply := fmt.Sprintf("pid=%d init=%d sess=%d prompt=%d msg=%s", os.Getpid(), iCount, sCount, pCount, promptText)
+		_ = a.conn.SessionUpdate(ctx, acp.SessionNotification{
+			SessionId: req.SessionId,
+			Update: acp.SessionUpdate{
+				AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
+					SessionUpdate: "agent_message_chunk",
+					Content:       acp.TextBlock(reply),
+				},
+			},
+		})
+		return acp.PromptResponse{}, nil
+	}
+
+	if a.mode == "acp-crash-after-first" {
+		a.mu.Lock()
+		a.promptCount++
+		pCount := a.promptCount
+		a.mu.Unlock()
+		_ = a.conn.SessionUpdate(ctx, acp.SessionNotification{
+			SessionId: req.SessionId,
+			Update: acp.SessionUpdate{
+				AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
+					SessionUpdate: "agent_message_chunk",
+					Content:       acp.TextBlock(fmt.Sprintf("pid=%d prompt=%d", os.Getpid(), pCount)),
+				},
+			},
+		})
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			os.Exit(0)
+		}()
+		return acp.PromptResponse{}, nil
+	}
 
 	if a.mode == "acp-hang" {
 		<-time.After(30 * time.Second)
