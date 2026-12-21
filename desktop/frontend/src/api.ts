@@ -6,6 +6,7 @@ import type {
   CancelResponse,
   CommitDetailResponse,
   ConfirmPlanRequest,
+  CreateSessionRequest,
   DiagLogAckResponse,
   DiagLogEntry,
   DiagLogExportResponse,
@@ -38,6 +39,12 @@ import type {
   RunResponse,
   RunsResponse,
   RunView,
+  SendSessionMessageRequest,
+  SendSessionMessageResponse,
+  SessionDeltaEvent,
+  SessionResponse,
+  SessionsListResponse,
+  SessionView,
   SettingsResponse,
   SpecPreviewResponse,
   StepRequest,
@@ -158,7 +165,19 @@ export const workbenchApi = {
   deleteRun: (runDir: string, deleteDisk = true) =>
     invoke<SettingsResponse>("DeleteRun", runDir, deleteDisk),
   writeWorkspaceFile: (req: WriteFileRequest) =>
-    invoke<FileContentResponse>("WriteWorkspaceFile", req)
+    invoke<FileContentResponse>("WriteWorkspaceFile", req),
+  createSession: (req: CreateSessionRequest) =>
+    invoke<SessionResponse>("CreateSession", req),
+  listSessions: (repoFilter = "") =>
+    invoke<SessionsListResponse>("ListSessions", repoFilter),
+  inspectSession: (sessionId: string) =>
+    invoke<SessionResponse>("InspectSession", sessionId),
+  sendSessionMessage: (req: SendSessionMessageRequest) =>
+    invoke<SendSessionMessageResponse>("SendSessionMessage", req),
+  cancelSessionTurn: (sessionId: string) =>
+    invoke<CancelResponse>("CancelSessionTurn", sessionId),
+  deleteSession: (sessionId: string) =>
+    invoke<CancelResponse>("DeleteSession", sessionId)
 };
 
 export function onProgressEvent(handler: (ev: ProgressEvent) => void): () => void {
@@ -196,6 +215,34 @@ export function onStreamEvent(handler: (ev: StreamEvent) => void): () => void {
       const payload = Array.isArray(event.data) ? event.data[0] : event.data;
       if (payload && typeof payload === "object") {
         handler(payload as StreamEvent);
+      }
+    });
+  } catch {
+    return () => {};
+  }
+}
+
+export function onSessionDeltaEvent(handler: (ev: SessionDeltaEvent) => void): () => void {
+  if (!isWailsRuntimeAvailable()) return () => {};
+  try {
+    return Events.On("session:delta", (event) => {
+      const payload = Array.isArray(event.data) ? event.data[0] : event.data;
+      if (payload && typeof payload === "object") {
+        handler(payload as SessionDeltaEvent);
+      }
+    });
+  } catch {
+    return () => {};
+  }
+}
+
+export function onSessionUpdatedEvent(handler: (view: SessionView) => void): () => void {
+  if (!isWailsRuntimeAvailable()) return () => {};
+  try {
+    return Events.On("session:updated", (event) => {
+      const payload = Array.isArray(event.data) ? event.data[0] : event.data;
+      if (payload && typeof payload === "object") {
+        handler(payload as SessionView);
       }
     });
   } catch {

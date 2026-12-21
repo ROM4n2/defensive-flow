@@ -9,12 +9,13 @@ import {
   Sparkles,
   Terminal
 } from "lucide-react";
-import type { ProjectGroup, ProjectInfo, RoleBindings } from "../types";
+import type { ProjectGroup, ProjectInfo, RoleBindings, SessionSummary } from "../types";
 
 interface ProjectHomeProps {
   repo: string;
   projectInfo: ProjectInfo | null;
   projectGroup: ProjectGroup | null;
+  sessions?: SessionSummary[];
   defaultRoles: RoleBindings;
   leftCollapsed: boolean;
   rightCollapsed: boolean;
@@ -23,6 +24,7 @@ interface ProjectHomeProps {
   onToggleRight: () => void;
   onOpenTerminal: () => void;
   onStartDraftTask: (brief: string) => void;
+  onSelectSession?: (sessionId: string) => void;
   onSelectRun: (runDir: string) => void;
 }
 
@@ -30,6 +32,7 @@ export const ProjectHome: React.FC<ProjectHomeProps> = ({
   repo,
   projectInfo,
   projectGroup,
+  sessions = [],
   defaultRoles,
   leftCollapsed,
   rightCollapsed,
@@ -38,6 +41,7 @@ export const ProjectHome: React.FC<ProjectHomeProps> = ({
   onToggleRight,
   onOpenTerminal,
   onStartDraftTask,
+  onSelectSession,
   onSelectRun
 }) => {
   const [prompt, setPrompt] = useState("");
@@ -133,6 +137,25 @@ export const ProjectHome: React.FC<ProjectHomeProps> = ({
               </button>
             </div>
           </form>
+
+          {sessions.length > 0 && onSelectSession && (
+            <div className="proj-recent-runs">
+              <div className="proj-recent-title">本项目最近对话（{sessions.length}）</div>
+              <div className="proj-recent-list">
+                {sessions.slice(0, 6).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className="proj-recent-item"
+                    onClick={() => onSelectSession(s.id)}
+                  >
+                    <span className="truncate">{s.title || "新对话"}</span>
+                    <span className="pill">{s.profile_id}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {runs.length > 0 && (
             <div className="proj-recent-runs">

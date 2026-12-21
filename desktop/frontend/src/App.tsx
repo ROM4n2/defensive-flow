@@ -17,6 +17,7 @@ import {
 } from "./demoData";
 import { AgentsView } from "./components/AgentsView";
 import { AppOverlays } from "./components/AppOverlays";
+import { CoordinatorChat } from "./components/CoordinatorChat";
 import { ProjectHome } from "./components/ProjectHome";
 import { RightInspector, type InspectorTab } from "./components/RightInspector";
 import { RunWorkspace } from "./components/RunWorkspace";
@@ -26,6 +27,7 @@ import type { LogStream } from "./components/TestOutputTab";
 import { commitDetailToDiffView, dispatchWorkbenchCommand } from "./commands";
 import { appendCoalescedStreamEvent } from "./streamCoalesce";
 import { useAgentsState } from "./useAgentsState";
+import { useCoordinatorSession } from "./useCoordinatorSession";
 import type {
   AppError,
   CommitDetail,
@@ -77,16 +79,11 @@ export default function App() {
   }, []);
 
   const {
-    agents,
-    setAgents,
-    defaultRoles,
-    agentConfigPath,
-    agentsBusy,
-    refreshAgents,
-    handleSaveDefaultRoles,
-    handleSaveCustomAgent,
-    handleDeleteCustomAgent
+    agents, setAgents, defaultRoles, agentConfigPath, agentsBusy,
+    refreshAgents, handleSaveDefaultRoles, handleSaveCustomAgent, handleDeleteCustomAgent
   } = useAgentsState(setBannerError, showToast);
+
+  const coord = useCoordinatorSession(setBannerError, showToast);
 
   const [terminalCaps, setTerminalCaps] = useState<TerminalCapabilities | null>(null);
   const [view, setView] = useState<RunView | null>(null);
@@ -190,6 +187,7 @@ export default function App() {
     async (repo: string) => {
       setBannerError(null);
       setView(null);
+      coord.clearActiveSession();
       setSelectedRepo(repo);
       setActiveView("run");
       setDiff(null);
@@ -320,47 +318,22 @@ export default function App() {
   }, []);
 
   const exitDemo = useCallback(() => {
-    setDemoMode(false);
-    setView(null);
-    setGraph(null);
-    setDiff(null);
-    setArtifacts(null);
-    setStreamEvents([]);
-    setDialogueMessages([]);
-    setLogContent("");
-    setLogMeta(null);
-    setPlanMarkdown("");
-    void refreshRuns();
-    void refreshAgents();
+    setDemoMode(false); setView(null); setGraph(null); setDiff(null); setArtifacts(null);
+    setStreamEvents([]); setDialogueMessages([]); setLogContent(""); setLogMeta(null); setPlanMarkdown("");
+    void refreshRuns(); void refreshAgents();
   }, [refreshRuns, refreshAgents]);
 
   // 初始化加载（支持 ?preview= 仅用于本地预览截图检查）
   useEffect(() => {
     const preview = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("preview") : null;
-    if (preview === "demo") {
-      enterDemo("graph");
-      return;
-    }
-    if (preview === "demo-diff") {
-      enterDemo("diff");
-      return;
-    }
-    if (preview === "demo-files") {
-      enterDemo("files");
-      return;
-    }
-    if (preview === "new") {
-      setAgents(DEMO_AGENTS);
-      setShowNewModal(true);
-      return;
-    }
-    if (preview === "agents") {
-      setAgents(DEMO_AGENTS);
-      setActiveView("agents");
-      return;
-    }
+    if (preview === "demo") return enterDemo("graph");
+    if (preview === "demo-diff") return enterDemo("diff");
+    if (preview === "demo-files") return enterDemo("files");
+    if (preview === "new") { setAgents(DEMO_AGENTS); setShowNewModal(true); return; }
+    if (preview === "agents") { setAgents(DEMO_AGENTS); setActiveView("agents"); return; }
     void refreshRuns();
     void refreshAgents();
+    void coord.refreshSessions();
     void workbenchApi.getTerminalCapabilities().then((res) => {
       if (res.capabilities) setTerminalCaps(res.capabilities);
     });
@@ -453,47 +426,6 @@ export default function App() {
     void refreshRuns();
   };
 
-  const handleStartDraftTask = async (repo: string, brief: string) => {
-    if (!repo) return;
-    setDraftBusy(true);
-    setBannerError(null);
-    try {
-      const res = await workbenchApi.initDraft({ repo });
-      if (res.error) {
-        setBannerError(res.error);
-        return;
-      }
-      if (!res.view) return;
-      const created = res.view;
-      await applyView(created);
-      void refreshRuns();
-      const openingMsg = brief.trim();
-      if (openingMsg) {
-        setStepRunning(true);
-        setRunningLabel("架构规划师正在只读了解仓库并回复…");
-        try {
-          const msgRes = await workbenchApi.sendRoleMessage({
-            run_dir: created.run_dir,
-            role: "planner",
-            message: openingMsg,
-            override_profile: overridePlanner || undefined,
-            revise_plan: false
-          });
-          if (msgRes.error) setBannerError(msgRes.error);
-          if (msgRes.result) {
-            setDialogueMessages(msgRes.result.messages ?? []);
-            if (msgRes.result.view) await applyView(msgRes.result.view);
-          }
-        } finally {
-          setStepRunning(false);
-          setLiveProgress(null);
-        }
-      }
-    } finally {
-      setDraftBusy(false);
-    }
-  };
-
   const handleSaveDraft = async (req: UpdateDraftRequest) => {
     setBusyAction(true);
     try {
@@ -522,11 +454,35 @@ export default function App() {
     }
   };
 
+  const handleOpenSession = async (sessionId: string) => {
+    setView(null);
+    setActiveView("run");
+    const sess = await coord.openSession(sessionId);
+    if (sess) {
+      setSelectedRepo(sess.session.repo);
+      void loadRepoGraph(sess.session.repo);
+    }
+  };
+
+  const handleStartSession = async (repo: string, openingMsg = "") => {
+    if (!repo) return;
+    setDraftBusy(true);
+    setView(null);
+    setActiveView("run");
+    setSelectedRepo(repo);
+    try {
+      const created = await coord.startSessionInProject(repo, openingMsg, overridePlanner || undefined);
+      if (created) void loadRepoGraph(repo);
+    } finally {
+      setDraftBusy(false);
+    }
+  };
+
   const handleCommand = (commandId: string) => {
     dispatchWorkbenchCommand(commandId, {
       addProject: () => void handleAddProject(),
       newDraftInSelectedProject: () => {
-        if (selectedRepo) void handleStartDraftTask(selectedRepo, "");
+        if (selectedRepo) void handleStartSession(selectedRepo, "");
       },
       openAdvancedNewModal: () => setShowNewModal(true),
       pickRunDir: () => void handlePickRunDir(),
@@ -750,10 +706,14 @@ export default function App() {
     showToast(label);
   };
 
-  const showRight = activeView === "run" && !rightCollapsed && (!!view || !!selectedRepo);
+  const showRight =
+    activeView === "run" && !rightCollapsed && (!!view || !!coord.activeSession || !!selectedRepo);
   const availableCount = agents.filter((a) => a.available).length;
   const activeProjectGroup =
     projects.find((p) => p.repo.toLowerCase() === selectedRepo.toLowerCase()) ?? null;
+  const selectedRepoSessions = coord.sessions.filter(
+    (s) => s.repo.toLowerCase() === selectedRepo.toLowerCase()
+  );
 
   return (
     <div className="app-root">
@@ -773,6 +733,8 @@ export default function App() {
               <Panel id="left" defaultSize="18%" minSize="188px" maxSize="360px">
                 <Sidebar
                   projects={projects}
+                  sessions={coord.sessions}
+                  activeSessionId={coord.activeSession?.session.id ?? ""}
                   selectedRepo={selectedRepo}
                   activeRunDir={view?.run_dir ?? ""}
                   activeView={activeView}
@@ -784,15 +746,23 @@ export default function App() {
                   onAddProject={() => void handleAddProject()}
                   onSelectProject={(repo) => void selectProject(repo)}
                   onRemoveProject={(repo) => void handleRemoveProject(repo)}
-                  onNewDraftInProject={(repo) => void handleStartDraftTask(repo, "")}
+                  onNewSessionInProject={(repo) => void handleStartSession(repo, "")}
+                  onSelectSession={(id) => void handleOpenSession(id)}
+                  onDeleteSession={(id) => void coord.deleteSession(id)}
                   onOpenCommandPalette={() => setShowCommandPalette(true)}
                   onOpenAgents={() => {
                     setActiveView("agents");
                     setRightMaximized(false);
                   }}
-                  onSelectRun={(dir) => void openRunDir(dir)}
+                  onSelectRun={(dir) => {
+                    coord.clearActiveSession();
+                    void openRunDir(dir);
+                  }}
                   onForgetRun={(dir) => void handleForgetRun(dir)}
-                  onRefreshRuns={() => void refreshRuns()}
+                  onRefreshRuns={() => {
+                    void refreshRuns();
+                    void coord.refreshSessions();
+                  }}
                   onOpenSettings={() => setShowSettings(true)}
                 />
               </Panel>
@@ -816,23 +786,48 @@ export default function App() {
                   onSaveCustomAgent={handleSaveCustomAgent}
                   onDeleteCustomAgent={handleDeleteCustomAgent}
                 />
-              ) : !view && selectedRepo ? (
-                <ProjectHome
-                  repo={selectedRepo}
-                  projectInfo={selectedProjectInfo}
-                  projectGroup={activeProjectGroup}
-                  defaultRoles={defaultRoles}
+              ) : coord.activeSession ? (
+                <CoordinatorChat
+                  sessionView={coord.activeSession}
+                  agents={agents}
+                  streamingTurn={coord.streamingTurn}
+                  optimisticUserText={coord.optimisticUserText}
+                  sending={coord.sessionSending}
                   leftCollapsed={leftCollapsed}
                   rightCollapsed={rightCollapsed}
-                  busy={draftBusy || stepRunning}
                   onExpandLeft={() => setLeftCollapsed(false)}
                   onToggleRight={() => {
                     setRightCollapsed((c) => !c);
                     setRightMaximized(false);
                   }}
                   onOpenTerminal={() => void handleOpenTerminal("repo")}
-                  onStartDraftTask={(brief) => void handleStartDraftTask(selectedRepo, brief)}
-                  onSelectRun={(dir) => void openRunDir(dir)}
+                  onSendMessage={(msg, ov) =>
+                    coord.sendMessage(coord.activeSession!.session.id, msg, ov)
+                  }
+                  onCancelTurn={() => void coord.cancelTurn()}
+                />
+              ) : !view && selectedRepo ? (
+                <ProjectHome
+                  repo={selectedRepo}
+                  projectInfo={selectedProjectInfo}
+                  projectGroup={activeProjectGroup}
+                  sessions={selectedRepoSessions}
+                  defaultRoles={defaultRoles}
+                  leftCollapsed={leftCollapsed}
+                  rightCollapsed={rightCollapsed}
+                  busy={draftBusy || stepRunning || coord.sessionSending}
+                  onExpandLeft={() => setLeftCollapsed(false)}
+                  onToggleRight={() => {
+                    setRightCollapsed((c) => !c);
+                    setRightMaximized(false);
+                  }}
+                  onOpenTerminal={() => void handleOpenTerminal("repo")}
+                  onStartDraftTask={(brief) => void handleStartSession(selectedRepo, brief)}
+                  onSelectSession={(id) => void handleOpenSession(id)}
+                  onSelectRun={(dir) => {
+                    coord.clearActiveSession();
+                    void openRunDir(dir);
+                  }}
                 />
               ) : (
                 <RunWorkspace

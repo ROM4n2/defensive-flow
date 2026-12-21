@@ -4,6 +4,7 @@ import {
   ChevronRight,
   FolderPlus,
   Layers,
+  MessageSquare,
   PanelLeftClose,
   Plus,
   RefreshCw,
@@ -13,10 +14,12 @@ import {
   Users,
   X
 } from "lucide-react";
-import type { ProjectGroup, RunSummary, StatusBucket } from "../types";
+import type { ProjectGroup, RunSummary, SessionSummary, StatusBucket } from "../types";
 
 interface SidebarProps {
   projects: ProjectGroup[];
+  sessions: SessionSummary[];
+  activeSessionId: string;
   selectedRepo: string;
   activeRunDir: string;
   activeView: "run" | "agents";
@@ -28,7 +31,9 @@ interface SidebarProps {
   onAddProject: () => void;
   onSelectProject: (repo: string) => void;
   onRemoveProject: (repo: string) => void;
-  onNewDraftInProject: (repo: string) => void;
+  onNewSessionInProject: (repo: string) => void;
+  onSelectSession: (sessionId: string) => void;
+  onDeleteSession: (sessionId: string) => void;
   onOpenCommandPalette: () => void;
   onOpenAgents: () => void;
   onSelectRun: (runDir: string) => void;
@@ -69,6 +74,8 @@ function runSubtitle(run: RunSummary): string {
 
 export const Sidebar: React.FC<SidebarProps> = ({
   projects,
+  sessions,
+  activeSessionId,
   selectedRepo,
   activeRunDir,
   activeView,
@@ -79,7 +86,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onAddProject,
   onSelectProject,
   onRemoveProject,
-  onNewDraftInProject,
+  onNewSessionInProject,
+  onSelectSession,
+  onDeleteSession,
   onOpenCommandPalette,
   onOpenAgents,
   onSelectRun,
@@ -88,9 +97,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenSettings
 }) => {
   const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({});
+  const [openLegacyRuns, setOpenLegacyRuns] = useState<Record<string, boolean>>({});
 
   const toggleGroup = (repo: string) => {
     setClosedGroups((prev) => ({ ...prev, [repo]: !prev[repo] }));
+  };
+
+  const toggleLegacyRuns = (repo: string) => {
+    setOpenLegacyRuns((prev) => ({ ...prev, [repo]: !prev[repo] }));
   };
 
   return (
@@ -163,7 +177,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               const isProjSelected =
                 activeView === "run" &&
                 !activeRunDir &&
+                !activeSessionId &&
                 selectedRepo.toLowerCase() === group.repo.toLowerCase();
+              const projSessions = sessions.filter(
+                (s) => s.repo.toLowerCase() === group.repo.toLowerCase()
+              );
+              const legacyOpen = Boolean(openLegacyRuns[group.repo]);
               return (
                 <div className="proj-group" key={group.repo}>
                   <div className={`proj-row-wrap${isProjSelected ? " active" : ""}`}>
@@ -195,9 +214,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onNewDraftInProject(group.repo);
+                          onNewSessionInProject(group.repo);
                         }}
-                        title="新建任务（零表单开聊）"
+                        title="新建协调者对话"
                       >
                         <Plus size={12} />
                       </button>
@@ -219,32 +238,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                   {isOpen && (
                     <div className="run-list">
-                      {group.runs.length === 0 ? (
-                        <div className="proj-empty-hint">点击 + 开始第一个任务</div>
+                      {projSessions.length === 0 && group.runs.length === 0 ? (
+                        <div className="proj-empty-hint">点击 + 开始新对话</div>
                       ) : (
-                        group.runs.map((run) => {
-                          const isActive =
-                            activeView === "run" &&
-                            activeRunDir.toLowerCase() === run.run_dir.toLowerCase();
-                          const meta = BUCKET_META[run.status_bucket] ?? BUCKET_META.stopped;
-                          const ts = shortTime(run.updated_at || run.last_opened_at);
+                        projSessions.map((sess) => {
+                          const isActive = activeView === "run" && activeSessionId === sess.id;
+                          const ts = shortTime(sess.updated_at);
                           return (
                             <div
-                              key={run.run_dir}
+                              key={sess.id}
                               className={`run-row${isActive ? " active" : ""}`}
                             >
                               <button
                                 className="run-row-main"
                                 type="button"
-                                onClick={() => onSelectRun(run.run_dir)}
-                                title={run.run_dir}
+                                onClick={() => onSelectSession(sess.id)}
+                                title={sess.title}
                               >
-                                <div className="run-title">
-                                  {run.brief || "新讨论草稿"}
+                                <div className="run-title" style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                                  <MessageSquare size={11} style={{ flexShrink: 0, color: "var(--jade)" }} />
+                                  <span className="truncate">{sess.title || "新对话"}</span>
                                 </div>
                                 <div className="run-meta">
-                                  <span className={`dot ${meta.dot}`} />
-                                  <span className="truncate">{runSubtitle(run)}</span>
+                                  <span className="truncate">{sess.profile_id}</span>
                                   {ts && <span className="run-time">· {ts}</span>}
                                 </div>
                               </button>
@@ -253,15 +269,69 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onForgetRun(run.run_dir);
+                                  onDeleteSession(sess.id);
                                 }}
-                                title="删除任务（移出列表并删除运行目录）"
+                                title="删除对话"
                               >
                                 <Trash2 size={12} />
                               </button>
                             </div>
                           );
                         })
+                      )}
+
+                      {group.runs.length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            className="legacy-runs-toggle"
+                            onClick={() => toggleLegacyRuns(group.repo)}
+                          >
+                            {legacyOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                            <span>历史流水线 ({group.runs.length})</span>
+                          </button>
+                          {legacyOpen &&
+                            group.runs.map((run) => {
+                              const isActive =
+                                activeView === "run" &&
+                                activeRunDir.toLowerCase() === run.run_dir.toLowerCase();
+                              const meta = BUCKET_META[run.status_bucket] ?? BUCKET_META.stopped;
+                              const ts = shortTime(run.updated_at || run.last_opened_at);
+                              return (
+                                <div
+                                  key={run.run_dir}
+                                  className={`run-row${isActive ? " active" : ""}`}
+                                >
+                                  <button
+                                    className="run-row-main"
+                                    type="button"
+                                    onClick={() => onSelectRun(run.run_dir)}
+                                    title={run.run_dir}
+                                  >
+                                    <div className="run-title">
+                                      {run.brief || "新讨论草稿"}
+                                    </div>
+                                    <div className="run-meta">
+                                      <span className={`dot ${meta.dot}`} />
+                                      <span className="truncate">{runSubtitle(run)}</span>
+                                      {ts && <span className="run-time">· {ts}</span>}
+                                    </div>
+                                  </button>
+                                  <button
+                                    className="run-forget"
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onForgetRun(run.run_dir);
+                                    }}
+                                    title="删除任务（移出列表并删除运行目录）"
+                                  >
+                                    <Trash2 size={12} />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                        </>
                       )}
                     </div>
                   )}
