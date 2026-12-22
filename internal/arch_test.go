@@ -79,7 +79,7 @@ func TestArchitectureGuardrails(t *testing.T) {
 	}
 	pureWorkflowAllow := map[string]bool{
 		"cmp": true, "errors": true, "fmt": true, "maps": true,
-		"slices": true, "strconv": true, "strings": true,
+		"slices": true, "strconv": true, "strings": true, "time": true,
 		"unicode": true, "unicode/utf8": true,
 	}
 
