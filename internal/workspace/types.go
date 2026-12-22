@@ -151,6 +151,7 @@ type Manager interface {
 	ReadWorkingTreeStatus(ctx context.Context, repo string) ([]WorkingTreeFile, error)
 	ReadWorkingTreeDiff(ctx context.Context, repo string, opts DiffOptions) (WorkingTreeDiffResult, error)
 	DiscardWorkingTreeFile(ctx context.Context, repo, relPath string) error
+	CheckoutDetached(ctx context.Context, repo, worktreesRoot, tag, candidateSHA string) (DetachedCheckout, error)
 }
 
 type allowDirtySourceKey struct{}
