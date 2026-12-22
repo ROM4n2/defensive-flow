@@ -3,6 +3,17 @@ import { toast } from "sonner";
 import { onTributaryUpdatedEvent, workbenchApi } from "./api";
 import type { AppError, SessionView, TributarySummary, TributaryView } from "./types";
 
+// RPC 和事件可能乱序到达；旧候选视图不能覆盖已接收的更新。
+function acceptTributaryView(prev: Record<string, TributaryView>, view: TributaryView): Record<string, TributaryView> {
+  const rec = view.tributary;
+  const existing = prev[rec.id]?.tributary;
+  if (existing && (
+    rec.turn_count < existing.turn_count ||
+    (rec.turn_count === existing.turn_count && rec.message_count < existing.message_count)
+  )) return prev;
+  return { ...prev, [rec.id]: view };
+}
+
 /**
  * 管理当前会话的并行支流状态（形态甲河道模型，ADR-0011）：
  * - 每条支流独立状态、独立消息历史与独立发送态，绝不阻塞主河道输入框。
@@ -29,7 +40,7 @@ export function useRiverFlow(
   useEffect(() => {
     const offTrib = onTributaryUpdatedEvent((tv) => {
       if (!sessionId || !tv?.tributary?.id || tv.tributary.session_id !== sessionId) return;
-      setTributaryViews((prev) => ({ ...prev, [tv.tributary.id]: tv }));
+      setTributaryViews((prev) => acceptTributaryView(prev, tv));
     });
     return () => {
       offTrib();
@@ -46,7 +57,7 @@ export function useRiverFlow(
         return;
       }
       if (res.tributary) {
-        setTributaryViews((prev) => ({ ...prev, [tribId]: res.tributary! }));
+        setTributaryViews((prev) => acceptTributaryView(prev, res.tributary!));
       }
     },
     [sessionId, onError]
@@ -77,7 +88,7 @@ export function useRiverFlow(
       });
       if (res.result?.view?.tributary?.id) {
         const tv = res.result.view;
-        setTributaryViews((prev) => ({ ...prev, [tv.tributary.id]: tv }));
+        setTributaryViews((prev) => acceptTributaryView(prev, tv));
       }
       if (res.result?.main_view?.session?.id) {
         onMainViewUpdate(res.result.main_view);
@@ -123,7 +134,7 @@ export function useRiverFlow(
           message: trimmed
         });
         if (res.result?.view) {
-          setTributaryViews((prev) => ({ ...prev, [tribId]: res.result!.view }));
+          setTributaryViews((prev) => acceptTributaryView(prev, res.result!.view));
         }
         if (res.error) {
           onError(res.error);
@@ -164,9 +175,11 @@ export function useRiverFlow(
         return false;
       }
       if (res.result?.view) {
-        setTributaryViews((prev) => ({ ...prev, [tribId]: res.result!.view }));
+        setTributaryViews((prev) => acceptTributaryView(prev, res.result!.view));
       }
-      if (res.result?.card.passed) {
+      if (res.result?.card.stale) {
+        toast.info("验证结果已过期，仅保留为历史证据", { id: tid });
+      } else if (res.result?.card.passed) {
         toast.success("支流验证通过", { id: tid });
       } else {
         toast.warning(`支流验证未通过（退出码 ${res.result?.card.exit_code ?? "?"}）`, { id: tid });
@@ -186,7 +199,7 @@ export function useRiverFlow(
         return false;
       }
       if (res.result?.view) {
-        setTributaryViews((prev) => ({ ...prev, [tribId]: res.result!.view }));
+        setTributaryViews((prev) => acceptTributaryView(prev, res.result!.view));
       }
       if (res.result?.main_view) {
         onMainViewUpdate(res.result.main_view);

@@ -358,6 +358,9 @@ func (s *Service) executeTributaryTurn(
 			errText = cErr.Error()
 		default:
 			trib.NoEdit = false
+			if commitSHA != trib.LatestCommitSHA {
+				clearTributaryVerification(trib)
+			}
 			trib.LatestCommitSHA = commitSHA
 			card.CommitSHA = commitSHA
 			diffCtx, cancelDiff := context.WithTimeout(context.WithoutCancel(ctx), s.diffTimeout)
@@ -379,14 +382,7 @@ func (s *Service) executeTributaryTurn(
 			cancelV()
 			if vCard != nil {
 				verifyCard = vCard
-				trib.VerifyRan = true
-				trib.VerifyPassed = vCard.Passed
-				trib.VerifyExitCode = vCard.ExitCode
-				if vCard.Passed {
-					trib.VerifyFailCount = 0
-				} else {
-					trib.VerifyFailCount++
-				}
+				applyTributaryVerification(trib, vCard)
 			}
 		}
 		trib.Summary = truncateUTF8(finalText, 400)
@@ -480,12 +476,17 @@ func (s *Service) SendTributaryMessage(ctx context.Context, req SendTributaryMes
 	tribMu := s.sessionFileMu(tributaryRuntimeKey(req.SessionID, req.TributaryID))
 	tribMu.Lock()
 	trib, tErr := loadTributaryRecord(tribDir)
-	tribMu.Unlock()
 	if tErr != nil {
+		tribMu.Unlock()
 		return SendTributaryMessageResult{}, tErr
+	}
+	if trib.Status == "running" {
+		tribMu.Unlock()
+		return SendTributaryMessageResult{}, appErr("input", "当前支流正在执行", "", "", true)
 	}
 	prof, err := s.validateRoleProfile(trib.WorkerProfile, workflow.RoleBuilder)
 	if err != nil {
+		tribMu.Unlock()
 		return SendTributaryMessageResult{}, err
 	}
 
@@ -496,6 +497,7 @@ func (s *Service) SendTributaryMessage(ctx context.Context, req SendTributaryMes
 	wtOutDir := filepath.Join(tribDir, "worktree")
 	wsSess, err := s.workspaces.Open(ctx, wtOutDir, parentSHA, trib.TurnCount+1)
 	if err != nil {
+		tribMu.Unlock()
 		return SendTributaryMessageResult{}, appErr("git", "打开支流隔离 Worktree 失败", err.Error(), wtOutDir, false)
 	}
 
@@ -508,10 +510,19 @@ func (s *Service) SendTributaryMessage(ctx context.Context, req SendTributaryMes
 	}
 	trib.Status = "running"
 	trib.UpdatedAt = s.now()
-	tribMu.Lock()
-	_ = appendSessionMessage(tribDir, userMsg)
-	_ = saveTributaryRecord(tribDir, trib)
+	appendErr := appendSessionMessage(tribDir, userMsg)
+	var saveErr error
+	if appendErr == nil {
+		trib.MessageCount++
+		saveErr = saveTributaryRecord(tribDir, trib)
+	}
 	tribMu.Unlock()
+	if appendErr != nil {
+		return SendTributaryMessageResult{}, appendErr
+	}
+	if saveErr != nil {
+		return SendTributaryMessageResult{}, saveErr
+	}
 
 	assistantMsg, _, verifyCard, outErr := s.executeTributaryTurn(
 		ctx, mainRec, &trib, tribDir, wsSess, parentSHA,
@@ -519,6 +530,12 @@ func (s *Service) SendTributaryMessage(ctx context.Context, req SendTributaryMes
 	)
 
 	tribMu.Lock()
+	current, loadRecErr := loadTributaryRecord(tribDir)
+	if loadRecErr != nil {
+		tribMu.Unlock()
+		return SendTributaryMessageResult{}, loadRecErr
+	}
+	trib.Absorbed = current.Absorbed
 	_ = appendSessionMessage(tribDir, assistantMsg)
 	if verifyCard != nil {
 		_ = appendSessionMessage(tribDir, SessionMessage{
@@ -573,7 +590,14 @@ func (s *Service) RunTributaryVerify(ctx context.Context, req RunTributaryVerify
 		return RunTributaryVerifyResult{}, recErr
 	}
 
-	tribMu := s.sessionFileMu(tributaryRuntimeKey(req.SessionID, req.TributaryID))
+	key := tributaryRuntimeKey(req.SessionID, req.TributaryID)
+	// 同一支流不同时启动两次手动验证；不占用元数据锁，允许 Worker 继续推进。
+	verifyMu := s.sessionFileMu(key + ":verify")
+	if !verifyMu.TryLock() {
+		return RunTributaryVerifyResult{}, appErr("input", "当前支流已在验证中", "", "", true)
+	}
+	defer verifyMu.Unlock()
+	tribMu := s.sessionFileMu(key)
 	tribMu.Lock()
 	trib, tErr := loadTributaryRecord(tribDir)
 	tribMu.Unlock()
@@ -583,12 +607,26 @@ func (s *Service) RunTributaryVerify(ctx context.Context, req RunTributaryVerify
 	if strings.TrimSpace(trib.WorktreePath) == "" {
 		return RunTributaryVerifyResult{}, appErr("input", "当前支流尚未绑定隔离 Worktree", "", "", false)
 	}
+	if trib.Status == "running" || trib.LatestCommitSHA == "" {
+		return RunTributaryVerifyResult{}, appErr("input", "当前支流尚无可验证的已提交候选", "", "", true)
+	}
 
 	vCard, _ := s.runTributaryVerifyCommand(ctx, mainRec.Repo, trib.LatestCommitSHA, req.Command)
 	if vCard == nil {
 		return RunTributaryVerifyResult{}, appErr("input", "未探测到默认验证命令，请显式指定命令", "", mainRec.Repo, false)
 	}
 
+	tribMu.Lock()
+	defer tribMu.Unlock()
+	// 验证期间 Worker 可能已开始下一轮；旧结果只能追加为历史，不得覆盖当前记录。
+	current, err := loadTributaryRecord(tribDir)
+	if err != nil {
+		return RunTributaryVerifyResult{}, err
+	}
+	vCard.Stale = current.LatestCommitSHA != trib.LatestCommitSHA ||
+		current.TurnCount != trib.TurnCount || current.Status == "running" ||
+		vCard.CommitSHA != current.LatestCommitSHA
+	trib = current
 	msg := SessionMessage{
 		ID:           newMessageID(),
 		Sender:       "assistant",
@@ -597,35 +635,28 @@ func (s *Service) RunTributaryVerify(ctx context.Context, req RunTributaryVerify
 		Status:       "completed",
 		CreatedAt:    s.now(),
 	}
-	trib.VerifyRan = true
-	trib.VerifyPassed = vCard.Passed
-	trib.VerifyExitCode = vCard.ExitCode
-	if vCard.Passed {
-		trib.VerifyFailCount = 0
-	} else {
-		trib.VerifyFailCount++
+	if !vCard.Stale {
+		applyTributaryVerification(&trib, vCard)
+		tier, reason := classifyTributaryTier(trib, vCard, "")
+		trib.ConfluenceTier = tier
+		trib.TierReason = reason
+		if tier == TierL1 || tier == TierL2 {
+			trib.Status = "needs_attention"
+		} else {
+			trib.Status = "completed"
+		}
 	}
-	tier, reason := classifyTributaryTier(trib, vCard, "")
-	trib.ConfluenceTier = tier
-	trib.TierReason = reason
-	if tier == TierL1 || tier == TierL2 {
-		trib.Status = "needs_attention"
-	} else {
-		trib.Status = "completed"
+	if err := appendSessionMessage(tribDir, msg); err != nil {
+		return RunTributaryVerifyResult{}, err
 	}
-
-	tribMu.Lock()
-	appendErr := appendSessionMessage(tribDir, msg)
-	allMsgs, _ := loadSessionMessages(tribDir)
+	allMsgs, err := loadSessionMessages(tribDir)
+	if err != nil {
+		return RunTributaryVerifyResult{}, err
+	}
 	trib.MessageCount = len(allMsgs)
 	trib.UpdatedAt = s.now()
-	saveErr := saveTributaryRecord(tribDir, trib)
-	tribMu.Unlock()
-	if appendErr != nil {
-		return RunTributaryVerifyResult{}, appendErr
-	}
-	if saveErr != nil {
-		return RunTributaryVerifyResult{}, saveErr
+	if err := saveTributaryRecord(tribDir, trib); err != nil {
+		return RunTributaryVerifyResult{}, err
 	}
 	view := TributaryView{
 		Tributary:     trib,

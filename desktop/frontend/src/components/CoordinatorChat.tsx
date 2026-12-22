@@ -64,6 +64,7 @@ const STARTER_PROMPTS = [
 
 const HistoryMessageItem = React.memo<{
   m: SessionMessage;
+  currentSHA?: string;
   fallbackProfile: string;
   builderOptions: AgentEntry[];
   defaultWorker: string;
@@ -83,6 +84,7 @@ const HistoryMessageItem = React.memo<{
 }>(
   ({
     m,
+    currentSHA,
     fallbackProfile,
     builderOptions,
     defaultWorker,
@@ -155,7 +157,7 @@ const HistoryMessageItem = React.memo<{
                   onCopyText={onCopyText}
                 />
               )}
-              {m.verify_result && <VerifyResultCardView card={m.verify_result} />}
+              {m.verify_result && <VerifyResultCardView card={m.verify_result} currentSHA={currentSHA} />}
               {m.unexpected_dirty_files && m.unexpected_dirty_files.length > 0 && (
                 <div className="dirty-guard-bar">
                   <span>检测到本轮主工作区有未提交变动（{m.unexpected_dirty_files.length} 文件）：</span>
@@ -547,6 +549,7 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
               <HistoryMessageItem
                 key={m.id}
                 m={m}
+                currentSHA={isMainLane ? undefined : activeTribView?.tributary.verify_commit_sha ?? ""}
                 fallbackProfile={
                   isMainLane
                     ? session.profile_id

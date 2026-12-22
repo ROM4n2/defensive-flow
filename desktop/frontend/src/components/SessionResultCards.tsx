@@ -123,19 +123,21 @@ export const WorkerResultCardView: React.FC<{
   );
 };
 
-export const VerifyResultCardView: React.FC<{ card: SessionVerifyCard }> = ({ card }) => {
+export const VerifyResultCardView: React.FC<{ card: SessionVerifyCard; currentSHA?: string }> = ({ card, currentSHA }) => {
+  const historical = Boolean(card.stale || (currentSHA !== undefined && card.commit_sha !== currentSHA));
   const [open, setOpen] = useState(!card.passed);
   const cmdStr = card.command.join(" ");
   return (
-    <div className={`verify-card${card.passed ? " pass" : " fail"}`}>
+    <div className={`verify-card${historical ? "" : card.passed ? " pass" : " fail"}`}>
       <button type="button" className="verify-card-head" onClick={() => setOpen((o) => !o)}>
         <span className="verify-card-left">
           {card.passed ? <CheckCircle2 size={13} /> : <XCircle size={13} />}
           <span className="mono truncate">{cmdStr}</span>
         </span>
         <span className="verify-card-right">
-          <span className={`pill${card.passed ? " jade" : " red"}`}>
-            {card.passed ? "通过" : `退出码 ${card.exit_code}`}
+          {card.commit_sha && <span className="muted-sm mono" title={card.commit_sha}>{card.commit_sha.slice(0, 8)}</span>}
+          <span className={`pill${historical ? "" : card.passed ? " jade" : " red"}`}>
+            {historical ? `历史结果 · ${card.passed ? "通过" : `退出码 ${card.exit_code}`}` : card.passed ? "通过" : `退出码 ${card.exit_code}`}
           </span>
           <span className="muted-sm mono">{(card.duration_ms / 1000).toFixed(1)}s</span>
           {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}

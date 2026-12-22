@@ -154,6 +154,7 @@ export interface SessionVerifyCard {
   worktree_dir: string;
   commit_sha?: string;
   passed: boolean;
+  stale?: boolean;
   exit_code: number;
   output?: string;
   duration_ms: number;
@@ -180,6 +181,7 @@ export interface TributaryRecord {
   latest_commit_sha?: string;
   changed_files_count?: number;
   no_edit?: boolean;
+  verify_commit_sha?: string;
   verify_ran?: boolean;
   verify_passed?: boolean;
   verify_exit_code?: number;
