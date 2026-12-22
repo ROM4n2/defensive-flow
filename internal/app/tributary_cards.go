@@ -32,6 +32,7 @@ type SessionVerifyCard struct {
 	WorktreeDir string   `json:"worktree_dir"`
 	CommitSHA   string   `json:"commit_sha,omitempty"`
 	Passed      bool     `json:"passed"`
+	Stale       bool     `json:"stale,omitempty"`
 	ExitCode    int      `json:"exit_code"`
 	Output      string   `json:"output,omitempty"`
 	DurationMs  int64    `json:"duration_ms"`

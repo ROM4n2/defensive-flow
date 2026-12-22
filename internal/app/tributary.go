@@ -51,6 +51,7 @@ type TributaryRecord struct {
 	LatestCommitSHA    string    `json:"latest_commit_sha,omitempty"`
 	ChangedFilesCount  int       `json:"changed_files_count,omitempty"`
 	NoEdit             bool      `json:"no_edit,omitempty"`
+	VerifyCommitSHA    string    `json:"verify_commit_sha,omitempty"`
 	VerifyRan          bool      `json:"verify_ran,omitempty"`
 	VerifyPassed       bool      `json:"verify_passed,omitempty"`
 	VerifyExitCode     int       `json:"verify_exit_code,omitempty"`
@@ -216,6 +217,14 @@ func loadTributaryRecord(tribDir string) (TributaryRecord, error) {
 	if rec.SchemaVersion == 0 {
 		rec.SchemaVersion = TributarySchemaVersion
 	}
+	// 旧元数据中的验证布尔值没有候选绑定，不能充当当前候选的证据。
+	if rec.VerifyCommitSHA == "" || rec.VerifyCommitSHA != rec.LatestCommitSHA {
+		hadUnboundPass := rec.VerifyPassed
+		clearTributaryVerification(&rec)
+		if hadUnboundPass && rec.ConfluenceTier == TierL0 {
+			rec.ConfluenceTier, rec.TierReason = classifyTributaryTier(rec, nil, "")
+		}
+	}
 	return rec, nil
 }
 
@@ -293,6 +302,26 @@ func extractSystemicSuggestion(text string) string {
 		return ""
 	}
 	return truncateUTF8(rest, 500)
+}
+
+// clearTributaryVerification 只清除当前候选的断言，保留历史验证失败次数用于分级汇流。
+func clearTributaryVerification(rec *TributaryRecord) {
+	rec.VerifyCommitSHA = ""
+	rec.VerifyRan = false
+	rec.VerifyPassed = false
+	rec.VerifyExitCode = 0
+}
+
+func applyTributaryVerification(rec *TributaryRecord, card *SessionVerifyCard) {
+	rec.VerifyCommitSHA = card.CommitSHA
+	rec.VerifyRan = true
+	rec.VerifyPassed = card.Passed
+	rec.VerifyExitCode = card.ExitCode
+	if card.Passed {
+		rec.VerifyFailCount = 0
+	} else {
+		rec.VerifyFailCount++
+	}
 }
 
 func classifyTributaryTier(rec TributaryRecord, verifyCard *SessionVerifyCard, errText string) (tier, reason string) {
