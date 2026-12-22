@@ -40,6 +40,7 @@ func TestReadWorkingTreeDiffAndDiscardSingleFile(t *testing.T) {
 	ctx := context.Background()
 	repo := t.TempDir()
 	gitTest(t, repo, "init")
+	gitTest(t, repo, "config", "core.autocrlf", "false")
 	gitTest(t, repo, "config", "user.name", "Test")
 	gitTest(t, repo, "config", "user.email", "test@example.com")
 	put(t, repo, "a.txt", "line1\nline2\n")

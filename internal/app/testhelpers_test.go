@@ -68,6 +68,8 @@ func makeGitRepoFixture(t *testing.T) (repo string, headSHA string) {
 		return strings.TrimSpace(string(out))
 	}
 	runGit("init", "-b", "main")
+	runGit("config", "user.name", "Test")
+	runGit("config", "user.email", "test@example.com")
 	if err := os.WriteFile(filepath.Join(repo, "hello.txt"), []byte("hello\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -23,6 +23,7 @@ func runGitBridgeTest(t *testing.T, dir string, args ...string) {
 func TestBridgeWorkingTreeDiffAndDiscard(t *testing.T) {
 	repo := t.TempDir()
 	runGitBridgeTest(t, repo, "init")
+	runGitBridgeTest(t, repo, "config", "core.autocrlf", "false")
 	runGitBridgeTest(t, repo, "config", "user.name", "Test")
 	runGitBridgeTest(t, repo, "config", "user.email", "test@example.com")
 	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("one\n"), 0o600); err != nil {
@@ -84,6 +85,40 @@ func TestBridgeWorkingTreeDiffAndDiscard(t *testing.T) {
 	}
 	if len(cmpResp.Diff.Files) != 1 || !strings.Contains(cmpResp.Diff.Patch, "+three") {
 		t.Fatalf("unexpected ReadRepoDiff result: %+v", cmpResp.Diff)
+	}
+}
+
+func TestBridgeWorkingTreeDiscardUnderAutoCRLFTrue(t *testing.T) {
+	repo := t.TempDir()
+	runGitBridgeTest(t, repo, "init")
+	runGitBridgeTest(t, repo, "config", "core.autocrlf", "true")
+	runGitBridgeTest(t, repo, "config", "user.name", "Test")
+	runGitBridgeTest(t, repo, "config", "user.email", "test@example.com")
+	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("one\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGitBridgeTest(t, repo, "add", ".")
+	runGitBridgeTest(t, repo, "commit", "-m", "init")
+
+	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("two\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	wb := NewWorkbenchService(app.NewService())
+	disc := wb.DiscardWorkingTreeFile(app.DiscardWorkingTreeFileRequest{Repo: repo, Path: "a.txt"})
+	if disc.Error != nil || disc.Diff == nil {
+		t.Fatalf("DiscardWorkingTreeFile failed under core.autocrlf=true: %+v", disc)
+	}
+	if len(disc.Diff.Files) != 0 {
+		t.Fatalf("expected clean working tree after discard, got %+v", disc.Diff.Files)
+	}
+	data, err := os.ReadFile(filepath.Join(repo, "a.txt"))
+	if err != nil {
+		t.Fatalf("read restored a.txt failed: %v", err)
+	}
+	normalized := strings.ReplaceAll(string(data), "\r\n", "\n")
+	if normalized != "one\n" {
+		t.Fatalf("expected a.txt restored to one (LF-normalized), got raw=%q normalized=%q", string(data), normalized)
 	}
 }
 

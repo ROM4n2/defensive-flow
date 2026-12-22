@@ -279,7 +279,8 @@ export default function App() {
   const showWelcome = activeView === "run" && !coord.activeSession && !insp.selectedRepo && !demoMode;
 
   return (
-    <div className="app-shell">
+    <div className="app-root">
+      <div className="backdrop" />
       <TopBanners
         demoMode={demoMode}
         bannerError={bannerError}
@@ -290,7 +291,8 @@ export default function App() {
         onDismissError={() => setBannerError(null)}
       />
 
-      <Group orientation="horizontal" className="app-groups" id="dfs-flow-layout">
+      <div className="shell">
+      <Group orientation="horizontal" className="shell-group" id="dfs-flow-layout">
         {!leftCollapsed && (
           <>
             <Panel id="left" defaultSize="20%" minSize="15%" maxSize="32%">
@@ -319,7 +321,7 @@ export default function App() {
                 onOpenSettings={() => setShowSettings(true)}
               />
             </Panel>
-            <Separator className="pane-resizer" />
+            <Separator className="panel-sep" />
           </>
         )}
 
@@ -395,7 +397,7 @@ export default function App() {
               />
             ) : showWelcome ? (
               <main className="col col-center">
-                <div className="welcome-stage">
+                <div className="welcome-empty">
                   <h2>欢迎使用 dfs-flow 河道工作台</h2>
                   <p className="muted-sm">
                     主河道只读规划保护仓库，改动通过隔离支流 Worktree 并行执行，右侧实时查看 Git Graph 与 Working-Tree / PR Diff。
@@ -424,7 +426,7 @@ export default function App() {
 
         {!rightCollapsed && (
           <>
-            {!rightMaximized && <Separator className="pane-resizer" />}
+            {!rightMaximized && <Separator className="panel-sep" />}
             <Panel id="right" defaultSize={rightMaximized ? "80%" : "36%"} minSize="22%">
               <RightInspector
                 tab={inspectorTab}
@@ -470,6 +472,7 @@ export default function App() {
           </>
         )}
       </Group>
+      </div>
 
       <AppOverlays
         showSettings={showSettings}

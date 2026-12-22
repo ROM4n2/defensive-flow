@@ -171,6 +171,9 @@ func TestTributarySilentVerifyAndTieredConfluenceL0L1L2(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if l2Sugg.View.Tributary.LatestCommitSHA == "" {
+		t.Fatalf("expected committed edit for l2-systemic, got %+v", l2Sugg.View.Tributary)
+	}
 	if l2Sugg.View.Tributary.ConfluenceTier != TierL2 || l2Sugg.View.Tributary.SystemicSuggestion == "" {
 		t.Fatalf("expected L2 with systemic suggestion, got %+v", l2Sugg.View.Tributary)
 	}

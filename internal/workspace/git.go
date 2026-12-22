@@ -78,6 +78,13 @@ func (m *GitManager) gitBytes(ctx context.Context, dir string, args ...string) (
 		return nil, fmt.Errorf("git %s: %w", args[0], err)
 	}
 	if res.Fault != proc.FaultNone || res.ExitCode != 0 {
+		detail := strings.TrimSpace(stderr.String())
+		if len(detail) > 240 {
+			detail = detail[:240]
+		}
+		if detail != "" {
+			return nil, fmt.Errorf("git %s: fault=%q exit %d: %s", args[0], res.Fault, res.ExitCode, detail)
+		}
 		return nil, fmt.Errorf("git %s: fault=%q exit %d", args[0], res.Fault, res.ExitCode)
 	}
 	return stdout.Bytes(), nil
