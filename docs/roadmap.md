@@ -1,6 +1,6 @@
 # 演进路线图与发散点子沉淀（Roadmap & Backlog）
 
-> 基准日期：`2026-12-21` | 维护原则：对话中产生的后续演进思路、暂缓项与体系级建议统一沉淀于此，避免散落遗忘；已确认的架构决策沉淀至 `docs/adr/`。
+> 基准日期：`2026-12-22` | 维护原则：对话中产生的后续演进思路、暂缓项与体系级建议统一沉淀于此，避免散落遗忘；已确认的架构决策沉淀至 `docs/adr/`，分层与模块化红线沉淀至 [docs/architecture.md](architecture.md)。
 
 ## 当前推进（M5）
 
@@ -11,12 +11,21 @@
   - **M5b 补丁（已完成，`6182676` / `0320e5e`）**：允许脏源仓库创建支流 Worktree、防白屏崩溃；协调者主动派发并行支流 V1（`dfs-branch` JSON 围栏 + 全局 `branch_dispatch_mode: auto | confirm`）。
   - **M5c（已完成，`dirsnapper` 真机验证通过，[ADR 0012](adr/0012-coordinator-containment-ephemeral-mcp-and-working-tree-diff.md) accepted）**：基于 `weather`/`dirsnapper` dogfood 复盘与 `opencode 1.19.6`/`agy 1.6.1`/`codex-cli 0.179.0` 实测，落地能力级只读工具权限护栏（`edit:deny`/`task:deny`/只读 `bash` 白名单）+ ACP 会话续接、基于官方 `modelcontextprotocol/go-sdk@v1.9.1` 的每会话临时 Streamable HTTP MCP 派工（`dispatch_tributary` / `list_tributaries`，附 `ReadOnlyHint`）、Worktree 感知自动刷新、基于 `@git-diff-view/react@0.1.8` 的未提交改动审阅面板（统一/分栏切换 + 单文件安全回滚）及 PR 式 `基准 ⇄ 目标` Diff 对比栏。
 
-## 已完成（M6 · 旧双轨整块退场与架构收敛）
+## 已完成（M6 / PR #13 · 旧双轨整块退场与架构收敛）
 
-- **M6（已完成，待提交）**：收敛为单一河道并行支流工作台架构，整块移除过渡期兼容代码：
+- **M6（已合并至 `main`，`63d92964`，`2026-12-22`）**：收敛为单一河道并行支流工作台架构，整块移除过渡期兼容代码：
   - 后端：`internal/workflow` 瘦身为纯零 I/O 共享值类型与校验（删除 `workbench.go` 硬阶段状态机）；删除 `internal/app/session_dispatch.go`、`service_plan.go`、`draft*`、`dialogue*`、`init.go`、`store.go`、`prompts.go`、`logs*`、`stream*`、`lock*`、`delete_run*`；新增 `fsutil.go` 与 `ListProjects`，保留 `extensions.go`、`hooks.go`（解耦为河道事件）、`detector.go`、`terminal.go`、`internal/verifier`、`internal/evidence` 可选安全带。
   - 桥接与 CLI：`desktop/bridge` 移除遗留线性任务与阻塞派工 RPC；CLI 唯一入口收敛为 `wb <repo|agents|sessions|diff>`（保持 Envelope v1 `--json`）。
   - 前端与护栏：删除 `RunWorkspace.tsx`、`NewRunModal.tsx`、`ReturnModal.tsx`、`PlanContractCard.tsx`、`TestOutputTab.tsx`、`streamCoalesce.ts`；新增 `useProjectInspector.ts` 保持 `App.tsx` 模块化简洁；`RightInspector` 简化为 `graph | diff | files`；`internal/arch_test.go` 新增 M6 退场防回归护栏。
+
+## Issue #21 演进路线波次跟踪（总纲：[ADR 0013](adr/0013-tiered-acceptance-checkpoint-and-authoritative-snapshot.md) · [architecture.md](architecture.md) · [research/06](research/06-roadmap-oss-reuse-and-modular-contracts.md)）
+
+- **Wave 0（已完成）**：`FLOW-A0 / PR #13` 合并至 `main`（`63d92964`）；建立 `docs/architecture.md`、`docs/research/06` 与 `ADR-0013`。
+- **Wave 1（P0 · SPEC 已批准，计划已就绪）**：`FLOW-A1 / #10` 逐条任务验收证据 — 见 [2026-12-22-flow-a1-acceptance-evidence-design.md](specs/2026-12-22-flow-a1-acceptance-evidence-design.md)。
+- **Wave 2A（P1 · 待启动）**：`FLOW-B1 / #14`（版本化检查点与归属核对）+ `FLOW-B3 / #17`（权威快照、`state_version` 与生命周期事件）。
+- **Wave 2B（P1 · 可并行独立 Worktree）**：`FLOW-B2 / #18`（严格权限守卫、凭据隔离与 Reviewer 只读，遵循 `CLI #48` 隔离边界）。
+- **Wave 3（P2 · 按需）**：`FLOW-C1 / #11`、`FLOW-C3 / #12`、`FLOW-C4 / #15`、`FLOW-C2 / #16`。
+- **Wave 4（P3 · 条件触发，暂不立项）**：`FLOW-D1 / #19`（MyGo 小样对比）、`FLOW-D2 / #20`（Android 伴侣只读/审批）。
 
 ## 后续演进项（Backlog / Emergent Ideas）
 

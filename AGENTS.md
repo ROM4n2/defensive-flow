@@ -25,7 +25,7 @@
 - `internal/executor/`：可插拔执行器与有状态会话运行时（ACP 长连接复用、CLI `resume`、只读权限策略）。
 - `internal/arch_test.go`：静态包依赖 DAG、`os/exec` 出口、`go.mod` `replace` 与 M6 退场护栏。
 - `desktop/`：独立 Wails v3 子模块与 `desktop/bridge` 薄适配层（仅导入 `internal/app` 与 `internal/workflow`）。
-- `docs/adr/`、`docs/specs/`、`docs/research/`（入口 `docs/research/README.md`）、`docs/roadmap.md`、`docs/project.md`。
+- `docs/architecture.md`、`docs/adr/`、`docs/specs/`、`docs/research/`（入口 `docs/research/README.md`）、`docs/roadmap.md`、`docs/project.md`。
 
 ## 架构红线
 
@@ -49,5 +49,5 @@
 
 - 默认轻量安全底线：写操作在隔离 Git Worktree 中进行、绝不自动合并、不修改外部 Agent 全局配置。
 - 协议与规则单一真源在 `internal/app`；`wb --json` 在成功与失败路径都向 `stdout` 输出单个合法 Envelope v1，`stderr` 不重复打印错误。
-- 文档与注释使用中文；代码标识符遵循 Go 惯例；调研先查 `docs/research/README.md`。
+- 文档与注释使用中文；代码标识符遵循 Go 惯例；立项/ADR/调研先查 `docs/architecture.md` 与 `docs/research/README.md`，严守 5 层单向依赖、反上帝文件预算与渐进式披露。
 - 提交前运行 `dfs-cli run`（不提交构建产物、运行输出目录或凭据文件）。
