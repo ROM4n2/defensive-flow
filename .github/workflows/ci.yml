@@ -105,6 +105,9 @@ jobs:
           cache: false
       - name: Regression for competing recovery and crashed writers
         run: go test -race -count=5 ./internal/app -run '^TestRunLock(RecoveryDoesNotDeleteReplacement|ProcessExitReleasesGuard)$'
+      - name: Windows candidate checkout verification regressions
+        if: matrix.os == 'windows-latest'
+        run: go test -count=1 -timeout=2m ./internal/app ./internal/workspace -run '^Test(Tributary(AutoVerifyUsesOnlyCommittedCandidate|ManualVerifyDoesNotUseDirtyBuilder)|CandidateCheckout(RejectsInvalidOrMissingCommit|CleansUpAfterVerificationFailure))$'
 
   desktop-bridge:
     name: Desktop bridge (windows-latest)
