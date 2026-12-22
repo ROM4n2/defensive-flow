@@ -3,59 +3,51 @@
 ## 项目概况
 
 - 模块路径：`github.com/ROM4n2/defensive-flow`
-- 语言：Go 1.26，根模块遵循 ADR-0006 分级依赖白名单（当前仅直引 `golang.org/x/sys` 与 `github.com/coder/acp-go-sdk`）；`desktop/` 为独立子模块
-- 定位：面向个人开发者的多 Agent 编码工作台，核心是流程状态、角色交接和验收证据；已收敛为唯一工作台架构（`wb` + `internal/app` + 正交插槽 + 独立桌面壳），详见 `docs/project.md` 与 `docs/adr/`。
+- 语言：Go 1.26，根模块遵循 ADR-0009 分级依赖策略；`desktop/` 为独立 Wails v3 子模块
+- 定位：面向个人开发者的**对话式协调者多 Agent 工作台**（ADR-0010/0011/0012）。单轨形态甲「河道并行支流与分级汇流」（主河道只读护栏 + 临时 MCP 派工 + 非阻塞隔离支流 + Working-Tree/PR Diff），底层 `Project -> Session -> Tributaries` 预留 ADE 与扩展插槽。
 
 ## 常用命令
 
-- 全量验收（自动覆盖根模块与 desktop 子模块，生成 Stop 回执；需 dfs-cli ≥ 4.3.3）：`dfs-cli run`
-- 运行根模块测试：`go test ./...`
-- 运行桌面桥接测试：`dfs-cli run ./desktop/bridge`（或 `cd desktop && go test -count=1 ./...`）
-- 工作台流程：`go run ./cmd/dfs-flow wb <repo|init|inspect|confirm|step|diff|logs|deliver|return|unlock> ...`
-- 统一协议入口：`go run ./cmd/dfs-flow wb inspect --dir <运行目录> --json`
+- 全量验收（根模块 + `desktop/bridge`，生成 Stop 回执）：`dfs-cli run`
+- 根模块测试：`go test ./...`
+- 桌面桥接测试：`dfs-cli run ./desktop/bridge`
+- 前端校验与构建：`pnpm -C desktop/frontend exec tsc --noEmit && pnpm -C desktop/frontend run build`
+- 统一 CLI 入口：`go run ./cmd/dfs-flow wb <repo|agents|sessions|diff> [--json]`
 
 ## 目录职责
 
-- `cmd/dfs-flow/`：CLI 唯一入口与 `wb` 子命令实现；`wb --json` 统一输出 Envelope v1。
-- `internal/app/`：CLI 与桌面端共享的应用编排层（协议封套与 `SuggestedAction`、工作台服务、锁探测/解锁、日志与候选 Diff、Ports 注入与原子持久化）。
-- `internal/workflow/`：纯内存零 I/O 的阶段状态、人工闸门与转移状态机。
-- `internal/evidence/`：任务契约解析（`ParseTask`/`TaskDigest`）、规范 JSON 与 `go test -json` 证据完整性校验。
-- `internal/proc/`：统一跨平台子进程运行时（裁剪移植 MIT `gastownhall/gascity`，进程组/Job Object 回收、活动感知空闲超时与绝对上限、`CachedLookPath`）。
-- `internal/workspace/`：Git 仓库探测、工作树隔离、洁净提交与只读 `ReadCommitDiff` 适配器。
-- `internal/executor/`：可插拔无状态执行器接口、`Registry` 与内置 `claude`/`codex` 适配器。
-- `internal/verifier/`：可插拔独立验收器接口与 `GoTestVerifier` 适配器。
-- `internal/arch_test.go`：静态包依赖 DAG、`os/exec` 出口与 `go.mod` 白名单护栏。
-- `desktop/`：独立 Wails v3 桌面子模块与 `desktop/bridge` 薄适配层（仅导入 `internal/app` 与 `internal/workflow`）。
-- `docs/adr/`：架构决策记录，按编号命名。
-- `docs/specs/`：里程碑设计规格。
-- `docs/project.md`：立项背景与阶段交付。
+- `cmd/dfs-flow/`：CLI 唯一入口（`wb <repo|agents|sessions|diff>`），`--json` 输出 Envelope v1。
+- `internal/app/`：CLI 与桌面端共享编排层（协议封套、`SuggestedAction`、会话/支流协调、项目注册 `projects.go`、`catalog.go`、扩展槽 `extensions.go`、生命周期钩子 `hooks.go`、诊断日志 `diaglog.go`、Diff/Graph/Files/Terminal 与原子持久化 `fsutil.go`）。
+- `internal/workflow/`：跨层共享纯值类型与校验（零 I/O，已退场硬阶段状态机）。
+- `internal/evidence/` 与 `internal/verifier/`：可选后台安全带，按需触发，非前台阻塞门禁。
+- `internal/proc/`：统一跨平台子进程运行时（进程组/Job Object 回收、空闲/上限超时、`CachedLookPath`）。
+- `internal/workspace/`：Git 探测、工作树隔离、提交 Diff / Working-Tree Diff 适配器。
+- `internal/executor/`：可插拔执行器与有状态会话运行时（ACP 长连接复用、CLI `resume`、只读权限策略）。
+- `internal/arch_test.go`：静态包依赖 DAG、`os/exec` 出口、`go.mod` `replace` 与 M6 退场护栏。
+- `desktop/`：独立 Wails v3 子模块与 `desktop/bridge` 薄适配层（仅导入 `internal/app` 与 `internal/workflow`）。
+- `docs/adr/`、`docs/specs/`、`docs/research/`（入口 `docs/research/README.md`）、`docs/roadmap.md`、`docs/project.md`。
 
-## 架构红线（渐进式披露与模块化插槽，见 ADR 0006）
+## 架构红线
 
-- **禁止上帝包与双轨包袱**：严禁把工作树、执行器、验收器、进程控制、证据校验和主循环揉进单个包或超长函数；项目未发版前不保留已淘汰旧路径的双份执行逻辑，优先收敛为单一、干净、可维护的架构。
-- **渐进式披露与单向依赖 DAG**：
-  - 入口层（`cmd/dfs-flow`、`desktop/bridge`）只依赖 `internal/app` 及必要值类型，严禁穿透引用底层适配器包。
-  - 编排层（`internal/app`）只依赖清晰接口（Ports）与纯领域状态机（`internal/workflow`），不硬编码具体执行器、验收器或 OS 细节。
-  - 领域层（`internal/workflow`）保持纯内存零 I/O；叶子适配器包（`proc` / `workspace` / `executor` / `verifier` / `evidence`）职责单一、彼此正交、禁止反向依赖 `internal/app`。
-  - 扩展新执行器、新验收器或新运行时能力时，必须通过插槽接口与注册表接入，不得直接修改核心编排主循环。
-- **统一子进程出口**：重构落地后，所有外部子进程（Git / Agent CLI / Verifier）统一通过 `internal/proc` 启动，确保优雅取消、跨平台进程树回收与活动感知超时，业务包禁止散落裸调 `os/exec.Command`。
-- **对标开源、不重复造脆弱轮子**：新增基础能力前先检索成熟开源方案；严禁从 AGPL-3.0 仓库复制代码。
+- **对话优先与零 Hook 污染（ADR-0010/0011/0012）**：主河道只读护栏 + 临时 MCP 派工（`dispatch_tributary`），改动走隔离 Worktree，严禁 Hook/Skill 污染模型上下文。
+- **前端流式与轻交互（ADR-0011/0012）**：Markdown 用 `remend` + `marked.lexer` + `react-markdown`；Diff 用 `@git-diff-view/react`；反馈用 `sonner`；命令面板复用 `cmdk`。
+- **有状态会话优先**：优先复用长驻 ACP 会话或 CLI `resume` 与探测缓存。
+- **模块化与单向依赖 DAG**：
+  - 入口层（`cmd/dfs-flow`、`desktop/bridge`）仅依赖 `internal/app` 及值类型，禁穿透底层包。
+  - 叶子包（`proc`/`workspace`/`executor`/`verifier`/`evidence`）禁反向依赖 `internal/app`。
+  - `internal/workflow` 保持零 I/O；外部子进程统一经 `internal/proc`，禁裸调 `os/exec.Command`。
+  - 禁止上帝文件；扩展新执行器、验收器、面板或钩子须经插槽与注册表接入。
+- **开源复用前置门禁（OSS Reuse Gate）**：协议栈、解析/渲染与可复用运行时动手前须经 `go list`/`pnpm view`/`context7` 核查并在计划附核查表；禁从 AGPL-3.0 复制代码，禁未审视 `replace`。
 
-## 依赖准入白名单（修订旧“绝对零依赖”约定，见 ADR 0006）
+## 依赖准入策略（ADR 0009）
 
-1. **标准库优先**：Go 标准库能清晰表达的逻辑优先用标准库。
-2. **官方扩展库直引**：Go 官方 `golang.org/x/*`（如 `golang.org/x/sys`）按需直接引入，不再手写脆弱的底层 Win32/OS 结构体绑定。
-3. **MIT 高内聚模块裁剪移植**：对 MIT 许可且高内聚的优质模块（如 `gastownhall/gascity` 的 `execgrace`/`processgroup` 核心），可裁剪移植至独立 `internal/` 包，**必须**保留上游 MIT 许可证声明、版权头与精确来源 commit SHA，并配齐本仓测试。
-4. **其他外部库 ADR 审批**：非 `golang.org/x/*` 的第三方依赖或框架须先在 `docs/adr/` 论证必要性与传递依赖面，拒绝垃圾依赖与重型黑盒框架。
+1. L1 标准库优先（仅限胶水与薄编排）；标准协议与复杂渲染优先复用成熟开源库。
+2. L2 常规轻量库（`golang.org/x/*` 与无 CGO 的 MIT/Apache-2.0/BSD/ISC 库）经评估直引。
+3. L3 重型/CGO/底座级依赖须先在 `docs/adr/` 论证；MIT 裁剪须保留声明与来源 SHA。
 
 ## 编码与协作约定
 
-- 流程阶段保持固定集合，不让模型决定任意转移。
-- 验收以候选标识为准：只有对应标识的检查结果可以放行，标识变化必须重新验收。
-- 不自动合并，不修改外部 Agent 的全局配置。
-- 协议与规则单一真源在 `internal/app`：Envelope v1、`SuggestedAction`、日志/路径边界、Diff 构建与锁存活判定；CLI 与 `desktop/bridge` 只做参数解析与转发，不重复实现。
-- `wb --json` 在成功与失败路径都向 `stdout` 输出单个合法 Envelope；`ok == false` 退出非 0，`stderr` 不重复打印错误文本。
-- `internal/app.Service` 与全部叶子适配器不引入进程级全局可变状态（显式只读路径缓存除外），所有读写与锁按运行目录隔离。
-- 文档与注释使用中文；代码标识符遵循 Go 惯例。
-- 涉及架构方向的改动，先在 `docs/adr/` 增加或更新决策记录。
-- 提交前运行 `dfs-cli run`（自动覆盖根模块与 desktop 子模块），不提交构建产物、运行输出目录或凭据文件。
+- 默认轻量安全底线：写操作在隔离 Git Worktree 中进行、绝不自动合并、不修改外部 Agent 全局配置。
+- 协议与规则单一真源在 `internal/app`；`wb --json` 在成功与失败路径都向 `stdout` 输出单个合法 Envelope v1，`stderr` 不重复打印错误。
+- 文档与注释使用中文；代码标识符遵循 Go 惯例；调研先查 `docs/research/README.md`。
+- 提交前运行 `dfs-cli run`（不提交构建产物、运行输出目录或凭据文件）。

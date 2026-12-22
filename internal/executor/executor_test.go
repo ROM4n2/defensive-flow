@@ -98,7 +98,7 @@ func runFakeCodex(mode string, args []string) int {
 			}
 			fmt.Println("codex-edited")
 		case "codex-readonly":
-			if !slices.Equal(args, []string{"exec", "--ephemeral", "--sandbox", "read-only", "-C", dir, "-"}) {
+			if !slices.Equal(args, []string{"exec", "--ephemeral", "--sandbox", "read-only", "-C", dir, "--no-subagents", "-"}) {
 				return 7
 			}
 			fmt.Println("# Plan\n- update p.go")

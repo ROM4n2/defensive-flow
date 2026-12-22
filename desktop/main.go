@@ -92,6 +92,7 @@ func main() {
 		confirmBtn.OnClick(func() {
 			go func() {
 				wb.CancelAllAndWait(6 * time.Second)
+				wb.CloseSessions()
 				allowClose.Store(true)
 				closingDialogOpen.Store(false)
 				wailsApp.Quit()
@@ -103,6 +104,7 @@ func main() {
 		dialog.Show()
 	})
 
+	defer wb.CloseSessions()
 	if err := wailsApp.Run(); err != nil {
 		log.Fatal(err)
 	}

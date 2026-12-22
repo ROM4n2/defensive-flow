@@ -1,5 +1,7 @@
 # ADR 0002：M1 只验收指定提交，不验收工作目录
 
+> **部分降级（见 [ADR 0010](0010-conversational-coordinator-architecture.md) / [ADR 0011](0011-river-flow-parallel-tributaries-and-confluence.md)）**：完整保留隔离 Git Worktree 与绝不自动合并红线；严格 SHA 阻塞门禁降级为可选安全带，日常由支流后台静默 Verifier 替代。
+
 - 日期：2026-12-15
 - 状态：已实现（执行器选择由 [ADR 0003](0003-builder-selection.md) 补充）
 - 范围：[首个真实里程碑](../project.md)；沿用 [ADR 0001](0001-go-and-desktop.md) 的固定阶段。

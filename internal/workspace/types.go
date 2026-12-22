@@ -99,6 +99,46 @@ type CommitGraphResult struct {
 	Truncated bool              `json:"truncated"`
 }
 
+// CommitDetail 描述单个提交的完整元信息、正文、改动文件清单与 unified diff。
+type CommitDetail struct {
+	SHA         string         `json:"sha"`
+	ShortSHA    string         `json:"short_sha"`
+	Parents     []string       `json:"parents,omitempty"`
+	Refs        []string       `json:"refs,omitempty"`
+	Author      string         `json:"author"`
+	AuthorEmail string         `json:"author_email,omitempty"`
+	CommittedAt time.Time      `json:"committed_at,omitzero"`
+	Subject     string         `json:"subject"`
+	Body        string         `json:"body,omitempty"`
+	Files       []DiffFileStat `json:"files"`
+	Patch       string         `json:"patch,omitempty"`
+	Truncated   bool           `json:"truncated"`
+	TotalBytes  int64          `json:"total_bytes"`
+}
+
+// WorkingTreeFile 描述工作区中单个未提交文件的状态与行数统计。
+type WorkingTreeFile struct {
+	Path      string `json:"path"`
+	OrigPath  string `json:"orig_path,omitempty"`
+	Status    string `json:"status"` // "M" | "A" | "D" | "R" | "?"
+	Staged    bool   `json:"staged,omitempty"`
+	Untracked bool   `json:"untracked,omitempty"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	Binary    bool   `json:"binary,omitempty"`
+}
+
+// WorkingTreeDiffResult 描述主工作区当前未提交改动（含已跟踪与未跟踪文件）的有界 Diff。
+type WorkingTreeDiffResult struct {
+	Repo       string            `json:"repo"`
+	Branch     string            `json:"branch"`
+	HeadSHA    string            `json:"head_sha,omitempty"`
+	Files      []WorkingTreeFile `json:"files"`
+	Patch      string            `json:"patch,omitempty"`
+	Truncated  bool              `json:"truncated"`
+	TotalBytes int64             `json:"total_bytes"`
+}
+
 // Manager 抽象 Git 仓库探测、工作树准备/恢复与只读 Diff/Graph 能力。
 type Manager interface {
 	InspectRepo(ctx context.Context, repo string) (RepoHead, error)
@@ -106,4 +146,20 @@ type Manager interface {
 	Open(ctx context.Context, outDir, parentSHA string, nextRound int) (Session, error)
 	ReadCommitDiff(ctx context.Context, repo, fromSHA, toSHA string, opts DiffOptions) (DiffResult, error)
 	ReadCommitGraph(ctx context.Context, repo string, opts GraphOptions) (CommitGraphResult, error)
+	ReadCommitDetail(ctx context.Context, repo, sha string, maxBytes int64) (CommitDetail, error)
+	ReadWorkingTreeStatus(ctx context.Context, repo string) ([]WorkingTreeFile, error)
+	ReadWorkingTreeDiff(ctx context.Context, repo string, opts DiffOptions) (WorkingTreeDiffResult, error)
+	DiscardWorkingTreeFile(ctx context.Context, repo, relPath string) error
+}
+
+type allowDirtySourceKey struct{}
+
+// WithAllowDirtySource 允许在源仓库存在未跟踪/未提交改动时创建与使用隔离 Worktree（支流/派工场景）。
+func WithAllowDirtySource(ctx context.Context) context.Context {
+	return context.WithValue(ctx, allowDirtySourceKey{}, true)
+}
+
+func allowDirtySource(ctx context.Context) bool {
+	v, _ := ctx.Value(allowDirtySourceKey{}).(bool)
+	return v
 }

@@ -2,10 +2,7 @@ package app
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -21,10 +18,9 @@ type TerminalCapabilities struct {
 	PluginID                  string `json:"plugin_id,omitempty"`
 }
 
-// OpenTerminalRequest 请求在目标运行的工作树或源仓库中打开终端。
+// OpenTerminalRequest 请求在项目仓库或指定目录（如支流隔离 Worktree）中打开外部终端。
 type OpenTerminalRequest struct {
-	RunDir string `json:"run_dir"`
-	Target string `json:"target,omitempty"` // "worktree"（默认）| "repo"
+	Repo string `json:"repo"`
 }
 
 // TerminalLaunchResult 描述一次外部终端启动结果。
@@ -150,50 +146,18 @@ func (s *Service) GetTerminalCapabilities() TerminalCapabilities {
 	return s.terminal.Capabilities()
 }
 
-// OpenWorktreeTerminal 严格校验运行目录与目标路径后，通过 TerminalPort 打开隔离工作树或源仓库终端。
+// OpenWorktreeTerminal 校验目标仓库或目录路径后，通过 TerminalPort 打开外部终端。
 func (s *Service) OpenWorktreeTerminal(ctx context.Context, req OpenTerminalRequest) (TerminalLaunchResult, error) {
-	resolvedDir, _, err := resolveRunPaths(req.RunDir)
+	if strings.TrimSpace(req.Repo) == "" {
+		return TerminalLaunchResult{}, appErr("input", "必须提供仓库或工作树目录路径", "", "", false)
+	}
+	repoInfo, err := s.workspaces.InspectRepo(ctx, req.Repo)
 	if err != nil {
-		return TerminalLaunchResult{}, err
+		return TerminalLaunchResult{}, appErr("git", "目标仓库不可访问", err.Error(), req.Repo, false)
 	}
-	loaded, err := loadWorkbench(resolvedDir)
+	canonDir, err := canonicalPath(repoInfo.Root)
 	if err != nil {
-		return TerminalLaunchResult{}, err
-	}
-	target := strings.TrimSpace(req.Target)
-	if target == "" {
-		target = "worktree"
-	}
-	var rawDir string
-	switch target {
-	case "repo":
-		rawDir = loaded.snap.Repo
-		if strings.TrimSpace(rawDir) == "" {
-			return TerminalLaunchResult{}, appErr("input", "当前运行未记录源仓库路径", "", resolvedDir, false)
-		}
-	case "worktree":
-		wsPath := filepath.Join(resolvedDir, "workspace.local.json")
-		data, rerr := readRegularFile(wsPath)
-		if rerr != nil {
-			if errors.Is(rerr, os.ErrNotExist) {
-				return TerminalLaunchResult{}, appErr("input", "当前运行尚未创建隔离工作树，请先执行一次实现步骤或选择打开源仓库", wsPath, "", false)
-			}
-			return TerminalLaunchResult{}, appErr("evidence", "读取工作树元数据失败", rerr.Error(), wsPath, false)
-		}
-		var meta struct {
-			Builder string `json:"Builder"`
-		}
-		if jerr := json.Unmarshal(data, &meta); jerr != nil || strings.TrimSpace(meta.Builder) == "" {
-			return TerminalLaunchResult{}, appErr("evidence", "工作树元数据缺少 Builder 目录", "", wsPath, false)
-		}
-		rawDir = meta.Builder
-	default:
-		return TerminalLaunchResult{}, appErr("input", "非法的终端打开目标（仅支持 worktree 或 repo）", target, "", false)
-	}
-
-	canonDir, err := canonicalPath(rawDir)
-	if err != nil {
-		return TerminalLaunchResult{}, appErr("input", "目标目录不可访问", err.Error(), rawDir, false)
+		return TerminalLaunchResult{}, appErr("input", "目标目录不可访问", err.Error(), repoInfo.Root, false)
 	}
 	info, err := os.Stat(canonDir)
 	if err != nil || !info.IsDir() {

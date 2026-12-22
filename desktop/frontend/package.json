@@ -9,14 +9,19 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@git-diff-view/react": "0.1.8",
     "@wailsio/runtime": "3.0.0",
+    "cmdk": "^1.1.1",
     "lucide-react": "^1.94.0",
+    "marked": "^18.4.2",
     "prism-react-renderer": "^2.4.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^10.1.0",
     "react-resizable-panels": "^4.27.5",
-    "remark-gfm": "^4.0.1"
+    "remark-gfm": "^4.0.1",
+    "remend": "^1.5.2",
+    "sonner": "^2.0.8"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

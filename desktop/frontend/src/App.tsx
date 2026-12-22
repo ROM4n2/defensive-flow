@@ -1,888 +1,494 @@
 import { useCallback, useEffect, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
-import { AlertCircle, X } from "lucide-react";
-import { onProgressEvent, onStreamEvent, onUpdatedEvent, workbenchApi } from "./api";
+import { toast as sonnerToast } from "sonner";
+import { workbenchApi } from "./api";
+import { dispatchWorkbenchCommand } from "./commands";
+import { AgentsView } from "./components/AgentsView";
+import { AppOverlays } from "./components/AppOverlays";
+import { CoordinatorChat } from "./components/CoordinatorChat";
+import { ProjectHome } from "./components/ProjectHome";
+import { RightInspector, type InspectorTab } from "./components/RightInspector";
+import { Sidebar } from "./components/Sidebar";
+import { TopBanners } from "./components/TopBanners";
 import {
   DEMO_AGENTS,
-  DEMO_ARTIFACTS,
-  DEMO_DIALOGUE,
   DEMO_DIFF,
   DEMO_FILE_ENTRIES,
   DEMO_FILES,
   DEMO_GRAPH,
-  DEMO_LOG,
-  DEMO_PLAN_MD,
-  DEMO_PROJECTS,
-  DEMO_STREAM,
-  DEMO_VIEW
+  DEMO_PROJECTS
 } from "./demoData";
-import { AgentsView } from "./components/AgentsView";
-import { RightInspector, type InspectorTab } from "./components/RightInspector";
-import { RunWorkspace } from "./components/RunWorkspace";
-import { SettingsModal } from "./components/SettingsModal";
-import { Sidebar } from "./components/Sidebar";
-import type { LogStream } from "./components/TestOutputTab";
-import { NewRunModal } from "./NewRunModal";
 import type {
-  AgentEntry,
-  AgentProfile,
   AppError,
-  DialogueMessage,
-  DiffView,
+  CommitDetail,
+  ConfluenceCard,
+  ExtensionCatalog,
   GitGraphNode,
-  GitGraphView,
-  LogChunk,
-  ProgressEvent,
-  ProjectGroup,
-  Role,
-  RoleBindings,
-  RunArtifactsResult,
-  RunView,
-  StreamEvent,
-  TerminalCapabilities,
   UpdateSettingsRequest,
-  WorkbenchSettings
+  WorkerDispatchCard
 } from "./types";
+import { useAgentsState } from "./useAgentsState";
+import { useCoordinatorSession } from "./useCoordinatorSession";
+import { useProjectInspector } from "./useProjectInspector";
+import { useWorkingTreeDiff } from "./useWorkingTreeDiff";
 
 export default function App() {
   const [activeView, setActiveView] = useState<"run" | "agents">("run");
+  const [openFileRequest, setOpenFileRequest] = useState<{ path: string; nonce: number } | null>(null);
   const [demoMode, setDemoMode] = useState(false);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [rightMaximized, setRightMaximized] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("graph");
 
-  const [projects, setProjects] = useState<ProjectGroup[]>([]);
-  const [settings, setSettings] = useState<WorkbenchSettings | null>(null);
-  const [loadingRuns, setLoadingRuns] = useState(false);
-
-  const [agents, setAgents] = useState<AgentEntry[]>([]);
-  const [defaultRoles, setDefaultRoles] = useState<RoleBindings>({
-    planner: "claude-cli",
-    builder: "codex-cli",
-    reviewer: "claude-cli"
-  });
-  const [agentConfigPath, setAgentConfigPath] = useState<string>("");
-  const [agentsBusy, setAgentsBusy] = useState(false);
-  const [terminalCaps, setTerminalCaps] = useState<TerminalCapabilities | null>(null);
-
-  const [view, setView] = useState<RunView | null>(null);
-  const [overridePlanner, setOverridePlanner] = useState("");
-  const [overrideBuilder, setOverrideBuilder] = useState("");
-  const [overrideReviewer, setOverrideReviewer] = useState("");
-  const [skipReviewer, setSkipReviewer] = useState(false);
-
-  const [streamEvents, setStreamEvents] = useState<StreamEvent[]>([]);
-  const [dialogueMessages, setDialogueMessages] = useState<DialogueMessage[]>([]);
-  const [planMarkdown, setPlanMarkdown] = useState("");
-
-  const [graph, setGraph] = useState<GitGraphView | null>(null);
-  const [graphLoading, setGraphLoading] = useState(false);
-  const [graphError, setGraphError] = useState("");
-  const [selectedCommitSHA, setSelectedCommitSHA] = useState("");
-
-  const [selectedAttempt, setSelectedAttempt] = useState(1);
-  const [diffAgainst, setDiffAgainst] = useState<"base" | "prev">("base");
-  const [diff, setDiff] = useState<DiffView | null>(null);
-  const [diffLoading, setDiffLoading] = useState(false);
-  const [diffError, setDiffError] = useState("");
-
-  const [artifacts, setArtifacts] = useState<RunArtifactsResult | null>(null);
-  const [artifactsLoading, setArtifactsLoading] = useState(false);
-
-  const [logStream, setLogStream] = useState<LogStream>("stdout");
-  const [logContent, setLogContent] = useState("");
-  const [logMeta, setLogMeta] = useState<LogChunk | null>(null);
-  const [logFilter, setLogFilter] = useState("");
-  const [logLoading, setLogLoading] = useState(false);
-
-  const [stepRunning, setStepRunning] = useState(false);
-  const [runningLabel, setRunningLabel] = useState("受控执行进行中…");
-  const [liveProgress, setLiveProgress] = useState<ProgressEvent | null>(null);
-  const [busyAction, setBusyAction] = useState(false);
-
-  const [showNewModal, setShowNewModal] = useState(false);
+  const [extensions, setExtensions] = useState<ExtensionCatalog | null>(null);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [returnModal, setReturnModal] = useState<"plan" | "candidate" | null>(null);
-  const [returnReason, setReturnReason] = useState("");
-  const [returnStopAfter, setReturnStopAfter] = useState(false);
-
+  const [draftBusy, setDraftBusy] = useState(false);
   const [bannerError, setBannerError] = useState<AppError | null>(null);
-  const [toast, setToast] = useState("");
+  const [wtRefreshNonce, setWtRefreshNonce] = useState(0);
+  const [laneCtx, setLaneCtx] = useState<{ lane: string; workDir: string; label: string }>({
+    lane: "main",
+    workDir: "",
+    label: "主仓库"
+  });
 
   const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => {
-      setToast((curr) => (curr === msg ? "" : curr));
-    }, 2200);
+    sonnerToast(msg);
   }, []);
 
-  const refreshRuns = useCallback(async () => {
-    setLoadingRuns(true);
-    try {
-      const res = await workbenchApi.listRuns();
-      if (res.result) {
-        setProjects(res.result.projects ?? []);
-        setSettings(res.result.settings);
-      }
-    } finally {
-      setLoadingRuns(false);
-    }
-  }, []);
+  const {
+    agents,
+    setAgents,
+    defaultRoles,
+    agentConfigPath,
+    agentsBusy,
+    refreshAgents,
+    handleSaveDefaultRoles,
+    handleSaveCustomAgent,
+    handleDeleteCustomAgent
+  } = useAgentsState(setBannerError, showToast);
 
-  const refreshAgents = useCallback(async () => {
-    setAgentsBusy(true);
-    try {
-      const res = await workbenchApi.listAgents();
-      if (res.error) {
-        setBannerError(res.error);
-        return;
-      }
-      if (res.result) {
-        setAgents(res.result.agents ?? []);
-        setDefaultRoles(res.result.default_roles);
-        setAgentConfigPath(res.result.config_path ?? "");
-      }
-    } finally {
-      setAgentsBusy(false);
-    }
-  }, []);
+  const coord = useCoordinatorSession(setBannerError, showToast);
+  const insp = useProjectInspector(setBannerError, showToast);
 
-  const loadRunSideData = useCallback(async (next: RunView) => {
-    const runDir = next.run_dir;
-    const latestAtt = next.attempts?.[next.attempts.length - 1]?.attempt ?? 1;
-    setSelectedAttempt(latestAtt);
-    setSelectedCommitSHA(next.candidate ?? next.base_sha ?? "");
+  const handleRepoMutation = useCallback(() => {
+    if (insp.selectedRepo) void insp.loadRepoGraph(insp.selectedRepo);
+  }, [insp.loadRepoGraph, insp.selectedRepo]);
 
-    const [evRes, dlgRes, planRes] = await Promise.all([
-      workbenchApi.readStreamEvents(runDir, 0, 200),
-      workbenchApi.readDialogue(runDir),
-      next.plan_revisions?.length
-        ? workbenchApi.readPlanArtifact(runDir, 0)
-        : Promise.resolve({ chunk: undefined })
-    ]);
-    if (evRes.stream) setStreamEvents(evRes.stream.events ?? []);
-    if (dlgRes.dialogue) setDialogueMessages(dlgRes.dialogue.messages ?? []);
-    setPlanMarkdown(planRes.chunk?.content ?? "");
-  }, []);
+  const wtTargetDir = laneCtx.workDir || coord.activeSession?.session.repo || insp.selectedRepo;
+  const sessionMsgCount = coord.activeSession?.messages.length ?? 0;
+  const wt = useWorkingTreeDiff(wtTargetDir, !demoMode, wtRefreshNonce + sessionMsgCount, handleRepoMutation);
 
-  const applyView = useCallback(
-    async (next: RunView) => {
-      setView(next);
-      setActiveView("run");
-      await loadRunSideData(next);
+  const handleSyncTributaryDiff = useCallback(
+    (card: WorkerDispatchCard) => {
+      insp.handleSyncTributaryDiff(card, coord.activeSession?.session.repo ?? insp.selectedRepo);
     },
-    [loadRunSideData]
+    [coord.activeSession?.session.repo, insp.handleSyncTributaryDiff, insp.selectedRepo]
   );
 
-  const openRunDir = useCallback(
-    async (runDir: string) => {
-      setBannerError(null);
-      const res = await workbenchApi.inspect(runDir);
-      if (res.error) {
-        setBannerError(res.error);
-        return;
-      }
-      if (res.view) {
-        await applyView(res.view);
-        void refreshRuns();
-      }
-    },
-    [applyView, refreshRuns]
-  );
-
-  const loadGraph = useCallback(async (runDir: string) => {
-    setGraphLoading(true);
-    setGraphError("");
-    try {
-      const res = await workbenchApi.readGitGraph(runDir, 80);
-      if (res.error) {
-        setGraphError(res.error.message);
-        return;
-      }
-      if (res.graph) setGraph(res.graph);
-    } finally {
-      setGraphLoading(false);
-    }
-  }, []);
-
-  const loadDiff = useCallback(
-    async (runDir: string, attempt: number, against: "base" | "prev") => {
-      setDiffLoading(true);
-      setDiffError("");
-      try {
-        const res = await workbenchApi.readCandidateDiff({
-          run_dir: runDir,
-          attempt,
-          against
-        });
-        if (res.error) {
-          setDiffError(res.error.message);
-          setDiff(null);
-          return;
-        }
-        setDiff(res.diff ?? null);
-      } finally {
-        setDiffLoading(false);
-      }
-    },
-    []
-  );
-
-  const loadArtifacts = useCallback(async (runDir: string) => {
-    setArtifactsLoading(true);
-    try {
-      const res = await workbenchApi.listRunArtifacts(runDir);
-      if (res.result) setArtifacts(res.result);
-    } finally {
-      setArtifactsLoading(false);
-    }
-  }, []);
-
-  const loadLog = useCallback(
-    async (runDir: string, attempt: number, stream: LogStream, append = false, offset = 0) => {
-      setLogLoading(true);
-      try {
-        const res = await workbenchApi.readLog({ run_dir: runDir, attempt, stream, offset });
-        if (res.chunk) {
-          setLogMeta(res.chunk);
-          setLogContent((prev) => (append ? prev + res.chunk!.content : res.chunk!.content));
-        } else if (!append) {
-          setLogMeta(null);
-          setLogContent("");
-        }
-      } finally {
-        setLogLoading(false);
-      }
-    },
-    []
-  );
-
-  const enterDemo = useCallback((initialTab: InspectorTab = "graph") => {
-    setDemoMode(true);
-    setActiveView("run");
-    setBannerError(null);
-    setProjects(DEMO_PROJECTS);
-    setAgents(DEMO_AGENTS);
-    setView(DEMO_VIEW);
-    setPlanMarkdown(DEMO_PLAN_MD);
-    setGraph(DEMO_GRAPH);
-    setDiff(DEMO_DIFF);
-    setArtifacts(DEMO_ARTIFACTS);
-    setStreamEvents(DEMO_STREAM);
-    setDialogueMessages(DEMO_DIALOGUE);
-    setLogContent(DEMO_LOG);
-    setLogMeta({ path: "demo", offset: 0, next: DEMO_LOG.length, total: DEMO_LOG.length, eof: true, content: DEMO_LOG });
-    setSelectedAttempt(2);
-    setSelectedCommitSHA(DEMO_VIEW.candidate ?? "");
-    setInspectorTab(initialTab);
-    setRightCollapsed(false);
-    setRightMaximized(false);
-    setTerminalCaps({ mode: "external", supports_interactive_attach: false, available: true, label: "演示：系统终端" });
-  }, []);
-
-  const exitDemo = useCallback(() => {
-    setDemoMode(false);
-    setView(null);
-    setGraph(null);
-    setDiff(null);
-    setArtifacts(null);
-    setStreamEvents([]);
-    setDialogueMessages([]);
-    setLogContent("");
-    setLogMeta(null);
-    setPlanMarkdown("");
-    void refreshRuns();
-    void refreshAgents();
-  }, [refreshRuns, refreshAgents]);
-
-  // 初始化加载（支持 ?preview= 仅用于本地预览截图检查）
-  useEffect(() => {
-    const preview = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("preview") : null;
-    if (preview === "demo") {
-      enterDemo("graph");
-      return;
-    }
-    if (preview === "demo-diff") {
-      enterDemo("diff");
-      return;
-    }
-    if (preview === "demo-files") {
-      enterDemo("files");
-      return;
-    }
-    if (preview === "new") {
-      setAgents(DEMO_AGENTS);
-      setShowNewModal(true);
-      return;
-    }
-    if (preview === "agents") {
-      setAgents(DEMO_AGENTS);
-      setActiveView("agents");
-      return;
-    }
-    void refreshRuns();
-    void refreshAgents();
-    void workbenchApi.getTerminalCapabilities().then((res) => {
-      if (res.capabilities) setTerminalCaps(res.capabilities);
-    });
-  }, [refreshRuns, refreshAgents, enterDemo]);
-
-  // 事件订阅
-  useEffect(() => {
-    const offProg = onProgressEvent((ev) => setLiveProgress(ev));
-    const offUpd = onUpdatedEvent((next) => {
-      setView(next);
-      void loadRunSideData(next);
-      void refreshRuns();
-    });
-    const offStream = onStreamEvent((ev) => {
-      setStreamEvents((prev) => [...prev.slice(-240), ev]);
-    });
-    return () => {
-      offProg();
-      offUpd();
-      offStream();
-    };
-  }, [loadRunSideData, refreshRuns]);
-
-  // 右侧按需刷新
-  useEffect(() => {
-    if (!view || demoMode) return;
-    if (inspectorTab === "graph") void loadGraph(view.run_dir);
-    if (inspectorTab === "files") void loadArtifacts(view.run_dir);
-    if (inspectorTab === "diff" && (view.attempts?.length ?? 0) > 0) {
-      void loadDiff(view.run_dir, selectedAttempt, diffAgainst);
-    }
-    if (inspectorTab === "logs" && (view.attempts?.length ?? 0) > 0) {
-      void loadLog(view.run_dir, selectedAttempt, logStream, false, 0);
-    }
-  }, [demoMode, view?.run_dir, view?.updated_at, inspectorTab, selectedAttempt, diffAgainst, logStream, loadGraph, loadArtifacts, loadDiff, loadLog]);
-
-  const handleRefreshInspector = () => {
-    if (!view || demoMode) {
-      showToast("演示模式下已加载示例数据");
-      return;
-    }
-    if (inspectorTab === "graph") void loadGraph(view.run_dir);
-    if (inspectorTab === "diff") void loadDiff(view.run_dir, selectedAttempt, diffAgainst);
-    if (inspectorTab === "files") void loadArtifacts(view.run_dir);
-    if (inspectorTab === "logs") void loadLog(view.run_dir, selectedAttempt, logStream, false, 0);
-  };
-
-  const handleSelectCommit = (node: GitGraphNode) => {
-    setSelectedCommitSHA(node.sha);
-    if (node.attempt) {
-      setSelectedAttempt(node.attempt);
+  const handleInspectWorkerDiff = useCallback(
+    (card: WorkerDispatchCard) => {
+      insp.handleSyncTributaryDiff(card, coord.activeSession?.session.repo ?? insp.selectedRepo);
+      insp.setDiffSourceMode("compare");
       setInspectorTab("diff");
-    }
-  };
+      setRightCollapsed(false);
+    },
+    [coord.activeSession?.session.repo, insp.handleSyncTributaryDiff, insp.selectedRepo, insp.setDiffSourceMode]
+  );
 
-  const handlePickRunDir = async () => {
-    const res = await workbenchApi.pickDirectory("打开已有运行目录");
-    if (res.path) await openRunDir(res.path);
-  };
+  const handleInspectConfluenceDiff = useCallback(
+    (card: ConfluenceCard) => {
+      insp.handleInspectConfluenceDiff(card, coord.activeSession?.session.repo ?? insp.selectedRepo);
+      setInspectorTab("diff");
+      setRightCollapsed(false);
+    },
+    [coord.activeSession?.session.repo, insp.handleInspectConfluenceDiff, insp.selectedRepo]
+  );
 
-  const handleForgetRun = async (runDir: string) => {
-    const res = await workbenchApi.forgetRun(runDir);
-    if (res.error) {
-      setBannerError(res.error);
-      return;
-    }
-    showToast("已从列表移出（磁盘文件未删除）");
-    void refreshRuns();
-  };
+  const handleOpenCommitInDiff = useCallback(
+    (detail: CommitDetail) => {
+      insp.handleOpenCommitInDiff(detail);
+      setInspectorTab("diff");
+      setRightCollapsed(false);
+    },
+    [insp.handleOpenCommitInDiff]
+  );
 
-  const handleSaveSettings = async (req: UpdateSettingsRequest) => {
-    const res = await workbenchApi.updateSettings(req);
-    if (res.error) {
-      setBannerError(res.error);
-      return;
-    }
-    if (res.settings) setSettings(res.settings);
-    showToast("已保存工作台设置");
-    void refreshRuns();
-  };
-
-  const handleSaveDefaultRoles = async (roles: RoleBindings) => {
-    setAgentsBusy(true);
-    try {
-      const res = await workbenchApi.updateDefaultRoles(roles);
-      if (res.error) {
-        setBannerError(res.error);
-        return;
-      }
-      if (res.result) {
-        setAgents(res.result.agents ?? []);
-        setDefaultRoles(res.result.default_roles);
-        showToast("已保存默认角色绑定");
-      }
-    } finally {
-      setAgentsBusy(false);
-    }
-  };
-
-  const handleSaveCustomAgent = async (profile: AgentProfile): Promise<boolean> => {
-    setAgentsBusy(true);
-    try {
-      const res = await workbenchApi.saveCustomAgent(profile);
-      if (res.error) {
-        setBannerError(res.error);
-        return false;
-      }
-      if (res.result) {
-        setAgents(res.result.agents ?? []);
-        showToast(`已保存 Agent：${profile.id}`);
-      }
-      return true;
-    } finally {
-      setAgentsBusy(false);
-    }
-  };
-
-  const handleDeleteCustomAgent = async (id: string) => {
-    setAgentsBusy(true);
-    try {
-      const res = await workbenchApi.deleteCustomAgent(id);
-      if (res.error) {
-        setBannerError(res.error);
-        return;
-      }
-      if (res.result) {
-        setAgents(res.result.agents ?? []);
-        showToast(`已删除 Agent：${id}`);
-      }
-    } finally {
-      setAgentsBusy(false);
-    }
-  };
-
-  const handleOpenTerminal = async (target: "worktree" | "repo") => {
-    if (!view) return;
-    const res = await workbenchApi.openWorktreeTerminal({ run_dir: view.run_dir, target });
-    if (res.error) {
-      setBannerError(res.error);
-      return;
-    }
-    showToast(`已在外部终端打开：${res.launch?.launcher ?? ""}`);
-  };
-
-  const handleRunPlan = async () => {
-    if (!view) return;
-    setBannerError(null);
-    setStepRunning(true);
-    setRunningLabel("正在生成实现方案…");
-    try {
-      const res = await workbenchApi.runPlan({
-        run_dir: view.run_dir,
-        override_planner: overridePlanner || undefined
-      });
-      if (res.error) setBannerError(res.error);
-      if (res.view) await applyView(res.view);
-    } finally {
-      setStepRunning(false);
-      setLiveProgress(null);
-    }
-  };
-
-  const handleConfirmPlan = async () => {
-    if (!view) return;
-    setBusyAction(true);
-    try {
-      const res = await workbenchApi.confirmPlan({ run_dir: view.run_dir });
-      if (res.error) {
-        setBannerError(res.error);
-        return;
-      }
-      if (res.view) {
-        await applyView(res.view);
-        showToast("方案已确认并交接给实现阶段");
-      }
-    } finally {
-      setBusyAction(false);
-    }
-  };
-
-  const handleExecuteStep = async () => {
-    if (!view) return;
-    setBannerError(null);
-    setStepRunning(true);
-    setRunningLabel("正在隔离工作树执行实现与验收…");
-    try {
-      const res = await workbenchApi.executeStep({
-        run_dir: view.run_dir,
-        override_builder: overrideBuilder || undefined,
-        override_reviewer: overrideReviewer || undefined,
-        skip_reviewer: skipReviewer
-      });
-      if (res.error) setBannerError(res.error);
-      if (res.view) await applyView(res.view);
-    } finally {
-      setStepRunning(false);
-      setLiveProgress(null);
-    }
-  };
-
-  const handleConfirmDelivery = async () => {
-    if (!view?.candidate) return;
-    setBusyAction(true);
-    try {
-      const res = await workbenchApi.confirmDelivery(view.run_dir, view.candidate);
-      if (res.error) {
-        setBannerError(res.error);
-        return;
-      }
-      if (res.view) {
-        await applyView(res.view);
-        showToast("已确认交付本地证据（未自动合并）");
-      }
-    } finally {
-      setBusyAction(false);
-    }
-  };
-
-  const handleSubmitReturn = async () => {
-    if (!view || !returnModal || !returnReason.trim()) return;
-    setBusyAction(true);
-    try {
-      if (returnModal === "plan") {
-        const res = await workbenchApi.returnPlan({
-          run_dir: view.run_dir,
-          reason: returnReason.trim()
-        });
-        if (res.error) {
-          setBannerError(res.error);
-          return;
-        }
-        if (res.view) await applyView(res.view);
-      } else {
-        const res = await workbenchApi.returnCandidate({
-          run_dir: view.run_dir,
-          candidate: view.candidate,
-          reason: returnReason.trim(),
-          stop_after: returnStopAfter
-        });
-        if (res.error) {
-          setBannerError(res.error);
-          return;
-        }
-        if (res.view) await applyView(res.view);
-      }
-      setReturnModal(null);
-      setReturnReason("");
-      setReturnStopAfter(false);
-    } finally {
-      setBusyAction(false);
-    }
-  };
-
-  const handleUnlock = async () => {
-    if (!view) return;
-    const res = await workbenchApi.unlock({ run_dir: view.run_dir });
-    if (res.error) {
-      setBannerError(res.error);
-      return;
-    }
-    if (res.unlock?.view) {
-      await applyView(res.unlock.view);
-      showToast("已清理残留写锁");
-    }
-  };
-
-  const handleSendDialogue = async (role: Role, message: string): Promise<boolean> => {
-    if (!view) return false;
-    if (demoMode) {
-      setDialogueMessages((prev) => [
-        ...prev,
-        { id: `u-${Date.now()}`, sender: "user", role, kind: "chat", content: message, created_at: new Date().toISOString() },
-        { id: `a-${Date.now()}`, sender: "agent", role, profile_id: role === "planner" ? "claude-cli" : "codex-cli", kind: "chat", content: "（演示回复）当前方案已按逐级 Lstat 隔离符号链接风险，如需正式修改请接入真实运行目录。", created_at: new Date().toISOString() }
-      ]);
-      return true;
-    }
-    setBannerError(null);
-    const res = await workbenchApi.sendRoleMessage({
-      run_dir: view.run_dir,
-      role,
-      message,
-      override_profile:
-        role === "planner"
-          ? overridePlanner || undefined
-          : overrideReviewer || undefined
+  // 初始化加载项目、会话、Agent 与扩展目录。
+  useEffect(() => {
+    void insp.refreshProjects();
+    void refreshAgents();
+    void coord.refreshSessions();
+    void workbenchApi.listExtensions().then((r) => {
+      if (r.catalog) setExtensions(r.catalog);
     });
+  }, []);
+
+  const selectProject = useCallback(
+    async (repo: string) => {
+      setBannerError(null);
+      coord.clearActiveSession();
+      insp.setSelectedRepo(repo);
+      setActiveView("run");
+      insp.setDiff(null);
+      setLaneCtx({ lane: "main", workDir: "", label: "主仓库" });
+      await insp.inspectProject(repo);
+    },
+    [coord.clearActiveSession, insp.inspectProject, insp.setDiff, insp.setSelectedRepo]
+  );
+
+  const handleAddProject = useCallback(async () => {
+    const picked = await workbenchApi.pickDirectory("选择本地 Git 项目目录");
+    if (!picked.path) return;
+    const res = await workbenchApi.addProject(picked.path);
     if (res.error) {
       setBannerError(res.error);
-      return false;
+      return;
     }
-    if (res.result) {
-      setDialogueMessages(res.result.messages ?? []);
+    if (res.project) {
+      showToast(`已添加项目：${res.project.name}`);
+      await insp.refreshProjects();
+      await selectProject(res.project.repo);
     }
-    return true;
-  };
+  }, [insp.refreshProjects, selectProject, showToast]);
 
-  const copyText = (text: string, label: string) => {
-    void navigator.clipboard?.writeText(text);
-    showToast(label);
-  };
+  const handleStartSession = useCallback(
+    async (repo: string, openingMessage = "") => {
+      if (!repo || draftBusy) return;
+      setDraftBusy(true);
+      try {
+        const created = await coord.startSessionInProject(repo, openingMessage);
+        if (created) {
+          insp.setSelectedRepo(repo);
+          setActiveView("run");
+          setLaneCtx({ lane: "main", workDir: "", label: "主仓库" });
+          void insp.loadRepoGraph(repo);
+          void insp.refreshProjects();
+        }
+      } finally {
+        setDraftBusy(false);
+      }
+    },
+    [coord.startSessionInProject, draftBusy, insp.loadRepoGraph, insp.refreshProjects, insp.setSelectedRepo]
+  );
 
-  const showRight = activeView === "run" && !rightCollapsed && !!view;
-  const availableCount = agents.filter((a) => a.available).length;
+  const handleSelectSession = useCallback(
+    async (sessionId: string) => {
+      const sess = await coord.openSession(sessionId);
+      if (sess) {
+        setActiveView("run");
+        insp.setSelectedRepo(sess.session.repo);
+        setLaneCtx({ lane: "main", workDir: "", label: "主仓库" });
+        void insp.loadRepoGraph(sess.session.repo);
+        setWtRefreshNonce((n) => n + 1);
+      }
+    },
+    [coord.openSession, insp.loadRepoGraph, insp.setSelectedRepo]
+  );
+
+  const handleOpenTerminal = useCallback(
+    async (targetDir?: string) => {
+      const dir = targetDir || insp.selectedRepo || coord.activeSession?.session.repo || "";
+      if (!dir) return;
+      const res = await workbenchApi.openWorktreeTerminal({ repo: dir });
+      if (res.error) {
+        setBannerError(res.error);
+        return;
+      }
+      if (res.launch) {
+        showToast(`已在 ${res.launch.launcher} 打开终端`);
+      }
+    },
+    [coord.activeSession?.session.repo, insp.selectedRepo, showToast]
+  );
+
+  const handleSaveSettings = useCallback(
+    async (req: UpdateSettingsRequest) => {
+      const res = await workbenchApi.updateSettings(req);
+      if (res.error) {
+        setBannerError(res.error);
+        return;
+      }
+      if (res.settings) {
+        insp.setSettings(res.settings);
+        showToast("设置已保存");
+      }
+    },
+    [insp.setSettings, showToast]
+  );
+
+  const handleExportDiag = useCallback(async () => {
+    const res = await workbenchApi.exportDiagLog("");
+    if (res.error) {
+      setBannerError(res.error);
+      return;
+    }
+    if (res.export) {
+      showToast(`已导出诊断快照（${res.export.entry_count} 条）`);
+    }
+  }, [showToast]);
+
+  const handleRunCommand = useCallback(
+    (commandId: string) => {
+      dispatchWorkbenchCommand(commandId, {
+        addProject: () => void handleAddProject(),
+        newSessionInSelectedProject: () => void handleStartSession(insp.selectedRepo),
+        openAgentsView: () => setActiveView("agents"),
+        openSettings: () => setShowSettings(true),
+        exportDiag: () => void handleExportDiag(),
+        openRepoTerminal: () => void handleOpenTerminal(insp.selectedRepo),
+        toggleLeft: () => setLeftCollapsed((v) => !v),
+        toggleRight: () => setRightCollapsed((v) => !v)
+      });
+    },
+    [handleAddProject, handleExportDiag, handleOpenTerminal, handleStartSession, insp.selectedRepo]
+  );
+
+  const handleRefreshInspector = useCallback(() => {
+    const targetRepo = coord.activeSession?.session.repo || insp.selectedRepo;
+    if (targetRepo) void insp.loadRepoGraph(targetRepo);
+    setWtRefreshNonce((n) => n + 1);
+  }, [coord.activeSession?.session.repo, insp.loadRepoGraph, insp.selectedRepo]);
+
+  const handleOpenRepoFile = useCallback((path: string) => {
+    setOpenFileRequest({ path, nonce: Date.now() });
+    setInspectorTab("files");
+    setRightCollapsed(false);
+  }, []);
+
+  const handleSelectCommit = useCallback(
+    (node: GitGraphNode) => {
+      insp.setSelectedCommitSHA(node.sha);
+    },
+    [insp.setSelectedCommitSHA]
+  );
+
+  const displayAgents = demoMode ? DEMO_AGENTS : agents;
+  const displayProjects = demoMode ? DEMO_PROJECTS : insp.projects;
+  const displayGraph = demoMode ? DEMO_GRAPH : insp.graph;
+  const displayDiff = demoMode ? DEMO_DIFF : insp.diff;
+  const availableAgentCount = displayAgents.filter((a) => a.available).length;
+  const selectedGroup =
+    displayProjects.find((p) => p.repo.toLowerCase() === insp.selectedRepo.toLowerCase()) ?? null;
+  const activeRepo = coord.activeSession?.session.repo || insp.selectedRepo;
+  const projectSessions = coord.sessions.filter(
+    (s) => s.repo.toLowerCase() === insp.selectedRepo.toLowerCase()
+  );
+
+  const showWelcome = activeView === "run" && !coord.activeSession && !insp.selectedRepo && !demoMode;
 
   return (
     <div className="app-root">
       <div className="backdrop" />
-
-      {demoMode && (
-        <div className="demo-banner">
-          <span>内置演示模式 · 仅预览完整交互与视觉效果，不会读写你的仓库</span>
-          <button className="btn sm" type="button" onClick={exitDemo}>
-            退出演示
-          </button>
-        </div>
-      )}
-
-      {bannerError && (
-        <div className="error-banner">
-          <span className="error-banner-left">
-            <AlertCircle size={14} />
-            <span>
-              <strong>{bannerError.message}</strong>
-              {bannerError.detail ? ` — ${bannerError.detail}` : ""}
-            </span>
-          </span>
-          <button
-            className="icon-btn"
-            type="button"
-            onClick={() => setBannerError(null)}
-            title="关闭提示"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
+      <TopBanners
+        demoMode={demoMode}
+        bannerError={bannerError}
+        onExitDemo={() => {
+          setDemoMode(false);
+          setAgents([]);
+        }}
+        onDismissError={() => setBannerError(null)}
+      />
 
       <div className="shell">
-        <Group orientation="horizontal" className="shell-group">
-          {!leftCollapsed && (
-            <>
-              <Panel id="left" defaultSize="18%" minSize="188px" maxSize="360px">
-                <Sidebar
-                  projects={projects}
-                  activeRunDir={view?.run_dir ?? ""}
-                  activeView={activeView}
-                  availableAgentCount={availableCount}
-                  totalAgentCount={agents.length}
-                  defaultRunsDir={settings?.effective_default_runs_dir ?? ""}
-                  loadingRuns={loadingRuns}
-                  onCollapse={() => setLeftCollapsed(true)}
-                  onNewRun={() => setShowNewModal(true)}
-                  onOpenAgents={() => {
-                    setActiveView("agents");
-                    setRightMaximized(false);
-                  }}
-                  onOpenDirPicker={() => void handlePickRunDir()}
-                  onSelectRun={(dir) => void openRunDir(dir)}
-                  onForgetRun={(dir) => void handleForgetRun(dir)}
-                  onRefreshRuns={() => void refreshRuns()}
-                  onOpenSettings={() => setShowSettings(true)}
-                />
-              </Panel>
-              <Separator className="panel-sep" />
-            </>
-          )}
-
-          {!(showRight && rightMaximized) && (
-            <Panel id="center" minSize="340px">
-              {activeView === "agents" ? (
-                <AgentsView
-                  agents={agents}
-                  defaultRoles={defaultRoles}
-                  configPath={agentConfigPath}
-                  leftCollapsed={leftCollapsed}
-                  busy={agentsBusy}
-                  onExpandLeft={() => setLeftCollapsed(false)}
-                  onBackToRun={() => setActiveView("run")}
-                  onRefresh={() => void refreshAgents()}
-                  onSaveRoles={handleSaveDefaultRoles}
-                  onSaveCustomAgent={handleSaveCustomAgent}
-                  onDeleteCustomAgent={handleDeleteCustomAgent}
-                />
-              ) : (
-                <RunWorkspace
-                  view={view}
-                  agents={agents}
-                  leftCollapsed={leftCollapsed}
-                  rightCollapsed={rightCollapsed}
-                  terminalCaps={terminalCaps}
-                  streamEvents={streamEvents}
-                  dialogueMessages={dialogueMessages}
-                  planMarkdown={planMarkdown}
-                  stepRunning={stepRunning}
-                  runningLabel={runningLabel}
-                  liveProgress={liveProgress}
-                  busyAction={busyAction}
-                  overridePlanner={overridePlanner}
-                  overrideBuilder={overrideBuilder}
-                  overrideReviewer={overrideReviewer}
-                  skipReviewer={skipReviewer}
-                  onExpandLeft={() => setLeftCollapsed(false)}
-                  onToggleRight={() => {
-                    setRightCollapsed((c) => !c);
-                    setRightMaximized(false);
-                  }}
-                  onOpenNewRun={() => setShowNewModal(true)}
-                  onEnterDemo={() => enterDemo("graph")}
-                  onOpenAgents={() => setActiveView("agents")}
-                  onOpenTerminal={(target) =>
-                    demoMode
-                      ? showToast(`演示：将在系统终端打开 ${target}`)
-                      : void handleOpenTerminal(target)
-                  }
-                  onUnlock={() => void handleUnlock()}
-                  onJumpTab={(t) => {
-                    setInspectorTab(t);
-                    setRightCollapsed(false);
-                  }}
-                  onChangeOverridePlanner={setOverridePlanner}
-                  onChangeOverrideBuilder={setOverrideBuilder}
-                  onChangeOverrideReviewer={setOverrideReviewer}
-                  onChangeSkipReviewer={setSkipReviewer}
-                  onRunPlan={() => void handleRunPlan()}
-                  onConfirmPlan={() => void handleConfirmPlan()}
-                  onOpenReturnModal={(kind) => setReturnModal(kind)}
-                  onExecuteStep={() => void handleExecuteStep()}
-                  onCancelStep={() => void (view && workbenchApi.cancelStep(view.run_dir))}
-                  onConfirmDelivery={() => void handleConfirmDelivery()}
-                  onSendDialogue={handleSendDialogue}
-                  onCopyText={copyText}
-                />
-              )}
+      <Group orientation="horizontal" className="shell-group" id="dfs-flow-layout">
+        {!leftCollapsed && (
+          <>
+            <Panel id="left" defaultSize="20%" minSize="15%" maxSize="32%">
+              <Sidebar
+                projects={displayProjects}
+                sessions={coord.sessions}
+                activeSessionId={coord.activeSession?.session.id ?? ""}
+                selectedRepo={insp.selectedRepo}
+                activeView={activeView}
+                availableAgentCount={availableAgentCount}
+                totalAgentCount={displayAgents.length}
+                loadingProjects={insp.loadingProjects}
+                onCollapse={() => setLeftCollapsed(true)}
+                onAddProject={() => void handleAddProject()}
+                onSelectProject={(repo) => void selectProject(repo)}
+                onRemoveProject={(repo) => void insp.handleRemoveProject(repo)}
+                onNewSessionInProject={(repo) => void handleStartSession(repo)}
+                onSelectSession={(sid) => void handleSelectSession(sid)}
+                onDeleteSession={(sid) => void coord.deleteSession(sid)}
+                onOpenCommandPalette={() => setShowCommandPalette(true)}
+                onOpenAgents={() => setActiveView("agents")}
+                onRefreshProjects={() => {
+                  void insp.refreshProjects();
+                  void coord.refreshSessions();
+                }}
+                onOpenSettings={() => setShowSettings(true)}
+              />
             </Panel>
-          )}
+            <Separator className="panel-sep" />
+          </>
+        )}
 
-          {showRight && (
-            <>
-              {!rightMaximized && <Separator className="panel-sep" />}
-              <Panel id="right" defaultSize={rightMaximized ? "100%" : "36%"} minSize="300px">
-                <RightInspector
-                  tab={inspectorTab}
-                  maximized={rightMaximized}
-                  runDir={view.run_dir}
-                  attempts={view.attempts ?? []}
-                  selectedAttempt={selectedAttempt}
-                  graph={graph}
-                  graphLoading={graphLoading}
-                  graphError={graphError}
-                  selectedCommitSHA={selectedCommitSHA}
-                  diffAgainst={diffAgainst}
-                  diff={diff}
-                  diffLoading={diffLoading}
-                  diffError={diffError}
-                  artifacts={artifacts}
-                  artifactsLoading={artifactsLoading}
-                  demoEntries={demoMode ? DEMO_FILE_ENTRIES : undefined}
-                  demoFiles={demoMode ? DEMO_FILES : undefined}
-                  logStream={logStream}
-                  logContent={logContent}
-                  logMeta={logMeta}
-                  logFilter={logFilter}
-                  logLoading={logLoading}
-                  onChangeTab={setInspectorTab}
-                  onToggleMaximize={() => setRightMaximized((m) => !m)}
-                  onClose={() => {
-                    setRightCollapsed(true);
-                    setRightMaximized(false);
-                  }}
-                  onRefresh={handleRefreshInspector}
-                  onSelectCommit={handleSelectCommit}
-                  onChangeAttempt={setSelectedAttempt}
-                  onChangeDiffAgainst={setDiffAgainst}
-                  onChangeLogStream={setLogStream}
-                  onChangeLogFilter={setLogFilter}
-                  onLoadMoreLog={() =>
-                    view &&
-                    logMeta &&
-                    void loadLog(view.run_dir, selectedAttempt, logStream, true, logMeta.next)
-                  }
-                />
-              </Panel>
-            </>
-          )}
-        </Group>
+        {!rightMaximized && (
+          <Panel id="center" minSize="32%">
+            {activeView === "agents" ? (
+              <AgentsView
+                agents={displayAgents}
+                defaultRoles={defaultRoles}
+                configPath={agentConfigPath}
+                busy={agentsBusy}
+                leftCollapsed={leftCollapsed}
+                onExpandLeft={() => setLeftCollapsed(false)}
+                onBackToRun={() => setActiveView("run")}
+                onRefresh={() => void refreshAgents()}
+                onSaveRoles={handleSaveDefaultRoles}
+                onSaveCustomAgent={handleSaveCustomAgent}
+                onDeleteCustomAgent={handleDeleteCustomAgent}
+              />
+            ) : coord.activeSession ? (
+              <CoordinatorChat
+                sessionView={coord.activeSession}
+                agents={displayAgents}
+                streamingTurn={coord.streamingTurn}
+                streamingByLane={coord.streamingByLane}
+                optimisticUserText={coord.optimisticUserText}
+                sending={coord.sessionSending}
+                leftCollapsed={leftCollapsed}
+                rightCollapsed={rightCollapsed}
+                onExpandLeft={() => setLeftCollapsed(false)}
+                onToggleRight={() => setRightCollapsed((v) => !v)}
+                onOpenTerminal={() => void handleOpenTerminal(activeRepo)}
+                onOpenWorktreeTerminal={async (dir) => {
+                  await handleOpenTerminal(dir);
+                  return true;
+                }}
+                onSendMessage={(msg, overrideProfile) =>
+                  coord.sendMessage(coord.activeSession!.session.id, msg, overrideProfile)
+                }
+                onRunVerify={async () => false}
+                onInspectWorkerDiff={handleInspectWorkerDiff}
+                onInspectConfluenceDiff={handleInspectConfluenceDiff}
+                onSyncTributaryDiff={handleSyncTributaryDiff}
+                onLaneContextChange={setLaneCtx}
+                onOpenWorkingTreeDiff={() => {
+                  insp.setDiffSourceMode("working");
+                  setInspectorTab("diff");
+                  setRightCollapsed(false);
+                }}
+                onCopyText={(text, label) => {
+                  void navigator.clipboard?.writeText(text);
+                  showToast(`已复制${label}`);
+                }}
+                onCancelTurn={() => void coord.cancelTurn()}
+                onMainViewUpdate={coord.setActiveSessionView}
+                onRefreshSessions={() => void coord.refreshSessions()}
+                onError={setBannerError}
+              />
+            ) : insp.selectedRepo || demoMode ? (
+              <ProjectHome
+                repo={demoMode ? DEMO_PROJECTS[0].repo : insp.selectedRepo}
+                projectInfo={insp.selectedProjectInfo}
+                projectGroup={selectedGroup}
+                sessions={projectSessions}
+                leftCollapsed={leftCollapsed}
+                rightCollapsed={rightCollapsed}
+                busy={draftBusy}
+                onExpandLeft={() => setLeftCollapsed(false)}
+                onToggleRight={() => setRightCollapsed((v) => !v)}
+                onOpenTerminal={() => void handleOpenTerminal(insp.selectedRepo)}
+                onStartSession={(opening) => void handleStartSession(insp.selectedRepo, opening)}
+                onSelectSession={(sid) => void handleSelectSession(sid)}
+              />
+            ) : showWelcome ? (
+              <main className="col col-center">
+                <div className="welcome-empty">
+                  <h2>欢迎使用 dfs-flow 河道工作台</h2>
+                  <p className="muted-sm">
+                    主河道只读规划保护仓库，改动通过隔离支流 Worktree 并行执行，右侧实时查看 Git Graph 与 Working-Tree / PR Diff。
+                  </p>
+                  <div className="welcome-actions">
+                    <button className="btn primary" type="button" onClick={() => void handleAddProject()}>
+                      添加本地 Git 项目
+                    </button>
+                    <button
+                      className="btn"
+                      type="button"
+                      onClick={() => {
+                        setDemoMode(true);
+                        insp.setSelectedRepo(DEMO_PROJECTS[0].repo);
+                        setRightCollapsed(false);
+                      }}
+                    >
+                      查看交互演示
+                    </button>
+                  </div>
+                </div>
+              </main>
+            ) : null}
+          </Panel>
+        )}
+
+        {!rightCollapsed && (
+          <>
+            {!rightMaximized && <Separator className="panel-sep" />}
+            <Panel id="right" defaultSize={rightMaximized ? "80%" : "36%"} minSize="22%">
+              <RightInspector
+                tab={inspectorTab}
+                maximized={rightMaximized}
+                repo={activeRepo}
+                panels={extensions?.panels}
+                graph={displayGraph}
+                graphLoading={insp.graphLoading}
+                graphError={insp.graphError}
+                selectedCommitSHA={insp.selectedCommitSHA}
+                diff={displayDiff}
+                diffLoading={insp.diffLoading}
+                diffError={insp.diffError}
+                diffSourceMode={insp.diffSourceMode}
+                onChangeDiffSourceMode={insp.setDiffSourceMode}
+                wtDiff={wt.wtDiff}
+                wtLoading={wt.wtLoading}
+                wtError={wt.wtError}
+                wtScopeLabel={laneCtx.label}
+                lastRefreshedAt={wt.lastRefreshedAt}
+                discardingPath={wt.discardingPath}
+                tributaries={coord.activeSession?.tributaries}
+                onCompareCommits={(fromSHA, toSHA) => void insp.handleCompareCommits(fromSHA, toSHA)}
+                onDiscardWorkingTreeFile={(path) => void wt.discardFile(path)}
+                openFileRequest={openFileRequest}
+                demoEntries={demoMode ? DEMO_FILE_ENTRIES : undefined}
+                demoFiles={demoMode ? DEMO_FILES : undefined}
+                onChangeTab={(next) => {
+                  setInspectorTab(next);
+                  if (next === "diff") setWtRefreshNonce((n) => n + 1);
+                }}
+                onToggleMaximize={() => setRightMaximized((v) => !v)}
+                onClose={() => {
+                  setRightMaximized(false);
+                  setRightCollapsed(true);
+                }}
+                onRefresh={handleRefreshInspector}
+                onSelectCommit={handleSelectCommit}
+                onOpenCommitInDiff={handleOpenCommitInDiff}
+                onOpenRepoFile={handleOpenRepoFile}
+              />
+            </Panel>
+          </>
+        )}
+      </Group>
       </div>
 
-      {showNewModal && (
-        <NewRunModal
-          onClose={() => setShowNewModal(false)}
-          demoAgents={agents.length > 0 ? agents : DEMO_AGENTS}
-          onCreated={(created) => {
-            setShowNewModal(false);
-            setDemoMode(false);
-            void applyView(created);
-            void refreshRuns();
-          }}
-        />
-      )}
-
-      {showSettings && (
-        <SettingsModal
-          settings={settings}
-          onClose={() => setShowSettings(false)}
-          onSave={handleSaveSettings}
-        />
-      )}
-
-      {returnModal && (
-        <div
-          className="modal-mask"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setReturnModal(null);
-          }}
-        >
-          <div className="modal" role="dialog" aria-modal="true">
-            <div className="modal-head">
-              <h3>{returnModal === "plan" ? "打回当前方案" : "退回当前候选"}</h3>
-              <button className="icon-btn" type="button" onClick={() => setReturnModal(null)}>
-                <X size={16} />
-              </button>
-            </div>
-            <div className="field">
-              <label>修改意见（将传递给下一轮执行角色）</label>
-              <textarea
-                className="modal-textarea"
-                rows={4}
-                value={returnReason}
-                onChange={(e) => setReturnReason(e.target.value)}
-                placeholder="请说明具体需要补充或修复的地方…"
-              />
-            </div>
-            {returnModal === "candidate" && (
-              <label className="inline-check" style={{ marginTop: 10 }}>
-                <input
-                  type="checkbox"
-                  checked={returnStopAfter}
-                  onChange={(e) => setReturnStopAfter(e.target.checked)}
-                />
-                <span>退回后直接停止本轮运行</span>
-              </label>
-            )}
-            <div className="modal-foot">
-              <button className="btn" type="button" onClick={() => setReturnModal(null)}>
-                取消
-              </button>
-              <button
-                className="btn primary"
-                type="button"
-                disabled={!returnReason.trim() || busyAction}
-                onClick={() => void handleSubmitReturn()}
-              >
-                确认提交
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {toast && <div className="toast">{toast}</div>}
+      <AppOverlays
+        showSettings={showSettings}
+        settings={insp.settings}
+        onCloseSettings={() => setShowSettings(false)}
+        onSaveSettings={handleSaveSettings}
+        showCommandPalette={showCommandPalette}
+        onChangeCommandPalette={setShowCommandPalette}
+        extensions={extensions}
+        projects={displayProjects}
+        hasProject={Boolean(insp.selectedRepo)}
+        hasSession={Boolean(coord.activeSession)}
+        onRunCommand={handleRunCommand}
+        onSelectProject={(repo) => void selectProject(repo)}
+        toast=""
+      />
     </div>
   );
 }

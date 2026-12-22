@@ -7,6 +7,8 @@ decision-makers: ROM4n2
 
 # ADR 0008：结构化事件流执行引擎、纯 Git Graph 与可插拔终端逃生舱
 
+> **部分修订（见 [ADR 0010](0010-conversational-coordinator-architecture.md) / [ADR 0011](0011-river-flow-parallel-tributaries-and-confluence.md)）**：保留 `StreamEvent`、纯 Git Graph 与 `TerminalPort` 外部终端逃生舱；Vibe-Kanban 交付闸门主画布及“不渲染聊天气泡”约定已被河道对话式工作台取代。
+
 ## 1. 背景与问题陈述
 
 在 [ADR 0007](0007-heterogeneous-multi-agent-roles-and-acp.md) 完成 `schema_version = 4` 四角色后端引擎与 ACP 协议插槽、以及本地提交 `e53de20` 落地 Agent 目录、只读角色对话和文件预览契约后，桌面端进入重构收口期。原型迭代与代码审视暴露出三处根本性错位：

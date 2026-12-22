@@ -64,3 +64,37 @@ func TestIsPathAllowedGuardsGitRootAndDanglingSymlink(t *testing.T) {
 		}
 	}
 }
+
+func TestEvaluatePermissionAllowsCoordinatorMCPToolsInReadOnly(t *testing.T) {
+	req := InvokeRequest{
+		Role:       workflow.RolePlanner,
+		WorkDir:    t.TempDir(),
+		Permission: PermReadOnly,
+	}
+	for _, title := range []string{"dfs-flow_dispatch_tributary", "dfs-flow_list_tributaries"} {
+		allow, _ := evaluatePermission(req, acp.ToolCallUpdate{
+			ToolCallId: "tc-mcp",
+			Kind:       acp.PatchSet(acp.ToolKindOther),
+			Title:      acp.PatchSet(title),
+		})
+		if !allow {
+			t.Fatalf("expected coordinator MCP tool %q allowed in read_only", title)
+		}
+	}
+	// 仍严禁任意 edit / delete / execute 工具。
+	if allow, _ := evaluatePermission(req, acp.ToolCallUpdate{
+		ToolCallId: "tc-exec",
+		Kind:       acp.PatchSet(acp.ToolKindExecute),
+		Title:      acp.PatchSet("bash"),
+	}); allow {
+		t.Fatal("expected arbitrary execute tool denied in read_only")
+	}
+	if allow, _ := evaluatePermission(req, acp.ToolCallUpdate{
+		ToolCallId: "tc-mcp-loc",
+		Kind:       acp.PatchSet(acp.ToolKindEdit),
+		Title:      acp.PatchSet("dfs-flow_dispatch_tributary"),
+		Locations:  acp.PatchSet([]acp.ToolCallLocation{{Path: "main.go"}}),
+	}); allow {
+		t.Fatal("expected tool with file locations denied even if title matches MCP tool")
+	}
+}

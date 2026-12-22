@@ -131,6 +131,7 @@ func TestACPEventEmitterForwarding(t *testing.T) {
 			},
 		},
 	})
+	c.flushPending()
 	if len(events) != 2 || events[0].Kind != StreamThinking || events[1].Kind != StreamTextDelta {
 		t.Fatalf("unexpected ACP stream events: %+v", events)
 	}
