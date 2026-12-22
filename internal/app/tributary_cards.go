@@ -26,7 +26,7 @@ type WorkerDispatchCard struct {
 	Error       string                   `json:"error,omitempty"`
 }
 
-// SessionVerifyCard 记录在支流隔离 Worktree 中按需触发的可选验证结果（不阻塞对话）。
+// SessionVerifyCard 记录在指定候选 SHA 的独立 Worktree 中按需触发的可选验证结果（不阻塞对话）。
 type SessionVerifyCard struct {
 	Command     []string `json:"command"`
 	WorktreeDir string   `json:"worktree_dir"`

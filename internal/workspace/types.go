@@ -144,6 +144,7 @@ type Manager interface {
 	InspectRepo(ctx context.Context, repo string) (RepoHead, error)
 	Prepare(ctx context.Context, repo, outDir, runID string, task workflow.Task) (Session, error)
 	Open(ctx context.Context, outDir, parentSHA string, nextRound int) (Session, error)
+	WithCandidateCheckout(ctx context.Context, repo, candidate string, run func(string) error) error
 	ReadCommitDiff(ctx context.Context, repo, fromSHA, toSHA string, opts DiffOptions) (DiffResult, error)
 	ReadCommitGraph(ctx context.Context, repo string, opts GraphOptions) (CommitGraphResult, error)
 	ReadCommitDetail(ctx context.Context, repo, sha string, maxBytes int64) (CommitDetail, error)

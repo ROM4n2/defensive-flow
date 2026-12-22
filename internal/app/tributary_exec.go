@@ -12,48 +12,9 @@ import (
 	"time"
 
 	"github.com/ROM4n2/defensive-flow/internal/executor"
-	"github.com/ROM4n2/defensive-flow/internal/proc"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	"github.com/ROM4n2/defensive-flow/internal/workspace"
 )
-
-func (s *Service) runTributaryVerifyCommand(ctx context.Context, repo, worktreeDir, commitSHA string, cmd []string) (*SessionVerifyCard, error) {
-	if len(cmd) == 0 {
-		cmd = s.DetectRepoProfile(repo).SuggestedVerify
-	}
-	if len(cmd) == 0 || strings.TrimSpace(cmd[0]) == "" {
-		return nil, nil
-	}
-	start := time.Now()
-	var outBuf bytes.Buffer
-	res, runErr := s.proc.Run(ctx, proc.Spec{
-		Path:           cmd[0],
-		Args:           cmd[1:],
-		Dir:            worktreeDir,
-		Stdout:         &outBuf,
-		Stderr:         &outBuf,
-		CeilingTimeout: defaultVerifyTimeout,
-		GracePeriod:    2 * time.Second,
-	})
-	output := outBuf.String()
-	if len(output) > maxVerifyOutputBytes {
-		output = output[:maxVerifyOutputBytes] + "\n…（已截断）"
-	}
-	passed := runErr == nil && res.ExitCode == 0
-	card := &SessionVerifyCard{
-		Command:     cmd,
-		WorktreeDir: worktreeDir,
-		CommitSHA:   commitSHA,
-		Passed:      passed,
-		ExitCode:    res.ExitCode,
-		Output:      strings.TrimSpace(output),
-		DurationMs:  time.Since(start).Milliseconds(),
-	}
-	if runErr != nil && card.Output == "" {
-		card.Output = runErr.Error()
-	}
-	return card, nil
-}
 
 func (s *Service) appendConfluenceToMain(sessionID, sessionDir string, msg SessionMessage) (SessionView, error) {
 	mu := s.sessionFileMu(sessionID)
@@ -414,7 +375,7 @@ func (s *Service) executeTributaryTurn(
 		}
 		if !skipAutoVerify && !card.NoEdit && errText == "" {
 			vCtx, cancelV := context.WithTimeout(context.WithoutCancel(ctx), defaultVerifyTimeout)
-			vCard, _ := s.runTributaryVerifyCommand(vCtx, mainRec.Repo, wsSess.BuilderDir(), trib.LatestCommitSHA, verifyCmd)
+			vCard, _ := s.runTributaryVerifyCommand(vCtx, mainRec.Repo, trib.LatestCommitSHA, verifyCmd)
 			cancelV()
 			if vCard != nil {
 				verifyCard = vCard
@@ -595,7 +556,7 @@ func (s *Service) CancelTributaryTurn(sessionID, tribID string) bool {
 	return s.sessions.Cancel(tributaryRuntimeKey(sessionID, tribID))
 }
 
-// RunTributaryVerify 在指定支流的隔离 Worktree 中按需运行测试/验证命令并更新分级状态。
+// RunTributaryVerify 在独立候选 Worktree 中按需运行测试/验证命令并更新分级状态。
 func (s *Service) RunTributaryVerify(ctx context.Context, req RunTributaryVerifyRequest) (RunTributaryVerifyResult, error) {
 	sessionDir, err := s.sessionDirPath(req.SessionID)
 	if err != nil {
@@ -623,7 +584,7 @@ func (s *Service) RunTributaryVerify(ctx context.Context, req RunTributaryVerify
 		return RunTributaryVerifyResult{}, appErr("input", "当前支流尚未绑定隔离 Worktree", "", "", false)
 	}
 
-	vCard, _ := s.runTributaryVerifyCommand(ctx, mainRec.Repo, trib.WorktreePath, trib.LatestCommitSHA, req.Command)
+	vCard, _ := s.runTributaryVerifyCommand(ctx, mainRec.Repo, trib.LatestCommitSHA, req.Command)
 	if vCard == nil {
 		return RunTributaryVerifyResult{}, appErr("input", "未探测到默认验证命令，请显式指定命令", "", mainRec.Repo, false)
 	}
