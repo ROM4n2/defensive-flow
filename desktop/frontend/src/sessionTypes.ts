@@ -163,6 +163,164 @@ export interface SessionVerifyCard {
 // ADR-0011 河道并行支流与 L0/L1/L2 分级汇流契约
 export type ConfluenceTier = "L0" | "L1" | "L2" | string;
 
+export interface AcceptanceCounts {
+  passed: number;
+  failed: number;
+  unverified: number;
+  pending_manual: number;
+  blocked: number;
+}
+
+export interface AcceptanceSummary {
+  has_spec: boolean;
+  has_evidence: boolean;
+  spec_version?: number;
+  spec_sha256?: string;
+  all_required_passed: boolean;
+  counts: AcceptanceCounts;
+  label: string;
+  gate_eligible: boolean;
+  gate_reason?: string;
+}
+
+export type CriterionKind = "command" | "artifact" | "manual" | "formal_proof" | string;
+export type CriterionStatus = "passed" | "failed" | "unverified" | "pending_manual" | "blocked" | string;
+
+export interface CriterionSpec {
+  id: string;
+  title: string;
+  description?: string;
+  required: boolean;
+  kind: CriterionKind;
+  command?: string[];
+  artifact_path?: string;
+  artifact_glob?: string;
+  min_bytes?: number;
+  expected_sha256?: string;
+}
+
+export interface CriterionEvidence {
+  criterion_id: string;
+  kind: CriterionKind;
+  status: CriterionStatus;
+  candidate_sha: string;
+  spec_version: number;
+  spec_sha256: string;
+  evidence_ref?: string;
+  reused_from?: string;
+  summary?: string;
+  checked_at?: string;
+}
+
+export interface AcceptanceEvidenceTable {
+  schema_version: number;
+  tributary_id: string;
+  candidate_sha: string;
+  spec_version: number;
+  spec_sha256: string;
+  items: CriterionEvidence[];
+  all_required_passed: boolean;
+  counts: AcceptanceCounts;
+}
+
+export interface AcceptanceSpec {
+  schema_version: number;
+  spec_version: number;
+  spec_sha256?: string;
+  created_at: string;
+  criteria: CriterionSpec[];
+}
+
+export interface AcceptanceVersionSummary {
+  spec_version: number;
+  spec_sha256: string;
+  has_table: boolean;
+  all_required_passed: boolean;
+  counts: AcceptanceCounts;
+  summary?: string;
+}
+
+export interface AcceptanceView {
+  tributary_id: string;
+  candidate_sha?: string;
+  is_current: boolean;
+  has_spec: boolean;
+  has_evidence: boolean;
+  spec_version?: number;
+  spec_sha256?: string;
+  all_required_passed: boolean;
+  gate_eligible: boolean;
+  gate_reason?: string;
+  counts: AcceptanceCounts;
+  summary: string;
+  spec?: AcceptanceSpec;
+  table?: AcceptanceEvidenceTable;
+  history?: AcceptanceVersionSummary[];
+}
+
+export interface AcceptanceCriterionLogView {
+  tributary_id: string;
+  criterion_id: string;
+  kind: CriterionKind;
+  status: CriterionStatus;
+  candidate_sha: string;
+  spec_version: number;
+  spec_sha256: string;
+  summary?: string;
+  evidence_ref?: string;
+  reused_from?: string;
+  argv?: string[];
+  exit_code?: number | null;
+  stdout?: string;
+  stderr?: string;
+  truncated: boolean;
+  checked_at?: string;
+}
+
+export interface InspectAcceptanceRequest {
+  session_id: string;
+  tributary_id: string;
+  spec_version?: number;
+}
+
+export interface ConfirmAcceptanceSpecRequest {
+  session_id: string;
+  tributary_id: string;
+  criteria: CriterionSpec[];
+}
+
+export interface VerifyTributaryAcceptanceRequest {
+  session_id: string;
+  tributary_id: string;
+}
+
+export interface ConfirmManualCriterionRequest {
+  session_id: string;
+  tributary_id: string;
+  criterion_id: string;
+  candidate_sha: string;
+  spec_version: number;
+  note?: string;
+}
+
+export interface ReadAcceptanceCriterionLogRequest {
+  session_id: string;
+  tributary_id: string;
+  criterion_id: string;
+  spec_version?: number;
+  candidate_sha?: string;
+}
+
+export interface AcceptanceResponse {
+  view?: AcceptanceView;
+  error?: AppError;
+}
+
+export interface AcceptanceLogResponse {
+  log?: AcceptanceCriterionLogView;
+  error?: AppError;
+}
+
 export interface TributaryRecord {
   schema_version: number;
   id: string;
@@ -187,6 +345,7 @@ export interface TributaryRecord {
   verify_exit_code?: number;
   verify_fail_count?: number;
   absorbed?: boolean;
+  acceptance?: AcceptanceSummary;
   message_count: number;
   turn_count: number;
   created_at: string;
@@ -211,6 +370,7 @@ export interface TributarySummary {
   verify_ran?: boolean;
   verify_passed?: boolean;
   absorbed?: boolean;
+  acceptance?: AcceptanceSummary;
   updated_at: string;
 }
 
@@ -241,6 +401,7 @@ export interface ConfluenceCard {
   verify_exit_code?: number;
   verify_output?: string;
   absorbed?: boolean;
+  acceptance?: AcceptanceSummary;
   duration_ms: number;
 }
 

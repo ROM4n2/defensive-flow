@@ -235,6 +235,7 @@ export function useRiverFlow(
         verify_ran: r.verify_ran,
         verify_passed: r.verify_passed,
         absorbed: r.absorbed,
+        acceptance: r.acceptance,
         updated_at: r.updated_at
       });
     }

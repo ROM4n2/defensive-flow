@@ -206,19 +206,16 @@ func (s *Service) VerifyTributaryAcceptance(ctx context.Context, req VerifyTribu
 	}
 	l0 := acceptanceSummaryFromView(view)
 	fresh.Acceptance = &l0
-	fresh.VerifyRan = true
-	fresh.VerifyPassed = l0.AllRequiredPassed
-	fresh.VerifyExitCode = card.ExitCode
 	if ctx.Err() != nil {
+		fresh.VerifyCommitSHA = view.CandidateSHA
+		fresh.VerifyRan = true
+		fresh.VerifyPassed = false
+		fresh.VerifyExitCode = card.ExitCode
 		fresh.Status = "cancelled"
 		fresh.ConfluenceTier = TierL1
 		fresh.TierReason = "验收已取消"
 	} else {
-		if card.Passed {
-			fresh.VerifyFailCount = 0
-		} else {
-			fresh.VerifyFailCount++
-		}
+		applyTributaryVerification(&fresh, card)
 		tier, reason := classifyTributaryTier(fresh, card, "")
 		fresh.ConfluenceTier = tier
 		fresh.TierReason = reason

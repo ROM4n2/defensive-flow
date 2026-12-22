@@ -65,6 +65,7 @@ const STARTER_PROMPTS = [
 const HistoryMessageItem = React.memo<{
   m: SessionMessage;
   currentSHA?: string;
+  sessionId: string;
   fallbackProfile: string;
   builderOptions: AgentEntry[];
   defaultWorker: string;
@@ -85,6 +86,7 @@ const HistoryMessageItem = React.memo<{
   ({
     m,
     currentSHA,
+    sessionId,
     fallbackProfile,
     builderOptions,
     defaultWorker,
@@ -114,6 +116,7 @@ const HistoryMessageItem = React.memo<{
           {m.confluence ? (
             <ConfluenceCardView
               card={m.confluence}
+              sessionId={sessionId}
               onDiveIn={onDiveInTributary}
               onAbsorb={onAbsorbTributary}
               onInspectDiff={onInspectConfluenceDiff}
@@ -550,6 +553,7 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
                 key={m.id}
                 m={m}
                 currentSHA={isMainLane ? undefined : activeTribView?.tributary.verify_commit_sha ?? ""}
+                sessionId={session.id}
                 fallbackProfile={
                   isMainLane
                     ? session.profile_id

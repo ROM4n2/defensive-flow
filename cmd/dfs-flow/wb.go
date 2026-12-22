@@ -13,7 +13,7 @@ import (
 	"github.com/ROM4n2/defensive-flow/internal/app"
 )
 
-const wbUsage = "wb <repo|agents|sessions|diff> [flags]"
+const wbUsage = "wb <repo|agents|sessions|diff|acceptance> [flags]"
 
 const repoQueryTimeout = 30 * time.Second
 
@@ -47,6 +47,8 @@ func runWorkbenchCLI(ctx context.Context, args []string, out io.Writer, svc *app
 		return wbSessions(args[1:], out, svc)
 	case "diff":
 		return wbDiff(ctx, args[1:], out, svc)
+	case "acceptance":
+		return wbAcceptance(ctx, args[1:], out, svc)
 	default:
 		return emitWorkbenchInputError(out, "wb", hasJSONFlag(args), errors.New("usage: dfs-flow "+wbUsage))
 	}
@@ -258,9 +260,21 @@ func writeSessionsListText(out io.Writer, res app.ListSessionsResult) error {
 }
 
 func writeSessionViewText(out io.Writer, view app.SessionView) error {
-	_, err := fmt.Fprintf(out, "会话：%s | 标题：%s | 协调者：%s | 消息数：%d | 支流数：%d\n仓库：%s\n",
-		view.Session.ID, view.Session.Title, view.Session.ProfileID, len(view.Messages), len(view.Tributaries), view.Session.Repo)
-	return err
+	if _, err := fmt.Fprintf(out, "会话：%s | 标题：%s | 协调者：%s | 消息数：%d | 支流数：%d\n仓库：%s\n",
+		view.Session.ID, view.Session.Title, view.Session.ProfileID, len(view.Messages), len(view.Tributaries), view.Session.Repo); err != nil {
+		return err
+	}
+	for _, t := range view.Tributaries {
+		label := "无验收规约 / 未验证"
+		if t.Acceptance != nil && strings.TrimSpace(t.Acceptance.Label) != "" {
+			label = t.Acceptance.Label
+		}
+		if _, err := fmt.Fprintf(out, "支流：%s | 标题：%s | 状态：%s | 层级：%s | 验收：%s\n",
+			t.ID, t.Title, t.Status, orDash(t.ConfluenceTier), label); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func writeDiffText(out io.Writer, diff app.DiffView) error {
