@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -238,6 +239,91 @@ func verifyTableAgainstSpec(root string, table workflow.AcceptanceEvidenceTable)
 	summary := workflow.AggregateAcceptanceStatus(spec, table.Items)
 	if summary.Counts != table.Counts || summary.AllRequiredPassed != table.AllRequiredPassed {
 		return fmt.Errorf("acceptance table summary does not match items")
+	}
+	return verifyPassedCriterionEvidence(root, spec, table)
+}
+
+func verifyPassedCriterionEvidence(root string, spec workflow.AcceptanceSpec, table workflow.AcceptanceEvidenceTable) error {
+	criteria := make(map[string]workflow.CriterionSpec, len(spec.Criteria))
+	for _, criterion := range spec.Criteria {
+		criteria[criterion.ID] = criterion
+	}
+	for _, item := range table.Items {
+		criterion, ok := criteria[item.CriterionID]
+		if !ok {
+			return fmt.Errorf("criterion %q is not defined by acceptance spec", item.CriterionID)
+		}
+		if item.Kind != criterion.Kind {
+			return fmt.Errorf("criterion %q kind mismatch: want %q got %q", item.CriterionID, criterion.Kind, item.Kind)
+		}
+		if item.Status != workflow.CriterionStatusPassed {
+			continue
+		}
+		switch criterion.Kind {
+		case workflow.CriterionKindCommand:
+			if err := verifyPassedCommandEvidence(root, spec, table, criterion, item); err != nil {
+				return err
+			}
+		case workflow.CriterionKindArtifact:
+			if err := verifyPassedCriterionRecord(root, table, criterion, item, workflow.CriterionKindArtifact); err != nil {
+				return err
+			}
+		case workflow.CriterionKindManual:
+			if err := verifyPassedCriterionRecord(root, table, criterion, item, workflow.CriterionKindManual); err != nil {
+				return err
+			}
+			if item.CheckedAt.IsZero() {
+				return fmt.Errorf("criterion %q passed manual evidence missing checked_at", item.CriterionID)
+			}
+		case workflow.CriterionKindFormalProof:
+			return fmt.Errorf("criterion %q formal_proof cannot be passed", item.CriterionID)
+		default:
+			return fmt.Errorf("criterion %q has unsupported kind %q", item.CriterionID, criterion.Kind)
+		}
+	}
+	return nil
+}
+
+func verifyPassedCommandEvidence(root string, spec workflow.AcceptanceSpec, table workflow.AcceptanceEvidenceTable, criterion workflow.CriterionSpec, item workflow.CriterionEvidence) error {
+	expectedRef := CommandEvidenceRef(spec.SpecSHA256, table.CandidateSHA, criterion.ID)
+	if item.EvidenceRef != expectedRef {
+		return fmt.Errorf("criterion %q command evidence ref mismatch: got %q", item.CriterionID, item.EvidenceRef)
+	}
+	rec, _, _, err := LoadCommandEvidence(root, item.EvidenceRef)
+	if err != nil {
+		return fmt.Errorf("criterion %q command evidence unreadable: %w", item.CriterionID, err)
+	}
+	if rec.CriterionID != criterion.ID || rec.CandidateSHA != table.CandidateSHA ||
+		rec.SpecVersion != table.SpecVersion || rec.SpecSHA256 != table.SpecSHA256 {
+		return fmt.Errorf("criterion %q command evidence binding mismatch", item.CriterionID)
+	}
+	if rec.Status != workflow.CriterionStatusPassed || rec.ExitCode == nil || *rec.ExitCode != 0 {
+		return fmt.Errorf("criterion %q command evidence is not a passed run", item.CriterionID)
+	}
+	if rec.ArgvHash != ArgvHash(criterion.Command) || !slices.Equal(rec.Argv, criterion.Command) {
+		return fmt.Errorf("criterion %q command evidence argv mismatch", item.CriterionID)
+	}
+	return nil
+}
+
+func verifyPassedCriterionRecord(root string, table workflow.AcceptanceEvidenceTable, criterion workflow.CriterionSpec, item workflow.CriterionEvidence, kind workflow.CriterionKind) error {
+	expectedRef, err := criterionEvidenceRef(kind, table.SpecSHA256, table.CandidateSHA, criterion.ID)
+	if err != nil {
+		return err
+	}
+	if item.EvidenceRef != expectedRef {
+		return fmt.Errorf("criterion %q %s evidence ref mismatch: got %q", item.CriterionID, kind, item.EvidenceRef)
+	}
+	rec, err := LoadCriterionEvidence(root, item.EvidenceRef, kind)
+	if err != nil {
+		return fmt.Errorf("criterion %q %s evidence unreadable: %w", item.CriterionID, kind, err)
+	}
+	if rec.CriterionID != criterion.ID || rec.CandidateSHA != table.CandidateSHA ||
+		rec.SpecVersion != table.SpecVersion || rec.SpecSHA256 != table.SpecSHA256 {
+		return fmt.Errorf("criterion %q %s evidence binding mismatch", item.CriterionID, kind)
+	}
+	if rec.Status != workflow.CriterionStatusPassed || rec.CheckedAt.IsZero() {
+		return fmt.Errorf("criterion %q %s evidence is not a passed confirmation", item.CriterionID, kind)
 	}
 	return nil
 }

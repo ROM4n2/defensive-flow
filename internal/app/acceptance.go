@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -155,12 +156,37 @@ func acceptanceSummaryFromView(view AcceptanceView) AcceptanceSummary {
 	}
 }
 
+func acceptanceConfirmedBinding(trib TributaryRecord) (int, string) {
+	if trib.AcceptanceConfirmedVersion > 0 {
+		return trib.AcceptanceConfirmedVersion, trib.AcceptanceConfirmedSHA256
+	}
+	if trib.Acceptance != nil && trib.Acceptance.HasSpec && trib.Acceptance.SpecVersion > 0 {
+		return trib.Acceptance.SpecVersion, trib.Acceptance.SpecSHA256
+	}
+	return 0, ""
+}
+
+func acceptanceEverConfirmed(trib TributaryRecord) bool {
+	version, _ := acceptanceConfirmedBinding(trib)
+	return version > 0
+}
+
 func buildAcceptanceView(tribDir string, trib TributaryRecord, requestedVersion int) (AcceptanceView, error) {
 	root := acceptanceRoot(tribDir)
 	view := AcceptanceView{TributaryID: trib.ID, CandidateSHA: trib.LatestCommitSHA, IsCurrent: true}
 	specs, err := evidence.ListAcceptanceSpecs(root)
 	if err != nil {
 		return view, err
+	}
+	confirmedVersion, confirmedSHA := acceptanceConfirmedBinding(trib)
+	if requestedVersion == 0 && confirmedVersion > 0 {
+		if len(specs) == 0 {
+			return view, fmt.Errorf("confirmed acceptance spec v%d is missing", confirmedVersion)
+		}
+		latestConfirmed := specs[len(specs)-1]
+		if latestConfirmed.SpecVersion != confirmedVersion || (confirmedSHA != "" && latestConfirmed.SpecSHA256 != confirmedSHA) {
+			return view, fmt.Errorf("confirmed acceptance spec binding mismatch: confirmed v%d, latest v%d", confirmedVersion, latestConfirmed.SpecVersion)
+		}
 	}
 	if len(specs) == 0 {
 		if requestedVersion > 0 {
@@ -235,7 +261,11 @@ func buildAcceptanceView(tribDir string, trib TributaryRecord, requestedVersion 
 func acceptanceSummaryFor(tribDir string, trib TributaryRecord) AcceptanceSummary {
 	view, err := buildAcceptanceView(tribDir, trib, 0)
 	if err != nil {
-		return AcceptanceSummary{Label: "验收证据异常", GateReason: "验收证据读取失败"}
+		return AcceptanceSummary{
+			HasSpec:    acceptanceEverConfirmed(trib),
+			Label:      "验收证据异常",
+			GateReason: "验收证据读取失败",
+		}
 	}
 	return acceptanceSummaryFromView(view)
 }
@@ -256,12 +286,33 @@ func hasAcceptanceSpec(tribDir string) bool {
 }
 
 func enforceAbsorbAcceptanceGate(tribDir string, trib *TributaryRecord) error {
-	summary := acceptanceSummaryFor(tribDir, *trib)
+	if trib.Status == "running" {
+		summary := acceptanceSummaryFor(tribDir, *trib)
+		trib.Acceptance = &summary
+		return appErr("stale_gate", "支流正在执行，暂不可汇入主线", trib.Status, "", true)
+	}
+	view, err := buildAcceptanceView(tribDir, *trib, 0)
+	if err != nil {
+		summary := AcceptanceSummary{
+			HasSpec:    acceptanceEverConfirmed(*trib),
+			Label:      "验收证据异常",
+			GateReason: "验收证据读取失败",
+		}
+		trib.Acceptance = &summary
+		return appErr("evidence", "验收证据读取失败，无法确认汇流资格", err.Error(), acceptanceRoot(tribDir), false)
+	}
+	summary := acceptanceSummaryFromView(view)
 	trib.Acceptance = &summary
-	if !summary.HasSpec || summary.AllRequiredPassed {
+	if !view.HasSpec {
+		if acceptanceEverConfirmed(*trib) {
+			return appErr("evidence", "已确认的验收规约缺失，无法确认汇流资格", "confirmed spec missing", acceptanceRoot(tribDir), false)
+		}
 		return nil
 	}
-	return appErr("stale_gate", "验收未全部通过，暂不可汇入主线", summary.Label, "", false)
+	if !view.IsCurrent || !view.AllRequiredPassed || !view.GateEligible {
+		return appErr("stale_gate", "验收未全部通过，暂不可汇入主线", summary.Label, "", false)
+	}
+	return nil
 }
 
 func (s *Service) inspectTributaryForAcceptance(sessionID, tribID string) (string, TributaryRecord, error) {
@@ -334,13 +385,16 @@ func (s *Service) ConfirmAcceptanceSpec(req ConfirmAcceptanceSpecRequest) (Accep
 		CreatedAt:     s.now(),
 		Criteria:      req.Criteria,
 	}
-	if _, saveErr := evidence.SaveAcceptanceSpec(root, spec); saveErr != nil {
+	digest, saveErr := evidence.SaveAcceptanceSpec(root, spec)
+	if saveErr != nil {
 		tribMu.Unlock()
 		if errors.Is(saveErr, evidence.ErrUnsupportedSchemaVersion) {
 			return AcceptanceView{}, appErr("evidence", "不支持的验收规约 schema 版本", saveErr.Error(), root, false)
 		}
 		return AcceptanceView{}, appErr("input", "验收规约不合法或保存失败", saveErr.Error(), root, false)
 	}
+	trib.AcceptanceConfirmedVersion = nextVersion
+	trib.AcceptanceConfirmedSHA256 = digest
 	view, err = buildAcceptanceView(tribDir, trib, nextVersion)
 	if err != nil {
 		tribMu.Unlock()
@@ -350,7 +404,7 @@ func (s *Service) ConfirmAcceptanceSpec(req ConfirmAcceptanceSpecRequest) (Accep
 	summary = &l0
 	trib.Acceptance = summary
 	trib.UpdatedAt = s.now()
-	saveErr := saveTributaryRecord(tribDir, trib)
+	saveErr = saveTributaryRecord(tribDir, trib)
 	tribMu.Unlock()
 	if saveErr != nil {
 		return AcceptanceView{}, saveErr
@@ -372,6 +426,11 @@ func (s *Service) ConfirmManualCriterion(req ConfirmManualCriterionRequest) (Acc
 		return AcceptanceView{}, err
 	}
 	root := acceptanceRoot(tribDir)
+	release, _, lockErr := s.acquireAcceptanceVerifyLock(context.Background(), req.SessionID, req.TributaryID, tribDir, "block")
+	if lockErr != nil {
+		return AcceptanceView{}, lockErr
+	}
+	defer release()
 	var (
 		view    AcceptanceView
 		summary *AcceptanceSummary
@@ -422,12 +481,29 @@ func (s *Service) ConfirmManualCriterion(req ConfirmManualCriterionRequest) (Acc
 			return AcceptanceView{}, appErr("input", "指定条件不是人工确认项", req.CriterionID, "", false)
 		}
 		found = true
-		table.Items[i].Status = workflow.CriterionStatusPassed
-		table.Items[i].Summary = "manual confirmed"
+		checkedAt := s.now()
+		summaryText := "manual confirmed"
 		if note := strings.TrimSpace(req.Note); note != "" {
-			table.Items[i].Summary = truncateUTF8(note, 200)
+			summaryText = truncateUTF8(note, 200)
 		}
-		table.Items[i].CheckedAt = s.now()
+		ref, saveErr := evidence.SaveCriterionEvidence(root, evidence.CriterionEvidenceRecord{
+			Kind:         workflow.CriterionKindManual,
+			CriterionID:  req.CriterionID,
+			CandidateSHA: req.CandidateSHA,
+			SpecVersion:  latest.SpecVersion,
+			SpecSHA256:   latest.SpecSHA256,
+			Status:       workflow.CriterionStatusPassed,
+			Summary:      summaryText,
+			CheckedAt:    checkedAt,
+		})
+		if saveErr != nil {
+			tribMu.Unlock()
+			return AcceptanceView{}, appErr("evidence", "保存人工确认证据失败", saveErr.Error(), root, false)
+		}
+		table.Items[i].Status = workflow.CriterionStatusPassed
+		table.Items[i].Summary = summaryText
+		table.Items[i].CheckedAt = checkedAt
+		table.Items[i].EvidenceRef = ref
 		break
 	}
 	if !found {
@@ -449,7 +525,14 @@ func (s *Service) ConfirmManualCriterion(req ConfirmManualCriterionRequest) (Acc
 	l0 := acceptanceSummaryFromView(view)
 	summary = &l0
 	trib.Acceptance = summary
+	trib.VerifyCommitSHA = req.CandidateSHA
+	trib.VerifyRan = true
 	trib.VerifyPassed = l0.AllRequiredPassed
+	if l0.AllRequiredPassed {
+		trib.VerifyExitCode = 0
+	} else {
+		trib.VerifyExitCode = 1
+	}
 	trib.UpdatedAt = s.now()
 	saveErr := saveTributaryRecord(tribDir, trib)
 	tribMu.Unlock()
@@ -521,18 +604,31 @@ func (s *Service) ReadAcceptanceCriterionLog(req ReadAcceptanceCriterionLogReque
 	if item.EvidenceRef == "" {
 		return out, nil
 	}
-	rec, stdout, stderr, loadErr := evidence.LoadCommandEvidence(acceptanceRoot(tribDir), item.EvidenceRef)
-	if loadErr != nil {
-		return AcceptanceCriterionLogView{}, appErr("evidence", "读取验收日志失败", loadErr.Error(), item.EvidenceRef, false)
+	switch item.Kind {
+	case workflow.CriterionKindCommand:
+		rec, stdout, stderr, loadErr := evidence.LoadCommandEvidence(acceptanceRoot(tribDir), item.EvidenceRef)
+		if loadErr != nil {
+			return AcceptanceCriterionLogView{}, appErr("evidence", "读取验收日志失败", loadErr.Error(), item.EvidenceRef, false)
+		}
+		out.Argv = rec.Argv
+		out.ExitCode = rec.ExitCode
+		out.CheckedAt = rec.CheckedAt
+		out.Stdout, out.Truncated = boundedAcceptanceLog(stdout)
+		stderrText, stderrTruncated := boundedAcceptanceLog(stderr)
+		out.Stderr = stderrText
+		out.Truncated = out.Truncated || stderrTruncated
+		return out, nil
+	case workflow.CriterionKindArtifact, workflow.CriterionKindManual:
+		rec, loadErr := evidence.LoadCriterionEvidence(acceptanceRoot(tribDir), item.EvidenceRef, item.Kind)
+		if loadErr != nil {
+			return AcceptanceCriterionLogView{}, appErr("evidence", "读取验收证据失败", loadErr.Error(), item.EvidenceRef, false)
+		}
+		out.Summary = rec.Summary
+		out.CheckedAt = rec.CheckedAt
+		return out, nil
+	default:
+		return out, nil
 	}
-	out.Argv = rec.Argv
-	out.ExitCode = rec.ExitCode
-	out.CheckedAt = rec.CheckedAt
-	out.Stdout, out.Truncated = boundedAcceptanceLog(stdout)
-	stderrText, stderrTruncated := boundedAcceptanceLog(stderr)
-	out.Stderr = stderrText
-	out.Truncated = out.Truncated || stderrTruncated
-	return out, nil
 }
 
 func (s *Service) syncConfluenceAcceptance(sessionID, tribID string, summary AcceptanceSummary) {

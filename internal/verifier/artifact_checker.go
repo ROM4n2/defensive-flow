@@ -13,6 +13,7 @@ import (
 
 	"github.com/bmatcuk/doublestar/v4"
 
+	"github.com/ROM4n2/defensive-flow/internal/evidence"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
@@ -182,6 +183,20 @@ func (c *ArtifactChecker) Check(ctx context.Context, criterion workflow.Criterio
 		if status == workflow.CriterionStatusPassed {
 			ev.Status = workflow.CriterionStatusPassed
 			ev.Summary = detail
+			ref, saveErr := evidence.SaveCriterionEvidence(eval.Root, evidence.CriterionEvidenceRecord{
+				Kind:         workflow.CriterionKindArtifact,
+				CriterionID:  criterion.ID,
+				CandidateSHA: eval.CandidateSHA,
+				SpecVersion:  eval.SpecVersion,
+				SpecSHA256:   eval.SpecSHA256,
+				Status:       workflow.CriterionStatusPassed,
+				Summary:      detail,
+				CheckedAt:    ev.CheckedAt,
+			})
+			if saveErr != nil {
+				return ev, fmt.Errorf("criterion %q: save artifact evidence: %w", criterion.ID, saveErr)
+			}
+			ev.EvidenceRef = ref
 			return ev, nil
 		}
 		reasons = append(reasons, detail)

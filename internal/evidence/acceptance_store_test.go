@@ -70,6 +70,27 @@ func storeTestEvidence(spec workflow.AcceptanceSpec, candSHA, id string, kind wo
 	}
 }
 
+func storeTestArtifactEvidence(t *testing.T, root string, spec workflow.AcceptanceSpec, candSHA, id string) workflow.CriterionEvidence {
+	t.Helper()
+	item := storeTestEvidence(spec, candSHA, id, workflow.CriterionKindArtifact, workflow.CriterionStatusPassed)
+	item.Summary = "artifact ok"
+	ref, err := SaveCriterionEvidence(root, CriterionEvidenceRecord{
+		Kind:         workflow.CriterionKindArtifact,
+		CriterionID:  id,
+		CandidateSHA: candSHA,
+		SpecVersion:  spec.SpecVersion,
+		SpecSHA256:   spec.SpecSHA256,
+		Status:       workflow.CriterionStatusPassed,
+		Summary:      item.Summary,
+		CheckedAt:    item.CheckedAt,
+	})
+	if err != nil {
+		t.Fatalf("save artifact evidence: %v", err)
+	}
+	item.EvidenceRef = ref
+	return item
+}
+
 func storeTestTable(spec workflow.AcceptanceSpec, candSHA string, items []workflow.CriterionEvidence) workflow.AcceptanceEvidenceTable {
 	summary := workflow.AggregateAcceptanceStatus(spec, items)
 	return workflow.AcceptanceEvidenceTable{
@@ -109,7 +130,7 @@ func setupReusableCommandEvidence(t *testing.T) (root string, spec workflow.Acce
 	}
 	cmd := storeTestEvidence(spec, storeTestCandSHA, "ac-tests", workflow.CriterionKindCommand, workflow.CriterionStatusPassed)
 	cmd.EvidenceRef = ref
-	artifact := storeTestEvidence(spec, storeTestCandSHA, "ac-artifact", workflow.CriterionKindArtifact, workflow.CriterionStatusPassed)
+	artifact := storeTestArtifactEvidence(t, root, spec, storeTestCandSHA, "ac-artifact")
 	if err := SaveAcceptanceTable(root, storeTestTable(spec, storeTestCandSHA, []workflow.CriterionEvidence{cmd, artifact})); err != nil {
 		t.Fatalf("save table: %v", err)
 	}
@@ -303,9 +324,25 @@ func TestUnsupportedSchemaVersionRejectedWithoutDiskWrites(t *testing.T) {
 func TestSpecVersionBumpKeepsHistoryButNotCurrentTable(t *testing.T) {
 	root := t.TempDir()
 	spec1 := saveTestSpec(t, root, storeTestAcceptanceSpec(1))
+	exit := 0
+	cmdRef, err := SaveCommandEvidence(root, CommandEvidenceRecord{
+		CriterionID:  "ac-tests",
+		CandidateSHA: storeTestCandSHA,
+		SpecVersion:  spec1.SpecVersion,
+		SpecSHA256:   spec1.SpecSHA256,
+		Argv:         []string{"go", "test", "./..."},
+		Status:       workflow.CriterionStatusPassed,
+		ExitCode:     &exit,
+		CheckedAt:    time.Date(2026, 12, 22, 11, 5, 0, 0, time.UTC),
+	}, []byte("ok\n"), []byte(""))
+	if err != nil {
+		t.Fatalf("save command evidence: %v", err)
+	}
+	cmd := storeTestEvidence(spec1, storeTestCandSHA, "ac-tests", workflow.CriterionKindCommand, workflow.CriterionStatusPassed)
+	cmd.EvidenceRef = cmdRef
 	items := []workflow.CriterionEvidence{
-		storeTestEvidence(spec1, storeTestCandSHA, "ac-tests", workflow.CriterionKindCommand, workflow.CriterionStatusPassed),
-		storeTestEvidence(spec1, storeTestCandSHA, "ac-artifact", workflow.CriterionKindArtifact, workflow.CriterionStatusPassed),
+		cmd,
+		storeTestArtifactEvidence(t, root, spec1, storeTestCandSHA, "ac-artifact"),
 	}
 	if err := SaveAcceptanceTable(root, storeTestTable(spec1, storeTestCandSHA, items)); err != nil {
 		t.Fatalf("save v1 table: %v", err)
@@ -411,7 +448,7 @@ func TestFindReusableCommandEvidenceMissesNonPassedCriterion(t *testing.T) {
 	}
 	cmd := storeTestEvidence(spec, storeTestCandSHA, "ac-tests", workflow.CriterionKindCommand, workflow.CriterionStatusFailed)
 	cmd.EvidenceRef = ref
-	artifact := storeTestEvidence(spec, storeTestCandSHA, "ac-artifact", workflow.CriterionKindArtifact, workflow.CriterionStatusPassed)
+	artifact := storeTestArtifactEvidence(t, root, spec, storeTestCandSHA, "ac-artifact")
 	if err := SaveAcceptanceTable(root, storeTestTable(spec, storeTestCandSHA, []workflow.CriterionEvidence{cmd, artifact})); err != nil {
 		t.Fatalf("save table: %v", err)
 	}
