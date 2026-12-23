@@ -114,7 +114,7 @@ export const AcceptanceSpecCard: React.FC<AcceptanceSpecCardProps> = ({
           const logBusy = logLoadingId === criterion.id;
           const canManual =
             criterion.kind === "manual" &&
-            status !== "passed" &&
+            evidence?.status === "pending_manual" &&
             canConfirmManual &&
             Boolean(onConfirmManual);
           const canLog = Boolean(onReadLog) && Boolean(evidence?.evidence_ref);
