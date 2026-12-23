@@ -22,7 +22,7 @@ type SuiteRequest struct {
 	CheckClean   func(ctx context.Context, treeDir, headSHA string) error
 }
 
-// SuiteEvaluator 按规约遍历检查器、复用同 (SHA, SpecVersion) 已验 command 日志并落盘证据表。
+// SuiteEvaluator 按规约遍历检查器、复用同 (SHA, SpecVersion) 已验 command 日志并构造待发布证据表。
 type SuiteEvaluator struct {
 	registry *CheckerRegistry
 	now      func() time.Time
@@ -117,7 +117,8 @@ func (e *SuiteEvaluator) evaluateWithRegistry(ctx context.Context, criterion wor
 	return ev, nil
 }
 
-// Evaluate 在独立检出上按规约逐条评估并原子落盘 (CandidateSHA, SpecVersion) 证据表。
+// Evaluate 在独立检出上逐条评估并返回待发布证据表。
+// 调用方必须完成检出清理后才可发布权威表；逐条证据可先保留供诊断。
 func (e *SuiteEvaluator) Evaluate(ctx context.Context, req SuiteRequest) (workflow.AcceptanceEvidenceTable, error) {
 	var zero workflow.AcceptanceEvidenceTable
 	if err := workflow.ValidateAcceptanceSpec(req.Spec); err != nil {
@@ -195,9 +196,6 @@ func (e *SuiteEvaluator) Evaluate(ctx context.Context, req SuiteRequest) (workfl
 		Items:             items,
 		AllRequiredPassed: summary.AllRequiredPassed,
 		Counts:            summary.Counts,
-	}
-	if err := evidence.SaveAcceptanceTable(req.Root, table); err != nil {
-		return zero, err
 	}
 	return table, nil
 }

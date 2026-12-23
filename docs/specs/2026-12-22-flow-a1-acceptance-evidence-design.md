@@ -13,7 +13,7 @@
 ### Happy Path（`<= 3` 步）
 
 1. **确认规约（派工前或交付前）**：用户在主河道或支流确认一份只读版本化 `AcceptanceSpec`（包含稳定条件 `ID`、通过标准描述、证据类型 `command` / `artifact` / `manual`）。未确认规约的支流继续走「轻量快通道」（明确标注无验收规约，绝不显示“已验收通过”）。
-2. **独立干净检出并逐条核验**：Builder 在隔离工作树产出候选 `CommitSHA` 后，后端经 `workspace.Session.Checkout` 创建独立干净 detached checkout，交由 `verifier.SuiteEvaluator` 逐条执行检查并将不可变结果写入证据表；Builder 无法修改已确认规约，也不得以自述充当证据。
+2. **独立干净检出并逐条核验**：Builder 在隔离工作树产出候选 `CommitSHA` 后，后端经 `workspace.Session.Checkout` 创建独立干净 detached checkout，交由 `verifier.SuiteEvaluator` 逐条执行检查并构造待发布证据表；协调层仅在独立检出成功清理后发布权威表，验收期间汇流持有同一互斥边界；Builder 无法修改已确认规约，也不得以自述充当证据。
 3. **渐进式披露审阅与人工闸门**：
    - **L0（河道表面）**：支流胶囊与汇流卡仅展示一行紧凑摘要（如 `规约 v1 · 3/4 通过 · 1 待人工`）。
    - **L1（点击展开）**：打开 `AcceptanceEvidenceDrawer`，逐条展示条件 `ID`、描述、证据类型徽章（`测试 / 产物 / 人工`）、状态（`passed` / `failed` / `unverified` / `pending_manual` / `blocked`）、绑定的 `CandidateSHA` 与 `SpecVersion`，并对 `manual` 项提供人工确认按钮。

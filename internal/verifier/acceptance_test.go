@@ -81,6 +81,10 @@ func evalSuite(t *testing.T, root, worktree string, saved workflow.AcceptanceSpe
 	if err != nil {
 		t.Fatalf("evaluate suite: %v", err)
 	}
+	// 模拟协调者完成清理后发布权威表，保留原测试的持久化校验。
+	if err := evidence.SaveAcceptanceTable(root, table); err != nil {
+		t.Fatalf("publish suite: %v", err)
+	}
 	return table
 }
 

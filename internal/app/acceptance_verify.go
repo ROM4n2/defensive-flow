@@ -149,18 +149,34 @@ func (s *Service) verifyTributaryAcceptance(ctx context.Context, mainRec Session
 		}
 		return co.CheckClean(cctx)
 	}
-	if _, evalErr := s.acceptanceEvaluator().Evaluate(ctx, verifier.SuiteRequest{
+	table, evalErr := s.acceptanceEvaluator().Evaluate(ctx, verifier.SuiteRequest{
 		Root:         root,
 		TributaryID:  trib.ID,
 		CandidateSHA: cand,
 		Spec:         spec,
 		WorktreeDir:  co.Dir,
 		CheckClean:   checkClean,
-	}); evalErr != nil {
+	})
+	if evalErr != nil {
 		if ctx.Err() != nil || errors.Is(evalErr, context.Canceled) {
 			return blockedView("cancelled")
 		}
 		return AcceptanceView{}, appErr("evidence", "验收执行失败", evalErr.Error(), root, false)
+	}
+	if cleanupErr := cleanupCheckout(); cleanupErr != nil {
+		blockErr := recordBlockedAcceptance(root, spec, *trib, "checkout cleanup failed: "+cleanupErr.Error())
+		refreshTributaryAcceptance(tribDir, trib)
+		if blockErr != nil {
+			return AcceptanceView{}, appErr("evidence", "清理独立验收检出失败且无法记录阻断证据", cleanupErr.Error()+"; "+blockErr.Error(), co.Dir, false)
+		}
+		return AcceptanceView{}, appErr("git", "清理独立验收检出失败", cleanupErr.Error(), co.Dir, false)
+	}
+	// 逐条检查完成不代表验收生命周期结束；成功清理后才发布权威表。
+	if ctx.Err() != nil {
+		return blockedView("cancelled")
+	}
+	if saveErr := evidence.SaveAcceptanceTable(root, table); saveErr != nil {
+		return AcceptanceView{}, appErr("evidence", "保存验收证据表失败", saveErr.Error(), root, false)
 	}
 	latestSpecs, listErr := evidence.ListAcceptanceSpecs(root)
 	if listErr != nil {
@@ -173,14 +189,6 @@ func (s *Service) verifyTributaryAcceptance(ctx context.Context, mainRec Session
 	if latest.SpecVersion != spec.SpecVersion || latest.SpecSHA256 != spec.SpecSHA256 {
 		return AcceptanceView{}, appErr("stale_gate", "验收期间规约版本已变更，请按当前规约重新验收",
 			fmt.Sprintf("verified v%d latest v%d", spec.SpecVersion, latest.SpecVersion), root, false)
-	}
-	if cleanupErr := cleanupCheckout(); cleanupErr != nil {
-		blockErr := recordBlockedAcceptance(root, spec, *trib, "checkout cleanup failed: "+cleanupErr.Error())
-		refreshTributaryAcceptance(tribDir, trib)
-		if blockErr != nil {
-			return AcceptanceView{}, appErr("evidence", "清理独立验收检出失败且无法记录阻断证据", cleanupErr.Error()+"; "+blockErr.Error(), co.Dir, false)
-		}
-		return AcceptanceView{}, appErr("git", "清理独立验收检出失败", cleanupErr.Error(), co.Dir, false)
 	}
 	view, err = buildAcceptanceView(tribDir, *trib, spec.SpecVersion)
 	if err != nil {

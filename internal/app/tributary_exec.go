@@ -677,6 +677,14 @@ func (s *Service) AbsorbTributaryToMain(sessionID, tribID string) (AbsorbTributa
 		return AbsorbTributaryResult{}, err
 	}
 
+	// 验收进行中（包括清理阶段）即使存在旧的通过表也不得汇流。
+	// 先取得与验收及人工确认共享的锁，再读取权威状态。
+	release, _, lockErr := s.acquireAcceptanceVerifyLock(context.Background(), sessionID, tribID, tribDir, "try")
+	if lockErr != nil {
+		return AbsorbTributaryResult{}, lockErr
+	}
+	defer release()
+
 	tribMu := s.sessionFileMu(tributaryRuntimeKey(sessionID, tribID))
 	tribMu.Lock()
 	trib, err := loadTributaryRecord(tribDir)
