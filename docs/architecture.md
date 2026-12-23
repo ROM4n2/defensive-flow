@@ -1,0 +1,106 @@
+# 架构与模块化宪章（Architecture & Modularity Charter）
+
+> 基准日期：`2026-12-22` | 定位：`dfs-flow` 模块分层、领域结构/接口归属、扩展插槽、反上帝文件预算与 ADR/SPEC 前置门禁的**单一真源（SSOT）**。
+>
+> **强制约定**：后续任何会话在起草 **ADR、SPEC 或跨模块计划** 前，必须先阅读本文与 [docs/research/README.md](research/README.md)，不得重复推导或绕开已锁定的分层与接口边界。
+
+## 1. 五层单向依赖 DAG
+
+所有生产代码严格遵守自上而下的五层单向依赖；`internal/arch_test.go` 静态守护依赖 DAG、`os/exec` 唯一出口与 M6 退场护栏，`internal/frontend_css_test.go` 静态守护前端根视口与 CSS 契约。
+
+```mermaid
+flowchart TD
+    L4["L4 表现层: desktop/frontend/src (React 19 + Hooks + 渐进式组件)"]
+    L3C["L3 入口层: cmd/dfs-flow (CLI wb --json Envelope v1)"]
+    L3D["L3 入口层: desktop/bridge (Wails v3 薄适配层)"]
+    L2["L2 编排层: internal/app (Dependencies Ports 注入与用例编排)"]
+    L1P["L1 叶子层: internal/proc (受控子进程 / Job Object)"]
+    L1W["L1 叶子层: internal/workspace (Git 探测 / Worktree / Diff / Graph)"]
+    L1E["L1 叶子层: internal/evidence (Canonical JSON / SHA-256 证据存储)"]
+    L1V["L1 叶子层: internal/verifier (独立验收器 / CriterionChecker 注册表)"]
+    L1X["L1 叶子层: internal/executor (ACP / CLI 会话运行时与权限策略)"]
+    L0["L0 纯值层: internal/workflow (零 I/O 纯值类型与校验规则)"]
+
+    L4 --> L3D
+    L3C --> L2
+    L3D --> L2
+    L3C --> L0
+    L3D --> L0
+    L2 --> L1P
+    L2 --> L1W
+    L2 --> L1E
+    L2 --> L1V
+    L2 --> L1X
+    L2 --> L0
+    L1V --> L1P
+    L1V --> L1E
+    L1V --> L0
+    L1E --> L0
+    L1W --> L0
+    L1X --> L1P
+    L1X --> L0
+```
+
+> **静态机械护栏**：
+> - `internal/arch_test.go`：禁止 `cmd/dfs-flow` 与 `desktop/bridge` 导入任何 L1 叶子包；禁止 L1 叶子包反向导入 `internal/app`；禁止 `internal/workflow` 引入 I/O 包；业务包仅 `internal/proc` 可导入 `os/exec`；禁止未审视的根 `go.mod` `replace` 与 M6 退场文件回归。
+> - `internal/frontend_css_test.go`：守护 `app-root` / `shell` / `shell-group` / `panel-sep` 根视口锁与 JSX `className` ↔ CSS `.class` 一致性。
+
+## 2. 核心 Struct 与接口 Port 归属矩阵（SSOT）
+
+| 分层 / 包 | 既有核心文件与主要类型 | Wave 1–2 预留增量文件 | 业务解耦硬边界 |
+| --- | --- | --- | --- |
+| **L0 `internal/workflow`** | `workflow.go`（`Role`、`Task`、`VerifySpec`、`ReviewReport`、`Key`、`Report`、`ValidateTask`） | `acceptance.go`（A1：`AcceptanceSpec`、`CriterionSpec`、`CriterionEvidence`、`AcceptanceEvidenceTable`、`ValidateAcceptanceSpec`、`AggregateAcceptanceStatus`）；`checkpoint.go`（B1）；`snapshot.go`（B3） | 纯内存零 I/O，仅允许标准库纯包；所有跨层枚举与校验规则在此唯一定义 |
+| **L1 `internal/proc`** | `proc.go`、`proc_windows.go`、`proc_unix.go`、`stream.go`（`Runner`、`Starter`、`Process`、`Spec`） | 按 B2/C2 实测需求增补最小接口，不承载业务语义 | 唯一 `os/exec` 出口；Job Object 仅负责进程树回收，**不宣称为硬内存沙箱**（见 CLI #48） |
+| **L1 `internal/workspace`** | `types.go`、`git.go`、`diff.go`、`graph.go`、`working_tree.go`（`Manager`、`Session`、`Checkout`、`CheckClean`、`DiffResult`） | `ownership.go`（B1：只读核对 attempt worktree 与候选 SHA 归属） | 不感知 `AcceptanceSpec`、会话 UI 或审批闸门；仅处理 Git 仓库与隔离工作树 |
+| **L1 `internal/evidence`** | `evidence.go`、`task.go`、`events.go`（`Detail`、`Result`、`WriteCanonicalJSON`、`DecodeCanonical`、`Sum`） | `acceptance_store.go`（A1：版本化规约与证据表不可变落盘、严格拒绝未知未来 `schema_version`、同 `(SHA, SpecVersion)` 复用索引） | 只负责规范化编码、摘要与防篡改校验，不执行子进程或 Git 命令 |
+| **L1 `internal/verifier`** | `verifier.go`、`command.go`、`gotest.go`（`Verifier`、`CommandVerifier`、`GoTestVerifier`） | `criterion.go`、`command_checker.go`、`artifact_checker.go`、`suite_evaluator.go`（A1：`CriterionChecker` 插件接口与注册表） | 不感知 `Session`/`Tributary` 或调用 Git；干净检出目录由 L2 经 `workspace.Session.Checkout` 传入 |
+| **L1 `internal/executor`** | `executor.go`、`session_runtime.go`、`acp.go`、`acp_containment.go`、`policy.go`、`stream.go`、`claude.go`、`codex.go`（`AgentProfile`、`SessionRuntime`、`StreamEvent`） | `strict_guard.go`、`env_sanitize.go`（B2）；`lifecycle.go`（B3：ACP/CLI 归一化生命周期事件） | 不读写会话/支流元数据，不裁定验收通过或失败 |
+| **L2 `internal/app`** | `service.go`、`types.go`、`session.go`、`tributary.go`、`tributary_exec.go`、`tributary_dispatch.go`、`coordinator_mcp.go`、`fsutil.go`、`extensions.go`、`hooks.go`、`detector.go`、`terminal.go` | `acceptance.go`、`acceptance_verify.go`（A1）；`checkpoint.go`（B1）；`snapshot.go`（B3） | 经 `Dependencies` Ports 组合 L1 叶子包；禁止将新子系统逻辑堆入既有大文件 |
+| **L3 `cmd/dfs-flow`、`desktop/bridge`** | `wb.go`、`main.go`；`service.go`、`session.go`、`tributary.go`、`workbench_ext.go` | `bridge/acceptance.go`（A1）；`wb.go` 只读验收子命令 | 仅依赖 `internal/app` 与 `internal/workflow`，禁穿透 L1；不自行计算闸门或通过状态 |
+| **L4 `desktop/frontend/src`** | `App.tsx`、`CoordinatorChat.tsx`、`RightInspector.tsx`、`DiffViewerTab.tsx`、`ConfluenceCardView.tsx`、`hooks/` | `hooks/useAcceptanceEvidence.ts`、`components/AcceptanceSpecCard.tsx`、`components/AcceptanceEvidenceDrawer.tsx`（A1） | 只负责渲染与动作派发，**不自算验收通过与否或审批资格** |
+
+## 3. 扩展插槽注册表（Extension Slots）
+
+新增执行器、检查器、面板、生命周期钩子或终端能力时，**必须经下列插槽接入**，禁止在核心编排里堆砌 `switch` 上帝分支：
+
+| 插槽 / 注册表 | 所属包 | 职责 | 接入规则 |
+| --- | --- | --- | --- |
+| `verifier.CriterionChecker`（Wave 1 新增） | `internal/verifier` | 逐条验收判定（`command` / `artifact` / 预留只读 `formal_proof`） | 新检查类型实现接口并注册进 `SuiteEvaluator`，不修改调度循环 |
+| `executor.ProfileRegistry` | `internal/executor` | 异构 Agent 执行器与角色能力注册 | 按 `AgentProfile` 与 `PermissionMode` 接入，保持 Fail-Closed |
+| `app.WorkbenchExtensionRegistry` | `internal/app` | 声明式工作台面板与命令贡献点 | 遵循 ADR-0009，前后端按贡献点驱动 |
+| `app.LifecycleHook` | `internal/app` | 河道与任务生命周期事件观察钩子 | 只读事件负载，严禁污染外部 Agent 全局配置或模型提示词 |
+| `app.RepoDetector` | `internal/app` | 仓库技术栈探测与推荐验证命令 | 新语言探测器独立文件注册，不侵入 `Service` |
+| `app.TerminalPort` / `InteractiveTerminalPlugin` | `internal/app` | 外部终端打开与条件触发的 ConPTY 交互终端插件 | P2 `C2 / #16` 触发时经此插槽接入，不改核心编排 |
+
+## 4. 反上帝文件行数预算与监控清单（`2026-12-22` 实测）
+
+- **软预算**：新建或重构后的 Go 业务文件建议 `<= 450` 行；React `.tsx` 组件建议 `<= 350` 行。接近上限时按内聚职责拆分为同包兄弟文件或独立 hook。
+- **当前监控清单（严禁继续堆入新子系统逻辑）**：
+
+| 文件 | 实测行数 | 约束动作 |
+| --- | ---: | --- |
+| `internal/app/tributary_exec.go` | 708 | A1 起仅通过窄方法委托 `acceptance_verify.go`，顺手抽离验证职责，禁止继续膨胀 |
+| `internal/app/session.go` | 667 | B1/B3 分别落在独立 `checkpoint.go` / `snapshot.go`，不往 `session.go` 堆状态机 |
+| `desktop/frontend/src/components/CoordinatorChat.tsx` | 654 | A1 卡片与抽屉独立为 `AcceptanceSpecCard.tsx` / `AcceptanceEvidenceDrawer.tsx` |
+| `desktop/frontend/src/App.tsx` | 464 | 新异步状态一律抽入 `desktop/frontend/src/hooks/`，不在 `App.tsx` 内联业务状态 |
+
+## 5. 渐进式披露契约
+
+- **产品界面三层披露**：
+  - **L0（默认河道表面）**：快通道支流保持极简静默；带规约支流仅展示一行紧凑汇总徽章（如 `规约 v1 · 3/4 通过 · 1 待人工`），未全满足前绝不显示“验收通过”。
+  - **L1（点击展开）**：抽屉/面板内展示逐条条件清单（稳定 ID、通过条件、证据类型徽章 `测试 / 产物 / 人工`、当前状态、人工确认按钮、绑定的 SHA 与规约版本）。
+  - **L2（按需深钻）**：点击单条条件再按需加载干净检出 SHA、命令 argv、有界 stdout/stderr 日志或产物校验详情。
+- **文档知识库两层披露**：
+  - **L0（路由入口）**：本文与 [docs/research/README.md](research/README.md) 提供精炼索引与边界摘要。
+  - **L1（详情落盘）**：按主题拆分至 `docs/adr/NNNN-*.md`、`docs/specs/YYYY-MM-DD-*.md` 与 `docs/research/NN-*.md`，避免单文件膨胀和跨会话重复调研。
+
+## 6. ADR / SPEC 立项前置六点模块化核查表
+
+每次起草 ADR、SPEC 或跨模块 `dfs-plan` 前，逐项确认：
+
+1. **DAG 与叶子正交**：改动是否严守 5 层单向依赖？L1 叶子包之间是否零业务耦合、零反向依赖 `internal/app`？
+2. **反上帝文件预算**：是否避免了往第 4 节监控清单文件堆逻辑？新增文件是否控制在 Go `<= 450` 行 / TSX `<= 350` 行以内？
+3. **扩展插槽复用**：是否优先复用第 3 节既有插槽与注册表，而非新增大段 `switch` 硬分支？
+4. **业务逻辑解耦**：单一判定规则是否只有唯一真源（L0/L1/L2）？入口层（CLI/bridge）与 UI 是否只做透传与渲染？
+5. **渐进式披露**：默认视图是否静默克制，复杂明细是否按 L0 → L1 → L2 按需展开？
+6. **开源复用前置门禁**：协议、解析、glob 或 UI 复杂组件是否先查 [docs/research/README.md](research/README.md) 并完成 OSS 复用核查？

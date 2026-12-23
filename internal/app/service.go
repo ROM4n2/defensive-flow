@@ -17,25 +17,26 @@ import (
 
 // Service 封装河道工作台全部读写用例，CLI 与桌面端共同调用。
 type Service struct {
-	workspaces   workspace.Manager
-	profiles     *executor.ProfileRegistry
-	invoker      executor.Invoker
-	sessions     executor.SessionRuntime
-	sessionsDir  string
-	sessionLocks sync.Map
-	sessionMCPs  sync.Map
-	verifiers    verifier.Verifier
-	proc         proc.Runner
-	starter      proc.Starter
-	indexStore   RunIndexStore
-	agentStore   AgentConfigStore
-	diagLog      DiagLogStore
-	terminal     TerminalPort
-	detectors    []RepoDetector
-	extensions   *WorkbenchExtensionRegistry
-	hooks        []LifecycleHook
-	now          func() time.Time
-	diffTimeout  time.Duration
+	workspaces     workspace.Manager
+	profiles       *executor.ProfileRegistry
+	invoker        executor.Invoker
+	sessions       executor.SessionRuntime
+	sessionsDir    string
+	sessionLocks   sync.Map
+	sessionMCPs    sync.Map
+	verifiers      verifier.Verifier
+	acceptanceEval *verifier.SuiteEvaluator
+	proc           proc.Runner
+	starter        proc.Starter
+	indexStore     RunIndexStore
+	agentStore     AgentConfigStore
+	diagLog        DiagLogStore
+	terminal       TerminalPort
+	detectors      []RepoDetector
+	extensions     *WorkbenchExtensionRegistry
+	hooks          []LifecycleHook
+	now            func() time.Time
+	diffTimeout    time.Duration
 }
 
 // NewService 使用默认生产适配器创建共享应用服务。
@@ -73,6 +74,10 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 	if ver == nil {
 		ver = verifier.NewRouter(runner)
 	}
+	accEval := deps.AcceptanceEvaluator
+	if accEval == nil {
+		accEval = verifier.NewSuiteEvaluator(runner)
+	}
 	idxStore := deps.IndexStore
 	if idxStore == nil {
 		idxStore = NewFileRunIndexStore("")
@@ -98,23 +103,24 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 		extensions = DefaultWorkbenchExtensionRegistry()
 	}
 	svc := &Service{
-		workspaces:  ws,
-		profiles:    profiles,
-		invoker:     inv,
-		sessions:    sessRT,
-		sessionsDir: strings.TrimSpace(deps.SessionsDir),
-		verifiers:   ver,
-		proc:        runner,
-		starter:     starter,
-		indexStore:  idxStore,
-		agentStore:  agentStore,
-		diagLog:     diagLog,
-		terminal:    terminal,
-		detectors:   detectors,
-		extensions:  extensions,
-		hooks:       deps.Hooks,
-		now:         func() time.Time { return time.Now().UTC() },
-		diffTimeout: defaultDiffTimeout,
+		workspaces:     ws,
+		profiles:       profiles,
+		invoker:        inv,
+		sessions:       sessRT,
+		sessionsDir:    strings.TrimSpace(deps.SessionsDir),
+		verifiers:      ver,
+		acceptanceEval: accEval,
+		proc:           runner,
+		starter:        starter,
+		indexStore:     idxStore,
+		agentStore:     agentStore,
+		diagLog:        diagLog,
+		terminal:       terminal,
+		detectors:      detectors,
+		extensions:     extensions,
+		hooks:          deps.Hooks,
+		now:            func() time.Time { return time.Now().UTC() },
+		diffTimeout:    defaultDiffTimeout,
 	}
 	svc.hydrateCustomAgents()
 	return svc

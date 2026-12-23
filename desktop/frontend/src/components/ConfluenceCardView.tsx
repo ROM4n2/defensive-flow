@@ -8,14 +8,17 @@ import {
   GitBranch,
   Loader2,
   Play,
+  ShieldCheck,
   Sparkles,
   Terminal,
   Waves
 } from "lucide-react";
 import type { ConfluenceCard } from "../types";
+import { AcceptanceEvidenceDrawer } from "./AcceptanceEvidenceDrawer";
 
 export interface ConfluenceCardViewProps {
   card: ConfluenceCard;
+  sessionId?: string;
   onDiveIn: (tribId: string) => void;
   onAbsorb: (tribId: string) => Promise<boolean>;
   onInspectDiff: (card: ConfluenceCard) => void;
@@ -32,6 +35,7 @@ const TIER_META: Record<string, { label: string; cls: string }> = {
 
 export const ConfluenceCardView: React.FC<ConfluenceCardViewProps> = ({
   card,
+  sessionId,
   onDiveIn,
   onAbsorb,
   onInspectDiff,
@@ -40,10 +44,17 @@ export const ConfluenceCardView: React.FC<ConfluenceCardViewProps> = ({
   onCopyText
 }) => {
   const [busyKey, setBusyKey] = useState<string>("");
+  const [showAcceptance, setShowAcceptance] = useState(false);
   const meta = TIER_META[card.tier] ?? { label: card.tier || "汇流", cls: "tier-l0" };
   const totalAdd = (card.files ?? []).reduce((acc, f) => acc + f.additions, 0);
   const totalDel = (card.files ?? []).reduce((acc, f) => acc + f.deletions, 0);
   const shortSHA = card.commit_sha ? card.commit_sha.slice(0, 8) : "";
+  const acceptance = card.acceptance;
+  const acceptanceBadgeClass = acceptance?.all_required_passed
+    ? "ok"
+    : acceptance?.has_evidence
+      ? "warn"
+      : "muted";
 
   const runAction = async (key: string, fn: () => Promise<boolean>) => {
     if (busyKey) return;
@@ -77,6 +88,14 @@ export const ConfluenceCardView: React.FC<ConfluenceCardViewProps> = ({
           {card.verify_ran && (
             <span className={card.verify_passed ? "verify-ok" : "verify-bad"}>
               {card.verify_passed ? "验证通过" : `验证失败(${card.verify_exit_code})`}
+            </span>
+          )}
+          {acceptance && (
+            <span
+              className={`acceptance-badge ${acceptanceBadgeClass}`}
+              title={acceptance.gate_reason || acceptance.label}
+            >
+              {acceptance.label}
             </span>
           )}
         </div>
@@ -145,6 +164,17 @@ export const ConfluenceCardView: React.FC<ConfluenceCardViewProps> = ({
           </button>
         )}
 
+        {sessionId && acceptance && (
+          <button
+            className="btn sm"
+            type="button"
+            onClick={() => setShowAcceptance(true)}
+          >
+            <ShieldCheck size={12} />
+            <span>验收详情</span>
+          </button>
+        )}
+
         {card.worktree_dir && (
           <button
             className="btn sm"
@@ -179,6 +209,15 @@ export const ConfluenceCardView: React.FC<ConfluenceCardViewProps> = ({
           </button>
         )}
       </div>
+
+      {showAcceptance && sessionId && (
+        <AcceptanceEvidenceDrawer
+          sessionId={sessionId}
+          tributaryId={card.tributary_id}
+          title={card.title}
+          onClose={() => setShowAcceptance(false)}
+        />
+      )}
     </div>
   );
 };

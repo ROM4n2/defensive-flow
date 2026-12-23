@@ -754,3 +754,28 @@
   height: 24px;
   flex-shrink: 0;
 }
+
+/* FLOW-A1 河道胶囊上的 L0 验收紧凑徽标 */
+.river-chip-acc {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 99px;
+  border: 1px solid rgba(25, 35, 45, 0.14);
+  background: rgba(255, 255, 255, 0.8);
+  font-size: 10px;
+  line-height: 1.4;
+  color: #57606a;
+  white-space: nowrap;
+}
+.river-chip-acc.ok {
+  border-color: rgba(26, 127, 55, 0.35);
+  background: rgba(26, 127, 55, 0.10);
+  color: #1a7f37;
+}
+.river-chip-acc.warn {
+  border-color: rgba(154, 103, 0, 0.35);
+  background: rgba(154, 103, 0, 0.10);
+  color: #9a6700;
+}
+.river-chip-acc.muted { color: #8b949e; }

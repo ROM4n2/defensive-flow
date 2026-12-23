@@ -27,6 +27,26 @@ function tierShortLabel(t: TributarySummary): string {
   return "";
 }
 
+function acceptanceShortLabel(t: TributarySummary): string {
+  const acc = t.acceptance;
+  if (!acc?.has_spec) return "";
+  if (!acc.has_evidence) return `验收 v${acc.spec_version ?? "?"} 未验证`;
+  const total =
+    acc.counts.passed +
+    acc.counts.failed +
+    acc.counts.unverified +
+    acc.counts.pending_manual +
+    acc.counts.blocked;
+  return `验收 ${acc.counts.passed}/${total}`;
+}
+
+function acceptanceBadgeClass(t: TributarySummary): string {
+  const acc = t.acceptance;
+  if (acc?.all_required_passed) return "ok";
+  if (acc?.has_evidence) return "warn";
+  return "muted";
+}
+
 /**
  * 形态甲顶部极简「河道地图条」：
  * - 单一真源来自 SessionView.tributaries 与 tributary:updated 实时推送。
@@ -65,6 +85,14 @@ export const RiverStreamMap: React.FC<RiverStreamMapProps> = ({
               <span className={tierDotClass(t)} />
               <span className="river-chip-title truncate">{t.title}</span>
               {badge && <span className="river-chip-badge">{badge}</span>}
+              {t.acceptance?.has_spec && (
+                <span
+                  className={`river-chip-acc ${acceptanceBadgeClass(t)}`}
+                  title={t.acceptance.label}
+                >
+                  {acceptanceShortLabel(t)}
+                </span>
+              )}
             </button>
           );
         })}

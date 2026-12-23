@@ -201,6 +201,7 @@ func (s *Service) StartTributary(ctx context.Context, req StartTributaryRequest)
 		VerifyPassed:       trib.VerifyPassed,
 		VerifyExitCode:     trib.VerifyExitCode,
 		Absorbed:           trib.Absorbed,
+		Acceptance:         trib.Acceptance,
 		DurationMs:         card.DurationMs,
 	}
 	if verifyCard != nil {
@@ -377,9 +378,7 @@ func (s *Service) executeTributaryTurn(
 			trib.SystemicSuggestion = sugg
 		}
 		if !skipAutoVerify && !card.NoEdit && errText == "" {
-			vCtx, cancelV := context.WithTimeout(context.WithoutCancel(ctx), defaultVerifyTimeout)
-			vCard, _ := s.runTributaryVerifyCommand(vCtx, mainRec.Repo, trib.LatestCommitSHA, verifyCmd)
-			cancelV()
+			vCard := s.autoVerifyTributaryTurn(ctx, mainRec, trib, tribDir, verifyCmd)
 			if vCard != nil {
 				verifyCard = vCard
 				applyTributaryVerification(trib, vCard)
@@ -404,7 +403,7 @@ func (s *Service) executeTributaryTurn(
 		trib.TierReason = reason
 	}
 
-	_ = tribDir
+	refreshTributaryAcceptance(tribDir, trib)
 	msg := SessionMessage{
 		ID:           assistantID,
 		Sender:       "assistant",
@@ -441,6 +440,7 @@ func (s *Service) InspectTributary(sessionID, tribID string) (TributaryView, err
 		return TributaryView{}, err
 	}
 	rec.MessageCount = len(msgs)
+	refreshTributaryAcceptance(tribDir, &rec)
 	return TributaryView{
 		Tributary:     rec,
 		Messages:      msgs,
@@ -677,12 +677,24 @@ func (s *Service) AbsorbTributaryToMain(sessionID, tribID string) (AbsorbTributa
 		return AbsorbTributaryResult{}, err
 	}
 
+	// 验收进行中（包括清理阶段）即使存在旧的通过表也不得汇流。
+	// 先取得与验收及人工确认共享的锁，再读取权威状态。
+	release, _, lockErr := s.acquireAcceptanceVerifyLock(context.Background(), sessionID, tribID, tribDir, "try")
+	if lockErr != nil {
+		return AbsorbTributaryResult{}, lockErr
+	}
+	defer release()
+
 	tribMu := s.sessionFileMu(tributaryRuntimeKey(sessionID, tribID))
 	tribMu.Lock()
 	trib, err := loadTributaryRecord(tribDir)
 	if err != nil {
 		tribMu.Unlock()
 		return AbsorbTributaryResult{}, err
+	}
+	if gateErr := enforceAbsorbAcceptanceGate(tribDir, &trib); gateErr != nil {
+		tribMu.Unlock()
+		return AbsorbTributaryResult{}, gateErr
 	}
 	trib.Absorbed = true
 	trib.UpdatedAt = s.now()

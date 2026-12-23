@@ -1,11 +1,15 @@
 import { Call, Events } from "@wailsio/runtime";
 import type {
   AbsorbTributaryResponse,
+  AcceptanceLogResponse,
+  AcceptanceResponse,
   AgentProfile,
   AgentsCatalogResponse,
   AgentsResponse,
   CancelResponse,
   CommitDetailResponse,
+  ConfirmAcceptanceSpecRequest,
+  ConfirmManualCriterionRequest,
   CreateSessionRequest,
   DiagLogAckResponse,
   DiagLogEntry,
@@ -17,11 +21,13 @@ import type {
   ExtensionsResponse,
   FileContentResponse,
   GitGraphResponse,
+  InspectAcceptanceRequest,
   LaunchBranchProposalRequest,
   OpenTerminalRequest,
   PathResponse,
   ProjectResponse,
   ProjectsResponse,
+  ReadAcceptanceCriterionLogRequest,
   ReadFileRequest,
   RepoDiffRequest,
   RepoResponse,
@@ -44,6 +50,7 @@ import type {
   TributaryResponse,
   TributaryView,
   UpdateSettingsRequest,
+  VerifyTributaryAcceptanceRequest,
   WorkingTreeDiffRequest,
   WorkingTreeDiffResponse,
   WorkspaceFilesRequest,
@@ -147,6 +154,16 @@ export const workbenchApi = {
     invoke<CancelResponse>("CancelTributaryTurn", sessionId, tribId),
   runTributaryVerify: (req: RunTributaryVerifyRequest) =>
     invoke<RunTributaryVerifyResponse>("RunTributaryVerify", req),
+  inspectAcceptance: (req: InspectAcceptanceRequest) =>
+    invoke<AcceptanceResponse>("InspectAcceptance", req),
+  confirmAcceptanceSpec: (req: ConfirmAcceptanceSpecRequest) =>
+    invoke<AcceptanceResponse>("ConfirmAcceptanceSpec", req),
+  verifyTributaryAcceptance: (req: VerifyTributaryAcceptanceRequest) =>
+    invoke<AcceptanceResponse>("VerifyTributaryAcceptance", req),
+  confirmManualCriterion: (req: ConfirmManualCriterionRequest) =>
+    invoke<AcceptanceResponse>("ConfirmManualCriterion", req),
+  readAcceptanceCriterionLog: (req: ReadAcceptanceCriterionLogRequest) =>
+    invoke<AcceptanceLogResponse>("ReadAcceptanceCriterionLog", req),
   absorbTributaryToMain: (sessionId: string, tribId: string) =>
     invoke<AbsorbTributaryResponse>("AbsorbTributaryToMain", sessionId, tribId),
   launchBranchProposal: (req: LaunchBranchProposalRequest) =>

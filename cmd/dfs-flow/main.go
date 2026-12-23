@@ -11,13 +11,18 @@ import (
 )
 
 func main() {
-	if err := execute(os.Args[1:], os.Stdout); err != nil {
+	os.Exit(runCLIWithService(os.Args[1:], os.Stdout, os.Stderr, app.NewService()))
+}
+
+func runCLIWithService(args []string, out, errOut io.Writer, svc *app.Service) int {
+	if err := executeWithService(args, out, svc); err != nil {
 		var silent silentExitError
 		if !errors.As(err, &silent) {
-			fmt.Fprintln(os.Stderr, err)
+			fmt.Fprintln(errOut, err)
 		}
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 func execute(args []string, out io.Writer) error {

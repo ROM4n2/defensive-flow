@@ -55,19 +55,20 @@ type DiffView struct {
 
 // Dependencies 定义 app.Service 可注入的底层插槽依赖。
 type Dependencies struct {
-	Workspaces    workspace.Manager
-	Profiles      *executor.ProfileRegistry
-	Invoker       executor.Invoker
-	Sessions      executor.SessionRuntime
-	SessionsDir   string
-	Verifiers     verifier.Verifier
-	Proc          proc.Runner
-	Starter       proc.Starter
-	IndexStore    RunIndexStore
-	AgentStore    AgentConfigStore
-	DiagLog       DiagLogStore
-	Terminal      TerminalPort
-	RepoDetectors []RepoDetector
-	Extensions    *WorkbenchExtensionRegistry
-	Hooks         []LifecycleHook
+	Workspaces          workspace.Manager
+	Profiles            *executor.ProfileRegistry
+	Invoker             executor.Invoker
+	Sessions            executor.SessionRuntime
+	SessionsDir         string
+	Verifiers           verifier.Verifier
+	AcceptanceEvaluator *verifier.SuiteEvaluator
+	Proc                proc.Runner
+	Starter             proc.Starter
+	IndexStore          RunIndexStore
+	AgentStore          AgentConfigStore
+	DiagLog             DiagLogStore
+	Terminal            TerminalPort
+	RepoDetectors       []RepoDetector
+	Extensions          *WorkbenchExtensionRegistry
+	Hooks               []LifecycleHook
 }

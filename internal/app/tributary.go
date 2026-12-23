@@ -34,55 +34,59 @@ const (
 
 // TributaryRecord 描述持久化在 <sessionsDir>/<sessionID>/tributaries/<tribID>/tributary.json 中的支流元数据。
 type TributaryRecord struct {
-	SchemaVersion      int       `json:"schema_version"`
-	ID                 string    `json:"id"`
-	SessionID          string    `json:"session_id"`
-	Title              string    `json:"title"`
-	Brief              string    `json:"brief"`
-	WorkerProfile      string    `json:"worker_profile"`
-	Status             string    `json:"status"` // "running" | "completed" | "needs_attention" | "cancelled" | "error"
-	ConfluenceTier     string    `json:"confluence_tier,omitempty"`
-	TierReason         string    `json:"tier_reason,omitempty"`
-	SystemicSuggestion string    `json:"systemic_suggestion,omitempty"`
-	Summary            string    `json:"summary,omitempty"`
-	WorktreePath       string    `json:"worktree_path,omitempty"`
-	WorktreeBranch     string    `json:"worktree_branch,omitempty"`
-	BaseSHA            string    `json:"base_sha,omitempty"`
-	LatestCommitSHA    string    `json:"latest_commit_sha,omitempty"`
-	ChangedFilesCount  int       `json:"changed_files_count,omitempty"`
-	NoEdit             bool      `json:"no_edit,omitempty"`
-	VerifyCommitSHA    string    `json:"verify_commit_sha,omitempty"`
-	VerifyRan          bool      `json:"verify_ran,omitempty"`
-	VerifyPassed       bool      `json:"verify_passed,omitempty"`
-	VerifyExitCode     int       `json:"verify_exit_code,omitempty"`
-	VerifyFailCount    int       `json:"verify_fail_count,omitempty"`
-	Absorbed           bool      `json:"absorbed,omitempty"`
-	MessageCount       int       `json:"message_count"`
-	TurnCount          int       `json:"turn_count"`
-	CreatedAt          time.Time `json:"created_at"`
-	UpdatedAt          time.Time `json:"updated_at"`
+	SchemaVersion              int                `json:"schema_version"`
+	ID                         string             `json:"id"`
+	SessionID                  string             `json:"session_id"`
+	Title                      string             `json:"title"`
+	Brief                      string             `json:"brief"`
+	WorkerProfile              string             `json:"worker_profile"`
+	Status                     string             `json:"status"` // "running" | "completed" | "needs_attention" | "cancelled" | "error"
+	ConfluenceTier             string             `json:"confluence_tier,omitempty"`
+	TierReason                 string             `json:"tier_reason,omitempty"`
+	SystemicSuggestion         string             `json:"systemic_suggestion,omitempty"`
+	Summary                    string             `json:"summary,omitempty"`
+	WorktreePath               string             `json:"worktree_path,omitempty"`
+	WorktreeBranch             string             `json:"worktree_branch,omitempty"`
+	BaseSHA                    string             `json:"base_sha,omitempty"`
+	LatestCommitSHA            string             `json:"latest_commit_sha,omitempty"`
+	ChangedFilesCount          int                `json:"changed_files_count,omitempty"`
+	NoEdit                     bool               `json:"no_edit,omitempty"`
+	VerifyCommitSHA            string             `json:"verify_commit_sha,omitempty"`
+	VerifyRan                  bool               `json:"verify_ran,omitempty"`
+	VerifyPassed               bool               `json:"verify_passed,omitempty"`
+	VerifyExitCode             int                `json:"verify_exit_code,omitempty"`
+	VerifyFailCount            int                `json:"verify_fail_count,omitempty"`
+	Absorbed                   bool               `json:"absorbed,omitempty"`
+	Acceptance                 *AcceptanceSummary `json:"acceptance,omitempty"`
+	AcceptanceConfirmedVersion int                `json:"acceptance_confirmed_version,omitempty"`
+	AcceptanceConfirmedSHA256  string             `json:"acceptance_confirmed_sha256,omitempty"`
+	MessageCount               int                `json:"message_count"`
+	TurnCount                  int                `json:"turn_count"`
+	CreatedAt                  time.Time          `json:"created_at"`
+	UpdatedAt                  time.Time          `json:"updated_at"`
 }
 
 // TributarySummary 用于河道地图条与 @ 引用补全的轻量支流摘要。
 type TributarySummary struct {
-	ID                 string    `json:"id"`
-	SessionID          string    `json:"session_id"`
-	Title              string    `json:"title"`
-	WorkerProfile      string    `json:"worker_profile"`
-	Status             string    `json:"status"`
-	ConfluenceTier     string    `json:"confluence_tier,omitempty"`
-	TierReason         string    `json:"tier_reason,omitempty"`
-	SystemicSuggestion string    `json:"systemic_suggestion,omitempty"`
-	Summary            string    `json:"summary,omitempty"`
-	WorktreePath       string    `json:"worktree_path,omitempty"`
-	WorktreeBranch     string    `json:"worktree_branch,omitempty"`
-	LatestCommitSHA    string    `json:"latest_commit_sha,omitempty"`
-	ChangedFilesCount  int       `json:"changed_files_count,omitempty"`
-	NoEdit             bool      `json:"no_edit,omitempty"`
-	VerifyRan          bool      `json:"verify_ran,omitempty"`
-	VerifyPassed       bool      `json:"verify_passed,omitempty"`
-	Absorbed           bool      `json:"absorbed,omitempty"`
-	UpdatedAt          time.Time `json:"updated_at"`
+	ID                 string             `json:"id"`
+	SessionID          string             `json:"session_id"`
+	Title              string             `json:"title"`
+	WorkerProfile      string             `json:"worker_profile"`
+	Status             string             `json:"status"`
+	ConfluenceTier     string             `json:"confluence_tier,omitempty"`
+	TierReason         string             `json:"tier_reason,omitempty"`
+	SystemicSuggestion string             `json:"systemic_suggestion,omitempty"`
+	Summary            string             `json:"summary,omitempty"`
+	WorktreePath       string             `json:"worktree_path,omitempty"`
+	WorktreeBranch     string             `json:"worktree_branch,omitempty"`
+	LatestCommitSHA    string             `json:"latest_commit_sha,omitempty"`
+	ChangedFilesCount  int                `json:"changed_files_count,omitempty"`
+	NoEdit             bool               `json:"no_edit,omitempty"`
+	VerifyRan          bool               `json:"verify_ran,omitempty"`
+	VerifyPassed       bool               `json:"verify_passed,omitempty"`
+	Absorbed           bool               `json:"absorbed,omitempty"`
+	Acceptance         *AcceptanceSummary `json:"acceptance,omitempty"`
+	UpdatedAt          time.Time          `json:"updated_at"`
 }
 
 // TributaryView 返回单条支流的完整视图（元数据、独立消息流与运行时状态）。
@@ -114,6 +118,7 @@ type ConfluenceCard struct {
 	VerifyExitCode     int                      `json:"verify_exit_code,omitempty"`
 	VerifyOutput       string                   `json:"verify_output,omitempty"`
 	Absorbed           bool                     `json:"absorbed,omitempty"`
+	Acceptance         *AcceptanceSummary       `json:"acceptance,omitempty"`
 	DurationMs         int64                    `json:"duration_ms"`
 }
 
@@ -225,6 +230,11 @@ func loadTributaryRecord(tribDir string) (TributaryRecord, error) {
 			rec.ConfluenceTier, rec.TierReason = classifyTributaryTier(rec, nil, "")
 		}
 	}
+	// 兼容旧记录：已确认规约的摘要本身可作为持久确认标记，避免规约文件丢失后被静默降级为“无规约”。
+	if rec.AcceptanceConfirmedVersion == 0 && rec.Acceptance != nil && rec.Acceptance.HasSpec && rec.Acceptance.SpecVersion > 0 {
+		rec.AcceptanceConfirmedVersion = rec.Acceptance.SpecVersion
+		rec.AcceptanceConfirmedSHA256 = rec.Acceptance.SpecSHA256
+	}
 	return rec, nil
 }
 
@@ -237,7 +247,8 @@ func saveTributaryRecord(tribDir string, rec TributaryRecord) error {
 	return nil
 }
 
-func toTributarySummary(rec TributaryRecord) TributarySummary {
+func toTributarySummary(tribDir string, rec TributaryRecord) TributarySummary {
+	acceptance := acceptanceSummaryFor(tribDir, rec)
 	return TributarySummary{
 		ID:                 rec.ID,
 		SessionID:          rec.SessionID,
@@ -256,6 +267,7 @@ func toTributarySummary(rec TributaryRecord) TributarySummary {
 		VerifyRan:          rec.VerifyRan,
 		VerifyPassed:       rec.VerifyPassed,
 		Absorbed:           rec.Absorbed,
+		Acceptance:         &acceptance,
 		UpdatedAt:          rec.UpdatedAt,
 	}
 }
@@ -274,11 +286,12 @@ func (s *Service) listTributarySummaries(sessionID string) []TributarySummary {
 		if !entry.IsDir() || !validSessionID(entry.Name()) {
 			continue
 		}
-		rec, err := loadTributaryRecord(filepath.Join(root, entry.Name()))
+		tribDir := filepath.Join(root, entry.Name())
+		rec, err := loadTributaryRecord(tribDir)
 		if err != nil {
 			continue
 		}
-		out = append(out, toTributarySummary(rec))
+		out = append(out, toTributarySummary(tribDir, rec))
 	}
 	slices.SortFunc(out, func(a, b TributarySummary) int {
 		if !a.UpdatedAt.Equal(b.UpdatedAt) {
