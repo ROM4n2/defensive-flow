@@ -107,7 +107,7 @@ jobs:
         run: go test -race -count=5 ./internal/app -run '^TestRunLock(RecoveryDoesNotDeleteReplacement|ProcessExitReleasesGuard)$'
       - name: Windows candidate checkout verification regressions
         if: matrix.os == 'windows-latest'
-        run: go test -count=1 -timeout=2m ./internal/app ./internal/workspace -run '^Test(Tributary(AutoVerifyUsesOnlyCommittedCandidate|ManualVerifyDoesNotUseDirtyBuilder|NewCandidateInvalidatesPreviousVerification|LateManualVerificationDoesNotOverwriteNewCandidate|LegacyVerificationWithoutCandidateBindingIsNotCurrent)|CandidateCheckout(RejectsInvalidOrMissingCommit|CleansUpAfterVerificationFailure))$'
+        run: go test -count=1 -timeout=2m ./internal/app ./internal/workspace -run '^Test(Tributary(AutoVerifyUsesOnlyCommittedCandidate|ManualVerifyDoesNotUseDirtyBuilder|NewCandidateInvalidatesPreviousVerification|LateManualVerificationDoesNotOverwriteNewCandidate|LegacyVerificationWithoutCandidateBindingIsNotCurrent)|CandidateCheckout(RejectsInvalidOrMissingCommit|CleansUpAfterVerificationFailure)|ManualConfirmRejectsBlockedAcceptance)$'
 
   desktop-bridge:
     name: Desktop bridge (windows-latest)

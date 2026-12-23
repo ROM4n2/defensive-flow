@@ -480,6 +480,13 @@ func (s *Service) ConfirmManualCriterion(req ConfirmManualCriterionRequest) (Acc
 			tribMu.Unlock()
 			return AcceptanceView{}, appErr("input", "指定条件不是人工确认项", req.CriterionID, "", false)
 		}
+		// 取消、检出清理失败等生命周期阻断不能通过人工确认解除。
+		switch table.Items[i].Status {
+		case workflow.CriterionStatusPendingManual, workflow.CriterionStatusPassed:
+		default:
+			tribMu.Unlock()
+			return AcceptanceView{}, appErr("stale_gate", "人工项尚未完成独立验收，请重新核验后再确认", string(table.Items[i].Status), root, false)
+		}
 		found = true
 		checkedAt := s.now()
 		summaryText := "manual confirmed"
