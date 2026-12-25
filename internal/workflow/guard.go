@@ -263,6 +263,35 @@ func IsCapabilityRevoked(revocations []CapabilityRevocation, tributaryID, capabi
 	return false
 }
 
+// IsScopeRevoked 判断目标能力及其范围集合是否命中生效中的撤权项（覆盖空范围与父/子路径双向重叠）。
+func IsScopeRevoked(revocations []CapabilityRevocation, tributaryID, capability string, scope []string, policyVersion string) bool {
+	for _, rev := range revocations {
+		if !rev.Active || rev.TributaryID != tributaryID {
+			continue
+		}
+		if rev.PolicyVersion != "" && policyVersion != "" && rev.PolicyVersion != policyVersion {
+			continue
+		}
+		if rev.Capability != "" && rev.Capability != "*" && rev.Capability != capability {
+			continue
+		}
+		prefix := normalizePolicyPath(rev.TargetPrefix)
+		if prefix == "" || len(scope) == 0 {
+			return true
+		}
+		for _, p := range scope {
+			clean := normalizePolicyPath(p)
+			if (prefix == "/" && strings.HasPrefix(clean, "/")) ||
+				clean == prefix ||
+				strings.HasPrefix(clean, prefix+"/") ||
+				strings.HasPrefix(prefix, clean+"/") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // IsGuardApprovalGrantValid 校验单次例外审批授权是否仍匹配当前尝试、操作、路径与策略版本。
 func IsGuardApprovalGrantValid(g GuardApprovalGrant, tributaryID, attemptID, operation, targetPath, policyVersion string) bool {
 	if g.Used || g.Revoked {
