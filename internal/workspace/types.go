@@ -66,6 +66,7 @@ type Session interface {
 	Root() string
 	BuilderDir() string
 	Parent() string
+	BranchRef() string
 	Commit(ctx context.Context, parent, message string) (string, error)
 	Checkout(ctx context.Context, k workflow.Key) (string, error)
 	CheckSource(ctx context.Context) error
@@ -152,6 +153,7 @@ type Manager interface {
 	ReadWorkingTreeDiff(ctx context.Context, repo string, opts DiffOptions) (WorkingTreeDiffResult, error)
 	DiscardWorkingTreeFile(ctx context.Context, repo, relPath string) error
 	CheckoutDetached(ctx context.Context, repo, worktreesRoot, tag, candidateSHA string) (DetachedCheckout, error)
+	InspectWorktreeOwnership(ctx context.Context, req OwnershipCheckRequest) (WorktreeOwnership, error)
 }
 
 type allowDirtySourceKey struct{}
