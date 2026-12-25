@@ -58,10 +58,11 @@ type activeStep struct {
 
 // WorkbenchService 是 Wails v3 桌面薄适配层，所有编排与协议规则均委托给 internal/app.Service。
 type WorkbenchService struct {
-	svc      *app.Service
-	mu       sync.Mutex
-	active   map[string]*activeStep
-	emit     func(eventName string, data any)
+	svc       *app.Service
+	mu        sync.Mutex
+	active    map[string]*activeStep
+	stateSubs map[string]func()
+	emit      func(eventName string, data any)
 	pickDir  func(title string) (string, error)
 	pickFile func(title, filterName, filterPattern string) (string, error)
 }
@@ -72,8 +73,9 @@ func NewWorkbenchService(svc *app.Service) *WorkbenchService {
 		svc = app.NewService()
 	}
 	return &WorkbenchService{
-		svc:    svc,
-		active: make(map[string]*activeStep),
+		svc:       svc,
+		active:    make(map[string]*activeStep),
+		stateSubs: make(map[string]func()),
 	}
 }
 

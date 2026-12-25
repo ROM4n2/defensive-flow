@@ -41,6 +41,7 @@ func (s *WorkbenchService) CreateSession(req app.CreateSessionRequest) SessionRe
 		return SessionResponse{Error: ae}
 	}
 	s.traceCall("CreateSession", start, map[string]string{"session_id": view.Session.ID, "repo": view.Session.Repo}, nil)
+	s.ensureStateSubscription(view.Session.ID)
 	s.emitEvent(eventSessionUpdated, view)
 	return SessionResponse{Session: &view}
 }
@@ -60,6 +61,7 @@ func (s *WorkbenchService) InspectSession(sessionID string) SessionResponse {
 	if err != nil {
 		return SessionResponse{Error: toAppError("evidence", err)}
 	}
+	s.ensureStateSubscription(view.Session.ID)
 	return SessionResponse{Session: &view}
 }
 
@@ -138,6 +140,7 @@ func (s *WorkbenchService) CancelSessionTurn(sessionID string) CancelResponse {
 // DeleteSession 关闭会话运行时并删除其本地目录。
 func (s *WorkbenchService) DeleteSession(sessionID string) CancelResponse {
 	_ = s.CancelSessionTurn(sessionID)
+	s.stopStateSubscription(sessionID)
 	if err := s.svc.DeleteSession(context.Background(), sessionID); err != nil {
 		return CancelResponse{Cancelled: false}
 	}
@@ -146,5 +149,6 @@ func (s *WorkbenchService) DeleteSession(sessionID string) CancelResponse {
 
 // CloseSessions 在应用退出时回收全部活跃长驻会话子进程。
 func (s *WorkbenchService) CloseSessions() {
+	s.stopAllStateSubscriptions()
 	s.svc.CloseSessions(context.Background())
 }
