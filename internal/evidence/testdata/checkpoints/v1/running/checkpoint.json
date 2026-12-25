@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "tributary_id": "trib-fixture-01",
+  "session_id": "sess-fixture-01",
+  "attempt_id": "att-0001-a1b2c3",
+  "attempt_seq": 1,
+  "worktree_path": "C:/tmp/worktrees/trib-fixture-01",
+  "branch_ref": "refs/heads/dfs/wb-sess-fixture-01-trib-fixture-01",
+  "start_sha": "1111111111111111111111111111111111111111",
+  "status": "running",
+  "policy_version": "default-v1",
+  "guard_state": "standard",
+  "handoff_id": "handoff-fixture-01",
+  "external_refs": {
+    "dfs_cli_receipt": "tree-abc123"
+  },
+  "started_at": "2026-12-25T10:00:00Z",
+  "updated_at": "2026-12-25T10:05:00Z"
+}
