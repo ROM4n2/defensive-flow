@@ -194,9 +194,54 @@ func ValidateGuardDecisionRecord(r GuardDecisionRecord) error {
 	return nil
 }
 
+// normalizePolicyPath 规范化相对/绝对策略路径（统一斜杠、折叠重复斜杠、解析 . 与 ..、转小写）。
+func normalizePolicyPath(p string) string {
+	s := strings.ReplaceAll(strings.TrimSpace(p), `\`, "/")
+	if s == "" {
+		return ""
+	}
+	isAbs := strings.HasPrefix(s, "/")
+	drive := ""
+	if len(s) >= 2 && ((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z')) && s[1] == ':' {
+		drive = strings.ToLower(s[:2])
+		s = s[2:]
+		if strings.HasPrefix(s, "/") {
+			isAbs = true
+		}
+	}
+	parts := strings.Split(s, "/")
+	var stack []string
+	for _, seg := range parts {
+		switch seg {
+		case "", ".":
+			continue
+		case "..":
+			if len(stack) > 0 && stack[len(stack)-1] != ".." {
+				stack = stack[:len(stack)-1]
+			} else if !isAbs {
+				stack = append(stack, "..")
+			}
+		default:
+			stack = append(stack, strings.ToLower(seg))
+		}
+	}
+	joined := strings.Join(stack, "/")
+	if drive != "" {
+		if isAbs {
+			return drive + "/" + joined
+		}
+		return drive + joined
+	}
+	if isAbs {
+		return "/" + joined
+	}
+	return joined
+}
+
 // IsCapabilityRevoked 判断目标操作与路径在给定策略版本下是否命中生效中的撤权项。
+// 调用方如持有 workDir，应先将绝对路径转换为相对 workDir 的路径后再传入。
 func IsCapabilityRevoked(revocations []CapabilityRevocation, tributaryID, capability, targetPath, policyVersion string) bool {
-	cleanTarget := strings.TrimPrefix(strings.ReplaceAll(strings.TrimSpace(targetPath), `\`, "/"), "./")
+	cleanTarget := normalizePolicyPath(targetPath)
 	for _, rev := range revocations {
 		if !rev.Active || rev.TributaryID != tributaryID {
 			continue
@@ -207,7 +252,7 @@ func IsCapabilityRevoked(revocations []CapabilityRevocation, tributaryID, capabi
 		if rev.Capability != "" && rev.Capability != "*" && rev.Capability != capability {
 			continue
 		}
-		prefix := strings.TrimSuffix(strings.TrimPrefix(strings.ReplaceAll(strings.TrimSpace(rev.TargetPrefix), `\`, "/"), "./"), "/")
+		prefix := normalizePolicyPath(rev.TargetPrefix)
 		if prefix == "" || cleanTarget == prefix || strings.HasPrefix(cleanTarget, prefix+"/") {
 			return true
 		}

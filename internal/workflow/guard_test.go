@@ -145,6 +145,17 @@ func TestIsCapabilityRevoked(t *testing.T) {
 	if !IsCapabilityRevoked(revocations, "trib-1", "write_file", "internal/app/guard.go", "strict-v1") {
 		t.Fatal("expected write_file under internal/app to be revoked")
 	}
+	for _, bypass := range []string{
+		`internal\app\guard.go`,
+		"internal/x/../app/guard.go",
+		"internal//app/guard.go",
+		"INTERNAL/APP/guard.go",
+		"./internal/app/guard.go",
+	} {
+		if !IsCapabilityRevoked(revocations, "trib-1", "write_file", bypass, "strict-v1") {
+			t.Fatalf("revocation bypass via unnormalized path %q", bypass)
+		}
+	}
 	if IsCapabilityRevoked(revocations, "trib-1", "write_file", "internal/app2/file.go", "strict-v1") {
 		t.Fatal("prefix boundary must not falsely match internal/app2")
 	}

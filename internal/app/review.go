@@ -138,25 +138,7 @@ func (s *Service) RunTributaryReview(ctx context.Context, req RunTributaryReview
 		StopConditions: []string{"guard_health_failure", "capability_revoked", "worktree_dirty"},
 		DeclaredAt:     s.now(),
 	}
-	guardCfg := &executor.StrictGuardConfig{
-		Mode:           workflow.GuardModeStrict,
-		Platform:       req.Platform,
-		TributaryID:    trib.ID,
-		AttemptID:      attemptID,
-		Charter:        &charter,
-		PolicyVersion:  guardRec.PolicyVersion,
-		ExtraReadRoots: []string{acceptanceRoot(tribDir)},
-		Redactor:       redactor,
-		RevocationCheck: func(capability, targetPath, policyVersion string) bool {
-			return !s.CheckCapabilityAllowed(req.SessionID, req.TributaryID, capability, targetPath, policyVersion)
-		},
-		OnDecision: func(dec workflow.GuardDecisionRecord) {
-			_ = s.AppendGuardDecision(req.SessionID, req.TributaryID, dec)
-		},
-		OnPaused: func(reason string) {
-			_ = s.RecordGuardPause(context.WithoutCancel(ctx), req.SessionID, req.TributaryID, reason)
-		},
-	}
+	guardCfg := s.NewStrictGuardConfig(ctx, req.SessionID, req.TributaryID, attemptID, guardRec.PolicyVersion, req.Platform, &charter, []string{acceptanceRoot(tribDir)}, redactor)
 
 	// 严格模式启动前预检：任何不支持或守卫失效都在创建 checkout 与子进程前拒启。
 	preflightReq := executor.InvokeRequest{
@@ -166,6 +148,10 @@ func (s *Service) RunTributaryReview(ctx context.Context, req RunTributaryReview
 		Guard:      guardCfg,
 	}
 	if err := executor.PreflightStrictGuard(preflightReq); err != nil {
+		return RunTributaryReviewResult{}, guardErrToAppErr(err)
+	}
+	// 在启动 Reviewer 前确保 guard/state.json 已持久化，使运行中文件缺失触发 Fail-Closed。
+	if _, err := s.EnsureGuardState(req.SessionID, req.TributaryID, &charter); err != nil {
 		return RunTributaryReviewResult{}, guardErrToAppErr(err)
 	}
 
@@ -193,14 +179,24 @@ func (s *Service) RunTributaryReview(ctx context.Context, req RunTributaryReview
 		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, appErr("git", "创建 Reviewer 独立只读检出失败", err.Error(), reviewDir, true)
 	}
 	defer func() {
-		_ = co.Cleanup(context.WithoutCancel(ctx))
+		if cleanErr := co.Cleanup(context.WithoutCancel(ctx)); cleanErr != nil {
+			s.RecordDiagEvent(DiagLogEntry{
+				Source:  "review",
+				Level:   "warn",
+				Op:      "cleanup_detached",
+				OK:      false,
+				Code:    "git",
+				Message: "清理 Reviewer 独立检出目录失败",
+				Detail:  cleanErr.Error(),
+			})
+		}
 	}()
 
 	if err := co.CheckClean(ctx); err != nil {
 		summary.Status = "failed"
 		summary.Summary = "candidate checkout dirty before review"
 		summary.FinishedAt = s.now()
-		_ = writeAtomicJSON(filepath.Join(reviewDir, "summary.json"), summary)
+		s.writeReviewSummary(reviewDir, summary)
 		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, appErr("drift", "评审前候选工作树不洁净", err.Error(), reviewDir, false)
 	}
 	summary.CleanBefore = true
@@ -220,24 +216,35 @@ func (s *Service) RunTributaryReview(ctx context.Context, req RunTributaryReview
 		CandidateSHA:  candidateSHA,
 		Guard:         guardCfg,
 	})
-	_ = os.WriteFile(filepath.Join(reviewDir, "reviewer-diag.log"), redactor.RedactBytes(diagBuf.Bytes()), 0o600)
+	if wErr := os.WriteFile(filepath.Join(reviewDir, "reviewer-diag.log"), redactor.RedactBytes(diagBuf.Bytes()), 0o600); wErr != nil {
+		s.RecordDiagEvent(DiagLogEntry{
+			Source:  "review",
+			Level:   "warn",
+			Op:      "write_diag_log",
+			OK:      false,
+			Code:    "evidence",
+			Message: "写入 Reviewer 脱敏诊断日志失败",
+			Detail:  wErr.Error(),
+		})
+	}
 	summary.DeniedCount = invRes.DeniedRequests
 
 	cleanAfterErr := co.CheckClean(context.WithoutCancel(ctx))
 	summary.CleanAfter = cleanAfterErr == nil
 	summary.FinishedAt = s.now()
 
-	if ctx.Err() != nil {
-		summary.Status = "cancelled"
-		summary.Summary = "review cancelled"
-		_ = writeAtomicJSON(filepath.Join(reviewDir, "summary.json"), summary)
-		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, appErr("cancelled", "只读评审已取消", ctx.Err().Error(), reviewDir, false)
-	}
+	// 先检出工作树漂移，防止取消动作掩盖真实候选篡改。
 	if cleanAfterErr != nil {
 		summary.Status = "failed"
 		summary.Summary = "candidate checkout mutated during review"
-		_ = writeAtomicJSON(filepath.Join(reviewDir, "summary.json"), summary)
+		s.writeReviewSummary(reviewDir, summary)
 		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, appErr("drift", "评审后检测到候选工作树被修改", cleanAfterErr.Error(), reviewDir, false)
+	}
+	if ctx.Err() != nil {
+		summary.Status = "cancelled"
+		summary.Summary = "review cancelled"
+		s.writeReviewSummary(reviewDir, summary)
+		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, appErr("cancelled", "只读评审已取消", ctx.Err().Error(), reviewDir, false)
 	}
 	if invErr != nil {
 		summary.Status = "failed"
@@ -245,7 +252,7 @@ func (s *Service) RunTributaryReview(ctx context.Context, req RunTributaryReview
 			summary.Status = workflow.GuardStatePausedFailure
 		}
 		summary.Summary = redactor.Redact(invErr.Error())
-		_ = writeAtomicJSON(filepath.Join(reviewDir, "summary.json"), summary)
+		s.writeReviewSummary(reviewDir, summary)
 		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, guardErrToAppErr(invErr)
 	}
 
@@ -253,7 +260,7 @@ func (s *Service) RunTributaryReview(ctx context.Context, req RunTributaryReview
 	if parseErr != nil {
 		summary.Status = "failed"
 		summary.Summary = redactor.Redact(parseErr.Error())
-		_ = writeAtomicJSON(filepath.Join(reviewDir, "summary.json"), summary)
+		s.writeReviewSummary(reviewDir, summary)
 		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, appErr("protocol", "Reviewer 输出不符合结构化评审 JSON 契约", parseErr.Error(), reviewDir, false)
 	}
 	report.Artifact = filepath.Join(reviewDir, "report.json")
@@ -271,4 +278,18 @@ func (s *Service) RunTributaryReview(ctx context.Context, req RunTributaryReview
 		Report:  &report,
 		LogDir:  reviewDir,
 	}, nil
+}
+
+func (s *Service) writeReviewSummary(reviewDir string, summary workflow.ReviewRunSummary) {
+	if err := writeAtomicJSON(filepath.Join(reviewDir, "summary.json"), summary); err != nil {
+		s.RecordDiagEvent(DiagLogEntry{
+			Source:  "review",
+			Level:   "warn",
+			Op:      "write_summary",
+			OK:      false,
+			Code:    "evidence",
+			Message: "写入评审摘要失败",
+			Detail:  err.Error(),
+		})
+	}
 }

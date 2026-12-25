@@ -234,3 +234,101 @@ func errorsAsAppErr(err error, target **AppError) bool {
 	}
 	return false
 }
+
+func TestGuard_ResolveApprovalStalenessSingleUseAndFailClosedMissingState(t *testing.T) {
+	svc, sid, tid, tribDir := setupGuardTestService(t)
+	ctx := context.Background()
+
+	// 未初始化 guard/state.json 时 CheckCapabilityAllowed 必须 Fail-Closed 返回 false。
+	if svc.CheckCapabilityAllowed(sid, tid, "read_file", "a.go", workflow.DefaultPolicyVersion) {
+		t.Fatal("missing guard/state.json must fail-closed")
+	}
+	if _, err := svc.EnsureGuardState(sid, tid, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.CheckCapabilityAllowed(sid, tid, "read_file", "a.go", workflow.DefaultPolicyVersion) {
+		t.Fatal("expected initialized guard state to allow read_file")
+	}
+	// 空 policyVersion 必须拒绝。
+	if svc.CheckCapabilityAllowed(sid, tid, "read_file", "a.go", "") {
+		t.Fatal("empty policyVersion must fail-closed")
+	}
+
+	if err := svc.RequestGuardApproval(sid, tid, PendingGuardApprovalRecord{
+		ActionID:      "ask-2",
+		AttemptID:     "att-1",
+		Operation:     "write_file",
+		TargetPath:    "docs/ok.md",
+		PolicyVersion: workflow.DefaultPolicyVersion,
+		Reason:        "docs exception",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 空 attempt/policy、过期 policy、过期 attempt 均必须拒绝。
+	for _, tc := range []struct {
+		name string
+		req  ResolveGuardApprovalRequest
+		code string
+	}{
+		{"empty fields", ResolveGuardApprovalRequest{SessionID: sid, TributaryID: tid, ActionID: "ask-2", Allow: true}, "input"},
+		{"stale policy", ResolveGuardApprovalRequest{SessionID: sid, TributaryID: tid, ActionID: "ask-2", AttemptID: "att-1", PolicyVersion: "old-v0", Allow: true}, "stale_gate"},
+		{"stale attempt", ResolveGuardApprovalRequest{SessionID: sid, TributaryID: tid, ActionID: "ask-2", AttemptID: "att-old", PolicyVersion: workflow.DefaultPolicyVersion, Allow: true}, "stale_gate"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := svc.ResolveGuardApproval(ctx, tc.req)
+			var ae *AppError
+			if err == nil || !errorsAsAppErr(err, &ae) || ae.Code != tc.code {
+				t.Fatalf("%s: expected %s, got %v", tc.name, tc.code, err)
+			}
+		})
+	}
+
+	// 合法批准后 ConsumeGuardGrant 仅成功一次（防重放）。
+	if _, err := svc.ResolveGuardApproval(ctx, ResolveGuardApprovalRequest{
+		SessionID:     sid,
+		TributaryID:   tid,
+		ActionID:      "ask-2",
+		AttemptID:     "att-1",
+		PolicyVersion: workflow.DefaultPolicyVersion,
+		Allow:         true,
+		Reason:        "once",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	grant, ok, err := svc.ConsumeGuardGrant(sid, tid, "att-1", "write_file", "docs/ok.md", workflow.DefaultPolicyVersion)
+	if err != nil || !ok || grant.GrantID == "" {
+		t.Fatalf("expected single-use grant to succeed once, got ok=%v err=%v", ok, err)
+	}
+	if _, ok2, err2 := svc.ConsumeGuardGrant(sid, tid, "att-1", "write_file", "docs/ok.md", workflow.DefaultPolicyVersion); err2 != nil || ok2 {
+		t.Fatalf("expected reused grant to be rejected, got ok=%v err=%v", ok2, err2)
+	}
+
+	// 并发撤权零丢失。
+	const n = 8
+	done := make(chan error, n)
+	for i := 0; i < n; i++ {
+		i := i
+		go func() {
+			_, rErr := svc.RevokeCapability(ctx, RevokeCapabilityRequest{
+				SessionID:   sid,
+				TributaryID: tid,
+				Capability:  "cap-" + string(rune('a'+i)),
+				Reason:      "concurrent",
+			})
+			done <- rErr
+		}()
+	}
+	for i := 0; i < n; i++ {
+		if rErr := <-done; rErr != nil {
+			t.Fatalf("concurrent revoke failed: %v", rErr)
+		}
+	}
+	rec, err := loadGuardState(tribDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.Revocations) != n {
+		t.Fatalf("expected %d revocations with zero lost updates, got %d", n, len(rec.Revocations))
+	}
+}

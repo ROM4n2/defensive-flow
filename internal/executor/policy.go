@@ -103,15 +103,25 @@ func evalDeepestExisting(p string) (string, error) {
 	}
 }
 
-// isAllowedCoordinatorMCPTool 在只读协调者模式下放行宿主自身挂载的 MCP 派工与查询工具，
-// 确保无文件位置写入且不误放行任何编辑/删除/任意命令执行。
-func isAllowedCoordinatorMCPTool(tc acp.ToolCallUpdate) bool {
+// hasCoordinatorMCPTitle 判断工具调用标题是否匹配协调者 MCP 派工/查询工具，
+// 不论 Kind 或 Locations 是否被伪造，用于 Reviewer 强制阻断。
+func hasCoordinatorMCPTitle(tc acp.ToolCallUpdate) bool {
 	title, ok := tc.Title.Value()
 	if !ok {
 		return false
 	}
 	lower := strings.ToLower(title)
-	if !strings.Contains(lower, "dispatch_tributary") && !strings.Contains(lower, "list_tributaries") {
+	return strings.Contains(lower, "dispatch_tributary") || strings.Contains(lower, "list_tributaries")
+}
+
+// isAllowedCoordinatorMCPTool 在只读协调者模式下放行宿主自身挂载的 MCP 派工与查询工具，
+// 确保工具类型为 ToolKindOther 且无文件位置写入，避免误放行编辑/删除/任意命令执行。
+func isAllowedCoordinatorMCPTool(tc acp.ToolCallUpdate) bool {
+	if !hasCoordinatorMCPTitle(tc) {
+		return false
+	}
+	kind, hasKind := tc.Kind.Value()
+	if !hasKind || kind != acp.ToolKindOther {
 		return false
 	}
 	if locs, hasLocs := tc.Locations.Value(); hasLocs && len(locs) > 0 {
@@ -139,10 +149,10 @@ func evaluatePermissionForRole(req InvokeRequest, tc acp.ToolCallUpdate, extraRe
 	perm := req.effectivePermission()
 	switch perm {
 	case PermReadOnly:
+		if req.Role == workflow.RoleReviewer && hasCoordinatorMCPTitle(tc) {
+			return false, "reviewer role denies coordinator MCP tool"
+		}
 		if isAllowedCoordinatorMCPTool(tc) {
-			if req.Role == workflow.RoleReviewer {
-				return false, "reviewer role denies coordinator MCP tool"
-			}
 			return true, "coordinator MCP tool allowed"
 		}
 		switch kind {

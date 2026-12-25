@@ -1,160 +1,16 @@
 package app
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
-	"github.com/ROM4n2/defensive-flow/internal/evidence"
 	"github.com/ROM4n2/defensive-flow/internal/proc"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
-
-const (
-	// GuardStateSchemaVersion 标识 guard/state.json 当前支持的 schema 版本。
-	GuardStateSchemaVersion = 1
-
-	guardDirName          = "guard"
-	guardStateFileName    = "state.json"
-	guardDecisionFileName = "decisions.jsonl"
-	maxGuardDecisions     = 200
-)
-
-// PendingGuardApprovalRecord 描述持久化在权威状态中的待审批例外操作。
-type PendingGuardApprovalRecord struct {
-	ActionID      string    `json:"action_id"`
-	TributaryID   string    `json:"tributary_id"`
-	AttemptID     string    `json:"attempt_id"`
-	Operation     string    `json:"operation"`
-	TargetPath    string    `json:"target_path,omitempty"`
-	PolicyVersion string    `json:"policy_version"`
-	Reason        string    `json:"reason,omitempty"`
-	RequestedAt   time.Time `json:"requested_at"`
-}
-
-// GuardStateRecord 是落盘于 <tributaryDir>/guard/state.json 的权威策略与撤权状态。
-type GuardStateRecord struct {
-	SchemaVersion    int                           `json:"schema_version"`
-	TributaryID      string                        `json:"tributary_id"`
-	SessionID        string                        `json:"session_id"`
-	AttemptID        string                        `json:"attempt_id,omitempty"`
-	PolicyVersion    string                        `json:"policy_version"`
-	PolicySeq        int                           `json:"policy_seq"`
-	GuardMode        workflow.GuardMode            `json:"guard_mode"`
-	GuardState       string                        `json:"guard_state"`
-	PauseReason      string                        `json:"pause_reason,omitempty"`
-	Charter          *workflow.ExecutionCharter    `json:"charter,omitempty"`
-	Revocations      []workflow.CapabilityRevocation `json:"revocations,omitempty"`
-	PendingApprovals []PendingGuardApprovalRecord  `json:"pending_approvals,omitempty"`
-	Grants           []workflow.GuardApprovalGrant `json:"grants,omitempty"`
-	UpdatedAt        time.Time                     `json:"updated_at"`
-}
-
-// GuardStateView 是 CLI/Bridge/UI 消费的只读脱敏守卫状态视图。
-type GuardStateView struct {
-	SchemaVersion    int                            `json:"schema_version"`
-	TributaryID      string                         `json:"tributary_id"`
-	SessionID        string                         `json:"session_id"`
-	AttemptID        string                         `json:"attempt_id,omitempty"`
-	PolicyVersion    string                         `json:"policy_version"`
-	PolicySeq        int                            `json:"policy_seq"`
-	GuardMode        workflow.GuardMode             `json:"guard_mode"`
-	GuardState       string                         `json:"guard_state"`
-	PauseReason      string                         `json:"pause_reason,omitempty"`
-	Charter          *workflow.ExecutionCharter     `json:"charter,omitempty"`
-	Revocations      []workflow.CapabilityRevocation `json:"revocations,omitempty"`
-	PendingApprovals []PendingGuardApprovalRecord   `json:"pending_approvals,omitempty"`
-	RecentDecisions  []workflow.GuardDecisionRecord `json:"recent_decisions,omitempty"`
-	UpdatedAt        time.Time                      `json:"updated_at"`
-}
-
-// RevokeCapabilityRequest 描述后端持有的能力撤权请求。
-type RevokeCapabilityRequest struct {
-	SessionID    string `json:"session_id"`
-	TributaryID  string `json:"tributary_id"`
-	Capability   string `json:"capability"`
-	TargetPrefix string `json:"target_prefix,omitempty"`
-	Reason       string `json:"reason,omitempty"`
-}
-
-// ReauthorizePolicyRequest 描述需要显式新证据并升级 PolicyVersion 的重新授权请求。
-type ReauthorizePolicyRequest struct {
-	SessionID   string `json:"session_id"`
-	TributaryID string `json:"tributary_id"`
-	Evidence    string `json:"evidence"`
-	Reason      string `json:"reason,omitempty"`
-}
-
-// ResolveGuardApprovalRequest 描述对单条 pending guard_approval 的人工决议。
-type ResolveGuardApprovalRequest struct {
-	SessionID     string `json:"session_id"`
-	TributaryID   string `json:"tributary_id"`
-	ActionID      string `json:"action_id"`
-	AttemptID     string `json:"attempt_id"`
-	PolicyVersion string `json:"policy_version"`
-	Allow         bool   `json:"allow"`
-	Reason        string `json:"reason,omitempty"`
-}
-
-func guardStatePath(tribDir string) string {
-	return filepath.Join(tribDir, guardDirName, guardStateFileName)
-}
-
-func guardDecisionsPath(tribDir string) string {
-	return filepath.Join(tribDir, guardDirName, guardDecisionFileName)
-}
-
-func defaultGuardState(sessionID, tribID string, now time.Time) GuardStateRecord {
-	return GuardStateRecord{
-		SchemaVersion: GuardStateSchemaVersion,
-		TributaryID:   tribID,
-		SessionID:     sessionID,
-		PolicyVersion: workflow.DefaultPolicyVersion,
-		PolicySeq:     1,
-		GuardMode:     workflow.GuardModeStandard,
-		GuardState:    workflow.GuardStateStandard,
-		UpdatedAt:     now,
-	}
-}
-
-func loadGuardState(tribDir string) (GuardStateRecord, error) {
-	path := guardStatePath(tribDir)
-	data, err := readRegularFile(path)
-	if err != nil {
-		return GuardStateRecord{}, err
-	}
-	var head struct {
-		SchemaVersion int `json:"schema_version"`
-	}
-	if err := json.Unmarshal(data, &head); err != nil {
-		return GuardStateRecord{}, appErr("corrupt_record", "守卫状态文件损坏", err.Error(), path, false)
-	}
-	if head.SchemaVersion != GuardStateSchemaVersion {
-		return GuardStateRecord{}, appErr("incompatible_schema",
-			fmt.Sprintf("不支持的守卫状态 schema 版本 %d（当前支持 %d）", head.SchemaVersion, GuardStateSchemaVersion),
-			path, path, false)
-	}
-	var rec GuardStateRecord
-	if err := json.Unmarshal(data, &rec); err != nil {
-		return GuardStateRecord{}, appErr("corrupt_record", "守卫状态解析失败", err.Error(), path, false)
-	}
-	return rec, nil
-}
-
-func saveGuardState(tribDir string, rec GuardStateRecord) error {
-	dir := filepath.Join(tribDir, guardDirName)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	rec.SchemaVersion = GuardStateSchemaVersion
-	return writeAtomicJSON(guardStatePath(tribDir), rec)
-}
 
 func (s *Service) loadOrInitGuardState(tribDir, sessionID, tribID string) (GuardStateRecord, error) {
 	rec, err := loadGuardState(tribDir)
@@ -167,34 +23,30 @@ func (s *Service) loadOrInitGuardState(tribDir, sessionID, tribID string) (Guard
 	return GuardStateRecord{}, err
 }
 
-func loadGuardDecisions(tribDir string, limit int) []workflow.GuardDecisionRecord {
-	if limit <= 0 {
-		limit = maxGuardDecisions
-	}
-	data, err := readRegularFile(guardDecisionsPath(tribDir))
+func (s *Service) guardTribDir(sessionID, tribID string) (string, error) {
+	sessionDir, err := s.sessionDirPath(sessionID)
 	if err != nil {
-		return nil
+		return "", err
 	}
-	var all []workflow.GuardDecisionRecord
-	sc := bufio.NewScanner(strings.NewReader(string(data)))
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
-		}
-		var rec workflow.GuardDecisionRecord
-		if json.Unmarshal([]byte(line), &rec) == nil {
-			all = append(all, rec)
-		}
+	if !validSessionID(tribID) {
+		return "", appErr("input", "非法支流 ID", tribID, "", false)
 	}
-	if len(all) > limit {
-		all = all[len(all)-limit:]
-	}
-	return all
+	return filepath.Join(sessionDir, tributariesDirName, tribID), nil
 }
 
 func (s *Service) guardViewFrom(tribDir string, rec GuardStateRecord) GuardStateView {
 	red := proc.DefaultEnvRedactor()
+	decisions, skipped := loadGuardDecisions(tribDir, 50)
+	if skipped > 0 {
+		s.RecordDiagEvent(DiagLogEntry{
+			Source:  "guard",
+			Level:   "warn",
+			Op:      "load_decisions",
+			OK:      false,
+			Code:    "corrupt_record",
+			Message: fmt.Sprintf("跳过 %d 条损坏的守卫裁决记录", skipped),
+		})
+	}
 	return GuardStateView{
 		SchemaVersion:    rec.SchemaVersion,
 		TributaryID:      rec.TributaryID,
@@ -208,21 +60,43 @@ func (s *Service) guardViewFrom(tribDir string, rec GuardStateRecord) GuardState
 		Charter:          rec.Charter,
 		Revocations:      rec.Revocations,
 		PendingApprovals: rec.PendingApprovals,
-		RecentDecisions:  loadGuardDecisions(tribDir, 50),
+		RecentDecisions:  decisions,
 		UpdatedAt:        rec.UpdatedAt,
 	}
 }
 
+// EnsureGuardState 在启动严格模式执行前确保 guard/state.json 已持久化，
+// 使运行中缺失状态文件可被 CheckCapabilityAllowed 视为异常并 Fail-Closed 拒绝。
+func (s *Service) EnsureGuardState(sessionID, tribID string, charter *workflow.ExecutionCharter) (GuardStateRecord, error) {
+	tribDir, err := s.guardTribDir(sessionID, tribID)
+	if err != nil {
+		return GuardStateRecord{}, err
+	}
+	unlock := lockGuardDir(tribDir)
+	defer unlock()
+
+	rec, err := s.loadOrInitGuardState(tribDir, sessionID, tribID)
+	if err != nil {
+		return GuardStateRecord{}, err
+	}
+	if charter != nil {
+		rec.GuardMode = charter.GuardMode
+		rec.AttemptID = charter.AttemptID
+		rec.Charter = charter
+	}
+	rec.UpdatedAt = s.now()
+	if err := saveGuardState(tribDir, rec); err != nil {
+		return GuardStateRecord{}, err
+	}
+	return rec, nil
+}
+
 // InspectGuardState 返回只读的支流守卫状态、生效撤权表与最近脱敏裁决记录。
 func (s *Service) InspectGuardState(sessionID, tributaryID string) (GuardStateView, error) {
-	sessionDir, err := s.sessionDirPath(sessionID)
+	tribDir, err := s.guardTribDir(sessionID, tributaryID)
 	if err != nil {
 		return GuardStateView{}, err
 	}
-	if !validSessionID(tributaryID) {
-		return GuardStateView{}, appErr("input", "非法支流 ID", tributaryID, "", false)
-	}
-	tribDir := filepath.Join(sessionDir, tributariesDirName, tributaryID)
 	if _, err := loadTributaryRecord(tribDir); err != nil {
 		return GuardStateView{}, err
 	}
@@ -238,16 +112,17 @@ func (s *Service) RevokeCapability(ctx context.Context, req RevokeCapabilityRequ
 	if strings.TrimSpace(req.Capability) == "" {
 		return GuardStateView{}, appErr("input", "撤权能力名不能为空", "", "", false)
 	}
-	sessionDir, err := s.sessionDirPath(req.SessionID)
+	tribDir, err := s.guardTribDir(req.SessionID, req.TributaryID)
 	if err != nil {
 		return GuardStateView{}, err
 	}
-	tribDir := filepath.Join(sessionDir, tributariesDirName, req.TributaryID)
 	if _, err := loadTributaryRecord(tribDir); err != nil {
 		return GuardStateView{}, err
 	}
+	unlock := lockGuardDir(tribDir)
 	rec, err := s.loadOrInitGuardState(tribDir, req.SessionID, req.TributaryID)
 	if err != nil {
+		unlock()
 		return GuardStateView{}, err
 	}
 	now := s.now()
@@ -263,7 +138,6 @@ func (s *Service) RevokeCapability(ctx context.Context, req RevokeCapabilityRequ
 		Active:        true,
 	}
 	rec.Revocations = append(rec.Revocations, rev)
-	// 作废所有匹配当前撤权项的既有单次授权与待审批项。
 	for i := range rec.Grants {
 		if workflow.IsCapabilityRevoked(rec.Revocations, req.TributaryID, rec.Grants[i].Operation, rec.Grants[i].TargetPath, rec.PolicyVersion) {
 			rec.Grants[i].Revoked = true
@@ -278,9 +152,14 @@ func (s *Service) RevokeCapability(ctx context.Context, req RevokeCapabilityRequ
 	rec.PendingApprovals = keptPending
 	rec.UpdatedAt = now
 	if err := saveGuardState(tribDir, rec); err != nil {
+		unlock()
 		return GuardStateView{}, err
 	}
-	s.syncGuardToCheckpoint(tribDir, rec, true)
+	unlock()
+
+	if syncErr := s.syncGuardToCheckpoint(ctx, tribDir, rec, true); syncErr != nil {
+		return s.guardViewFrom(tribDir, rec), appErr("evidence", "撤权已落盘但同步检查点旧审批失败", syncErr.Error(), guardStatePath(tribDir), false)
+	}
 	s.publishSessionDelta(req.SessionID, req.TributaryID, workflow.StateDeltaTributaryChanged)
 	return s.guardViewFrom(tribDir, rec), nil
 }
@@ -290,16 +169,17 @@ func (s *Service) ReauthorizePolicy(ctx context.Context, req ReauthorizePolicyRe
 	if strings.TrimSpace(req.Evidence) == "" {
 		return GuardStateView{}, appErr("input", "重新授权必须提供显式新证据", "", "", false)
 	}
-	sessionDir, err := s.sessionDirPath(req.SessionID)
+	tribDir, err := s.guardTribDir(req.SessionID, req.TributaryID)
 	if err != nil {
 		return GuardStateView{}, err
 	}
-	tribDir := filepath.Join(sessionDir, tributariesDirName, req.TributaryID)
 	if _, err := loadTributaryRecord(tribDir); err != nil {
 		return GuardStateView{}, err
 	}
+	unlock := lockGuardDir(tribDir)
 	rec, err := s.loadOrInitGuardState(tribDir, req.SessionID, req.TributaryID)
 	if err != nil {
+		unlock()
 		return GuardStateView{}, err
 	}
 	now := s.now()
@@ -316,25 +196,32 @@ func (s *Service) ReauthorizePolicy(ctx context.Context, req ReauthorizePolicyRe
 	rec.PendingApprovals = nil
 	rec.UpdatedAt = now
 	if err := saveGuardState(tribDir, rec); err != nil {
+		unlock()
 		return GuardStateView{}, err
 	}
-	s.syncGuardToCheckpoint(tribDir, rec, false)
+	unlock()
+
+	if syncErr := s.syncGuardToCheckpoint(ctx, tribDir, rec, false); syncErr != nil {
+		return s.guardViewFrom(tribDir, rec), appErr("evidence", "重新授权已落盘但同步检查点失败", syncErr.Error(), guardStatePath(tribDir), false)
+	}
 	s.publishSessionDelta(req.SessionID, req.TributaryID, workflow.StateDeltaTributaryChanged)
 	return s.guardViewFrom(tribDir, rec), nil
 }
 
 // RequestGuardApproval 将例外 Ask 请求持久化，使权威快照投影 PendingGuardApproval。
 func (s *Service) RequestGuardApproval(sessionID, tribID string, pending PendingGuardApprovalRecord) error {
-	sessionDir, err := s.sessionDirPath(sessionID)
+	tribDir, err := s.guardTribDir(sessionID, tribID)
 	if err != nil {
 		return err
 	}
-	tribDir := filepath.Join(sessionDir, tributariesDirName, tribID)
+	unlock := lockGuardDir(tribDir)
 	rec, err := s.loadOrInitGuardState(tribDir, sessionID, tribID)
 	if err != nil {
+		unlock()
 		return err
 	}
 	if rec.GuardState == workflow.GuardStatePausedFailure {
+		unlock()
 		return appErr("guard_paused", "守卫已暂停，禁止新增授权请求", rec.PauseReason, "", false)
 	}
 	red := proc.DefaultEnvRedactor()
@@ -349,7 +236,9 @@ func (s *Service) RequestGuardApproval(sessionID, tribID string, pending Pending
 	}
 	rec.PendingApprovals = append(rec.PendingApprovals, pending)
 	rec.UpdatedAt = s.now()
-	if err := saveGuardState(tribDir, rec); err != nil {
+	err = saveGuardState(tribDir, rec)
+	unlock()
+	if err != nil {
 		return err
 	}
 	s.publishSessionDelta(sessionID, tribID, workflow.StateDeltaPendingChanged)
@@ -358,26 +247,36 @@ func (s *Service) RequestGuardApproval(sessionID, tribID string, pending Pending
 
 // ResolveGuardApproval 严格校验 attempt_id、policy_version 与撤权表后核销单次例外审批。
 func (s *Service) ResolveGuardApproval(ctx context.Context, req ResolveGuardApprovalRequest) (GuardStateView, error) {
-	sessionDir, err := s.sessionDirPath(req.SessionID)
+	if strings.TrimSpace(req.ActionID) == "" {
+		return GuardStateView{}, appErr("input", "审批 action_id 不能为空", "", "", false)
+	}
+	if strings.TrimSpace(req.AttemptID) == "" || strings.TrimSpace(req.PolicyVersion) == "" {
+		return GuardStateView{}, appErr("input", "审批必须绑定非空 attempt_id 与 policy_version", "", "", false)
+	}
+	tribDir, err := s.guardTribDir(req.SessionID, req.TributaryID)
 	if err != nil {
 		return GuardStateView{}, err
 	}
-	tribDir := filepath.Join(sessionDir, tributariesDirName, req.TributaryID)
 	trib, err := loadTributaryRecord(tribDir)
 	if err != nil {
 		return GuardStateView{}, err
 	}
+	unlock := lockGuardDir(tribDir)
 	rec, err := s.loadOrInitGuardState(tribDir, req.SessionID, req.TributaryID)
 	if err != nil {
+		unlock()
 		return GuardStateView{}, err
 	}
 	if rec.GuardState == workflow.GuardStatePausedFailure {
+		unlock()
 		return GuardStateView{}, appErr("guard_paused", "守卫已处于暂停态，请先复核并重新授权", rec.PauseReason, "", false)
 	}
-	if req.PolicyVersion != "" && req.PolicyVersion != rec.PolicyVersion {
+	if req.PolicyVersion != rec.PolicyVersion {
+		unlock()
 		return GuardStateView{}, appErr("stale_gate", "审批策略版本已过期", req.PolicyVersion, "", false)
 	}
-	if trib.CurrentAttemptID != "" && req.AttemptID != "" && req.AttemptID != trib.CurrentAttemptID {
+	if trib.CurrentAttemptID != "" && req.AttemptID != trib.CurrentAttemptID {
+		unlock()
 		return GuardStateView{}, appErr("stale_gate", "审批尝试 ID 已过期", req.AttemptID, "", false)
 	}
 	idx := -1
@@ -388,10 +287,16 @@ func (s *Service) ResolveGuardApproval(ctx context.Context, req ResolveGuardAppr
 		}
 	}
 	if idx < 0 {
+		unlock()
 		return GuardStateView{}, appErr("stale_gate", "未找到对应的待审批守卫请求", req.ActionID, "", false)
 	}
 	pending := rec.PendingApprovals[idx]
+	if pending.PolicyVersion != rec.PolicyVersion || (trib.CurrentAttemptID != "" && pending.AttemptID != trib.CurrentAttemptID) {
+		unlock()
+		return GuardStateView{}, appErr("stale_gate", "待审批记录已与当前尝试或策略版本失配", pending.ActionID, "", false)
+	}
 	if req.Allow && workflow.IsCapabilityRevoked(rec.Revocations, req.TributaryID, pending.Operation, pending.TargetPath, rec.PolicyVersion) {
+		unlock()
 		return GuardStateView{}, appErr("capability_revoked", "目标能力已被撤销，禁止放行", pending.Operation, "", false)
 	}
 	rec.PendingApprovals = append(rec.PendingApprovals[:idx], rec.PendingApprovals[idx+1:]...)
@@ -409,106 +314,93 @@ func (s *Service) ResolveGuardApproval(ctx context.Context, req ResolveGuardAppr
 		})
 	}
 	rec.UpdatedAt = now
-	if err := saveGuardState(tribDir, rec); err != nil {
+	err = saveGuardState(tribDir, rec)
+	unlock()
+	if err != nil {
 		return GuardStateView{}, err
 	}
 	s.publishSessionDelta(req.SessionID, req.TributaryID, workflow.StateDeltaPendingChanged)
 	return s.guardViewFrom(tribDir, rec), nil
 }
 
-// RecordGuardPause 在运行中守卫健康检查失败时，使用 context.WithoutCancel 持久化暂停态。
-func (s *Service) RecordGuardPause(ctx context.Context, sessionID, tribID, reason string) error {
-	baseCtx := ctx
-	if baseCtx == nil {
-		baseCtx = context.Background()
+// ConsumeGuardGrant 原子核销一条仍有效的单次例外授权（过期、已用、已撤权均拒绝）。
+func (s *Service) ConsumeGuardGrant(sessionID, tribID, attemptID, operation, targetPath, policyVersion string) (workflow.GuardApprovalGrant, bool, error) {
+	tribDir, err := s.guardTribDir(sessionID, tribID)
+	if err != nil {
+		return workflow.GuardApprovalGrant{}, false, err
 	}
-	_, cancel := context.WithTimeout(context.WithoutCancel(baseCtx), checkpointFinalizeLimit)
-	defer cancel()
+	unlock := lockGuardDir(tribDir)
+	defer unlock()
 
-	sessionDir, err := s.sessionDirPath(sessionID)
+	rec, err := loadGuardState(tribDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return workflow.GuardApprovalGrant{}, false, nil
+		}
+		return workflow.GuardApprovalGrant{}, false, err
+	}
+	if rec.GuardState == workflow.GuardStatePausedFailure || (policyVersion != "" && policyVersion != rec.PolicyVersion) {
+		return workflow.GuardApprovalGrant{}, false, nil
+	}
+	if workflow.IsCapabilityRevoked(rec.Revocations, tribID, operation, targetPath, rec.PolicyVersion) {
+		return workflow.GuardApprovalGrant{}, false, nil
+	}
+	for i := range rec.Grants {
+		if workflow.IsGuardApprovalGrantValid(rec.Grants[i], tribID, attemptID, operation, targetPath, rec.PolicyVersion) {
+			rec.Grants[i].Used = true
+			rec.UpdatedAt = s.now()
+			if err := saveGuardState(tribDir, rec); err != nil {
+				return workflow.GuardApprovalGrant{}, false, err
+			}
+			return rec.Grants[i], true, nil
+		}
+	}
+	return workflow.GuardApprovalGrant{}, false, nil
+}
+
+// RecordGuardPause 在运行中守卫健康检查失败时，使用 context.WithoutCancel 持久化暂停态并同步检查点。
+func (s *Service) RecordGuardPause(ctx context.Context, sessionID, tribID, reason string) error {
+	tribDir, err := s.guardTribDir(sessionID, tribID)
 	if err != nil {
 		return err
 	}
-	tribDir := filepath.Join(sessionDir, tributariesDirName, tribID)
+	unlock := lockGuardDir(tribDir)
 	rec, err := s.loadOrInitGuardState(tribDir, sessionID, tribID)
 	if err != nil {
+		unlock()
 		return err
 	}
 	rec.GuardState = workflow.GuardStatePausedFailure
 	rec.PauseReason = proc.DefaultEnvRedactor().Redact(reason)
 	rec.UpdatedAt = s.now()
 	if err := saveGuardState(tribDir, rec); err != nil {
+		unlock()
 		return err
 	}
-	s.syncGuardToCheckpoint(tribDir, rec, false)
+	unlock()
+
+	if syncErr := s.syncGuardToCheckpoint(ctx, tribDir, rec, false); syncErr != nil {
+		return appErr("evidence", "守卫暂停已落盘但同步检查点失败", syncErr.Error(), guardStatePath(tribDir), false)
+	}
 	s.publishSessionDelta(sessionID, tribID, workflow.StateDeltaTributaryChanged)
 	return nil
 }
 
-// CheckCapabilityAllowed 从磁盘最新权威状态复核目标能力是否未被暂停且未被撤销。
+// CheckCapabilityAllowed 从磁盘最新权威状态 Fail-Closed 复核目标能力是否未被暂停且未被撤销。
 func (s *Service) CheckCapabilityAllowed(sessionID, tribID, capability, targetPath, policyVersion string) bool {
-	sessionDir, err := s.sessionDirPath(sessionID)
+	tribDir, err := s.guardTribDir(sessionID, tribID)
 	if err != nil {
 		return false
 	}
-	tribDir := filepath.Join(sessionDir, tributariesDirName, tribID)
 	rec, err := loadGuardState(tribDir)
 	if err != nil {
-		return errors.Is(err, os.ErrNotExist)
+		return false
 	}
 	if rec.GuardState == workflow.GuardStatePausedFailure {
 		return false
 	}
-	if policyVersion != "" && rec.PolicyVersion != "" && policyVersion != rec.PolicyVersion {
+	if policyVersion == "" || policyVersion != rec.PolicyVersion {
 		return false
 	}
 	return !workflow.IsCapabilityRevoked(rec.Revocations, tribID, capability, targetPath, rec.PolicyVersion)
-}
-
-// AppendGuardDecision 将脱敏后的单条裁决追加至有界 decisions.jsonl。
-func (s *Service) AppendGuardDecision(sessionID, tribID string, d workflow.GuardDecisionRecord) error {
-	sessionDir, err := s.sessionDirPath(sessionID)
-	if err != nil {
-		return err
-	}
-	tribDir := filepath.Join(sessionDir, tributariesDirName, tribID)
-	dir := filepath.Join(tribDir, guardDirName)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	red := proc.DefaultEnvRedactor()
-	d.Reason = red.Redact(d.Reason)
-	d.TargetPath = red.Redact(d.TargetPath)
-	raw, err := json.Marshal(d)
-	if err != nil {
-		return err
-	}
-	path := guardDecisionsPath(tribDir)
-	existing := loadGuardDecisions(tribDir, maxGuardDecisions-1)
-	var b strings.Builder
-	for _, item := range existing {
-		if enc, mErr := json.Marshal(item); mErr == nil {
-			b.Write(enc)
-			b.WriteByte('\n')
-		}
-	}
-	b.Write(raw)
-	b.WriteByte('\n')
-	return os.WriteFile(path, []byte(b.String()), 0o600)
-}
-
-func (s *Service) syncGuardToCheckpoint(tribDir string, rec GuardStateRecord, revokeBindings bool) {
-	cp, err := evidence.LoadAttemptCheckpoint(tribDir)
-	if err != nil {
-		return
-	}
-	cp.PolicyVersion = rec.PolicyVersion
-	cp.GuardState = rec.GuardState
-	if revokeBindings {
-		for i := range cp.ApprovalBindings {
-			cp.ApprovalBindings[i].Revoked = true
-		}
-	}
-	cp.UpdatedAt = s.now()
-	_ = evidence.SaveAttemptCheckpoint(tribDir, cp)
 }

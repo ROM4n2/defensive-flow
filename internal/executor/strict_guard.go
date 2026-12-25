@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -113,56 +112,19 @@ func (c *StrictGuardConfig) redactor() *proc.SecretRedactor {
 	return proc.DefaultEnvRedactor()
 }
 
-// PreflightStrictGuard 在任何子进程启动前验证平台、协议、只读策略完整性与守卫健康态。
-// 任意不满足项均以永久错误拒绝启动，零静默降级。
-func PreflightStrictGuard(req InvokeRequest) error {
-	cfg := req.Guard
-	if !cfg.isStrict() {
-		return nil
-	}
-	if plat := cfg.platform(); plat != "windows" {
-		return fmt.Errorf("%w: strict mode v1 supports windows + acp only (got platform %q)", ErrUnsupportedStrictGuard, plat)
-	}
-	if req.Profile.Protocol != ProtocolACP && req.Profile.Driver != "acp" {
-		return fmt.Errorf("%w: strict mode v1 supports acp only (got protocol %q driver %q)", ErrUnsupportedStrictGuard, req.Profile.Protocol, req.Profile.Driver)
-	}
-	if req.Role == workflow.RoleReviewer && req.effectivePermission() != PermReadOnly {
-		return fmt.Errorf("%w: reviewer requires read_only permission mode (got %q)", ErrGuardInitFailed, req.effectivePermission())
-	}
-	if req.effectivePermission() == PermReadOnly && isOpenCodeProfile(req.Profile) && isOpenCodeReadOnlyOverridden(req.Profile) {
-		return fmt.Errorf("%w: OPENCODE_CONFIG_CONTENT overrides built-in read-only policy", ErrGuardInitFailed)
-	}
-	if cfg.Charter != nil {
-		if err := workflow.ValidateExecutionCharter(*cfg.Charter); err != nil {
-			return fmt.Errorf("%w: invalid execution charter: %v", ErrGuardInitFailed, err)
-		}
-	}
-	if cfg.InitCheck != nil {
-		if err := cfg.InitCheck(); err != nil {
-			return fmt.Errorf("%w: %v", ErrGuardInitFailed, err)
-		}
-	}
-	if cfg.HealthCheck != nil {
-		if err := cfg.HealthCheck(); err != nil {
-			return fmt.Errorf("%w: health check failed before start: %v", ErrGuardInitFailed, err)
-		}
-	}
-	return nil
-}
-
 // StrictGuard 是面向单次严格模式尝试的有状态三态权限裁决器。
 type StrictGuard struct {
 	cfg *StrictGuardConfig
 
-	mu           sync.Mutex
-	paused       bool
-	pauseReason  string
+	mu            sync.Mutex
+	paused        bool
+	pauseReason   string
 	pauseNotified bool
-	seq          atomic.Int64
-	allowCount   atomic.Int64
-	askCount     atomic.Int64
-	denyCount    atomic.Int64
-	maxLatencyMs atomic.Int64
+	seq           atomic.Int64
+	allowCount    atomic.Int64
+	askCount      atomic.Int64
+	denyCount     atomic.Int64
+	maxLatencyMs  atomic.Int64
 }
 
 // NewStrictGuard 仅在 cfg.Mode == strict 时构造活跃守卫；否则返回 nil（标准快通道）。
@@ -253,7 +215,7 @@ func (g *StrictGuard) Evaluate(ctx context.Context, req InvokeRequest, op GuardO
 		}, false)
 	}
 
-	// 4. Reviewer 强制只读边界：严禁写入与协调者 MCP（dispatch_tributary / list_tributaries）。
+	// 4. Reviewer 强制只读边界：严禁写入与协调者 MCP（不论 Kind 或 Locations）。
 	if req.Role == workflow.RoleReviewer {
 		if op.Write || op.Operation == "write_file" {
 			return finish(GuardEvalResult{
@@ -262,7 +224,7 @@ func (g *StrictGuard) Evaluate(ctx context.Context, req InvokeRequest, op GuardO
 				Err:      fmt.Errorf("%w: reviewer strict read-only denies write", ErrPermissionDenied),
 			}, false)
 		}
-		if op.IsCoordinatorMCP || (op.ToolCall != nil && isAllowedCoordinatorMCPTool(*op.ToolCall)) {
+		if op.IsCoordinatorMCP || (op.ToolCall != nil && hasCoordinatorMCPTitle(*op.ToolCall)) {
 			return finish(GuardEvalResult{
 				Decision: workflow.GuardDecisionDeny,
 				Reason:   "reviewer strict read-only denies coordinator MCP tools",
@@ -271,9 +233,10 @@ func (g *StrictGuard) Evaluate(ctx context.Context, req InvokeRequest, op GuardO
 		}
 	}
 
-	// 5. 撤权表复核（每次操作必查，防止旧授权或外部缓存复活）。
+	// 5. 撤权表复核（先归一化为相对 workDir 路径，防止绝对路径/.. /大小写绕过）。
 	policyVer := g.cfg.policyVersion()
-	if g.cfg.RevocationCheck != nil && g.cfg.RevocationCheck(op.Operation, op.TargetPath, policyVer) {
+	revTarget := canonicalPathForRevocation(req.WorkDir, op.TargetPath)
+	if g.cfg.RevocationCheck != nil && g.cfg.RevocationCheck(op.Operation, revTarget, policyVer) {
 		return finish(GuardEvalResult{
 			Decision: workflow.GuardDecisionDeny,
 			Reason:   fmt.Sprintf("capability %q revoked under policy %s", op.Operation, policyVer),
@@ -315,7 +278,7 @@ func (g *StrictGuard) Evaluate(ctx context.Context, req InvokeRequest, op GuardO
 			TributaryID:   g.cfg.TributaryID,
 			AttemptID:     g.cfg.AttemptID,
 			Operation:     op.Operation,
-			TargetPath:    op.TargetPath,
+			TargetPath:    revTarget,
 			Reason:        reason,
 			PolicyVersion: policyVer,
 		})
@@ -345,54 +308,6 @@ func (g *StrictGuard) Evaluate(ctx context.Context, req InvokeRequest, op GuardO
 		Reason:   reason,
 		Err:      fmt.Errorf("%w: %s", ErrPermissionDenied, reason),
 	}, false)
-}
-
-func (g *StrictGuard) checkBasePolicy(req InvokeRequest, op GuardOperation) (allowed bool, reason string, askBlocked bool) {
-	switch op.Operation {
-	case "read_file":
-		if _, err := isReadPathAllowed(req.WorkDir, g.cfg.ExtraReadRoots, op.TargetPath); err != nil {
-			msg := err.Error()
-			return false, msg, isHardPathBlock(msg)
-		}
-		return true, "read path within allowed root", false
-	case "write_file":
-		if req.effectivePermission() != PermWorktreeWrite {
-			return false, "write denied: read-only role", true
-		}
-		if _, err := isPathAllowed(req.WorkDir, req.AllowedScope, op.TargetPath, true); err != nil {
-			msg := err.Error()
-			return false, msg, isHardPathBlock(msg)
-		}
-		return true, "write path within allowed scope", false
-	default:
-		if op.ToolCall != nil {
-			ok, msg := evaluatePermissionForRole(req, *op.ToolCall, g.cfg.ExtraReadRoots)
-			return ok, msg, isHardPathBlock(msg) || (req.Role == workflow.RoleReviewer && strings.Contains(msg, "denies"))
-		}
-		return false, "unknown strict operation: " + op.Operation, true
-	}
-}
-
-func isHardPathBlock(msg string) bool {
-	lower := strings.ToLower(msg)
-	return strings.Contains(lower, ".git") || strings.Contains(lower, "dangling symlink")
-}
-
-func isReadPathAllowed(workDir string, extraRoots []string, target string) (string, error) {
-	if resolved, err := isPathAllowed(workDir, nil, target, false); err == nil {
-		return resolved, nil
-	} else {
-		firstErr := err
-		for _, root := range extraRoots {
-			if strings.TrimSpace(root) == "" {
-				continue
-			}
-			if resolved, rerr := isPathAllowed(root, nil, target, false); rerr == nil {
-				return resolved, nil
-			}
-		}
-		return "", firstErr
-	}
 }
 
 func (g *StrictGuard) checkHealth() (bool, string) {
@@ -477,16 +392,4 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
-}
-
-// isOpenCodeReadOnlyOverridden 检查宿主或 Profile 是否覆盖了 OPENCODE_CONFIG_CONTENT，
-// 防止外部变量劫持进程内只读策略。
-func isOpenCodeReadOnlyOverridden(profile AgentProfile) bool {
-	if val, ok := profile.Env["OPENCODE_CONFIG_CONTENT"]; ok && val != openCodeReadOnlyConfigJSON {
-		return true
-	}
-	if val, ok := os.LookupEnv("OPENCODE_CONFIG_CONTENT"); ok && strings.TrimSpace(val) != "" && val != openCodeReadOnlyConfigJSON {
-		return true
-	}
-	return false
 }

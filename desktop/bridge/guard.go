@@ -22,7 +22,7 @@ type RunTributaryReviewResponse struct {
 func (s *WorkbenchService) InspectGuardState(sessionID, tribID string) GuardStateResponse {
 	view, err := s.svc.InspectGuardState(sessionID, tribID)
 	if err != nil {
-		return GuardStateResponse{Error: toAppError("evidence", err)}
+		return GuardStateResponse{Error: toAppError("internal", err)}
 	}
 	return GuardStateResponse{Guard: &view}
 }
@@ -32,7 +32,7 @@ func (s *WorkbenchService) ResolveGuardApproval(req app.ResolveGuardApprovalRequ
 	s.ensureStateSubscription(req.SessionID)
 	view, err := s.svc.ResolveGuardApproval(context.Background(), req)
 	if err != nil {
-		return GuardStateResponse{Error: toAppError("permission_denied", err)}
+		return GuardStateResponse{Error: toAppError("internal", err)}
 	}
 	return GuardStateResponse{Guard: &view}
 }
@@ -42,7 +42,7 @@ func (s *WorkbenchService) RevokeCapability(req app.RevokeCapabilityRequest) Gua
 	s.ensureStateSubscription(req.SessionID)
 	view, err := s.svc.RevokeCapability(context.Background(), req)
 	if err != nil {
-		return GuardStateResponse{Error: toAppError("evidence", err)}
+		return GuardStateResponse{Error: toAppError("internal", err)}
 	}
 	return GuardStateResponse{Guard: &view}
 }
@@ -52,7 +52,7 @@ func (s *WorkbenchService) RunTributaryReview(req app.RunTributaryReviewRequest)
 	s.ensureStateSubscription(req.SessionID)
 	res, err := s.svc.RunTributaryReview(context.Background(), req)
 	if err != nil {
-		return RunTributaryReviewResponse{Error: toAppError("unsupported_strict_guard", err)}
+		return RunTributaryReviewResponse{Error: toAppError("internal", err)}
 	}
 	return RunTributaryReviewResponse{Result: &res}
 }

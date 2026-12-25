@@ -16,6 +16,7 @@ import (
 	acp "github.com/coder/acp-go-sdk"
 
 	"github.com/ROM4n2/defensive-flow/internal/proc"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
 // ACPDriver 通过原生 ACP stdio JSON-RPC 2.0 协议驱动异构 Agent（如 agy acp、opencode acp --pure）。
@@ -287,7 +288,15 @@ func (c *acpClient) beginTurn(req InvokeRequest, writeDiag func([]byte)) {
 	if writeDiag != nil {
 		c.writeDiag = writeDiag
 	}
-	c.guard = NewStrictGuard(req.Guard)
+	nextGuard := NewStrictGuard(req.Guard)
+	if nextGuard != nil && c.guard != nil && c.guard.IsPaused() && c.guard.cfg.policyVersion() == nextGuard.cfg.policyVersion() {
+		nextGuard.mu.Lock()
+		nextGuard.paused = true
+		nextGuard.pauseReason = c.guard.pauseReason
+		nextGuard.pauseNotified = true
+		nextGuard.mu.Unlock()
+	}
+	c.guard = nextGuard
 	c.redactor = redactor
 	c.emitter = newEventEmitter(req)
 	c.text.Reset()
@@ -538,9 +547,9 @@ func (c *acpClient) RequestPermission(ctx context.Context, params acp.RequestPer
 			TargetPath:       firstToolLocation(params.ToolCall),
 			ToolCall:         &params.ToolCall,
 			Write:            isWriteToolCall(params.ToolCall),
-			IsCoordinatorMCP: isAllowedCoordinatorMCPTool(params.ToolCall),
+			IsCoordinatorMCP: hasCoordinatorMCPTitle(params.ToolCall),
 		})
-		allow = eval.Decision == "allow"
+		allow = eval.Decision == workflow.GuardDecisionAllow
 		reason = eval.Reason
 	} else {
 		allow, reason = evaluatePermission(req, params.ToolCall)
@@ -601,14 +610,17 @@ func (c *acpClient) ReadTextFile(ctx context.Context, params acp.ReadTextFileReq
 	c.proc.TouchActivity()
 	req := c.currentReq()
 	g := c.currentGuard()
-	var extraRoots []string
+	var (
+		extraRoots     []string
+		askApproved    bool
+	)
 	if g != nil {
 		extraRoots = g.cfg.ExtraReadRoots
 		eval := g.Evaluate(ctx, req, GuardOperation{
 			Operation:  "read_file",
 			TargetPath: params.Path,
 		})
-		if eval.Decision != "allow" {
+		if eval.Decision != workflow.GuardDecisionAllow {
 			c.flushPending()
 			c.deniedRequests.Add(1)
 			c.writeDiagSafe([]byte(fmt.Sprintf("[dfs-flow] denied read_text_file %s: %s\n", params.Path, eval.Reason)))
@@ -620,8 +632,17 @@ func (c *acpClient) ReadTextFile(ctx context.Context, params acp.ReadTextFileReq
 			})
 			return acp.ReadTextFileResponse{}, fmt.Errorf("read denied: %w", eval.Err)
 		}
+		askApproved = eval.ApprovalRef != ""
 	}
-	safePath, err := isReadPathAllowed(req.WorkDir, extraRoots, params.Path)
+	var (
+		safePath string
+		err      error
+	)
+	if askApproved {
+		safePath, err = checkAskApprovedReadSafety(params.Path)
+	} else {
+		safePath, err = isReadPathAllowed(req.WorkDir, extraRoots, params.Path)
+	}
 	if err != nil {
 		c.flushPending()
 		c.deniedRequests.Add(1)
@@ -655,13 +676,14 @@ func (c *acpClient) WriteTextFile(ctx context.Context, params acp.WriteTextFileR
 	c.proc.TouchActivity()
 	req := c.currentReq()
 	g := c.currentGuard()
+	askApproved := false
 	if g != nil {
 		eval := g.Evaluate(ctx, req, GuardOperation{
 			Operation:  "write_file",
 			TargetPath: params.Path,
 			Write:      true,
 		})
-		if eval.Decision != "allow" {
+		if eval.Decision != workflow.GuardDecisionAllow {
 			c.flushPending()
 			c.deniedRequests.Add(1)
 			c.writeDiagSafe([]byte(fmt.Sprintf("[dfs-flow] denied write_text_file %s: %s\n", params.Path, eval.Reason)))
@@ -673,15 +695,16 @@ func (c *acpClient) WriteTextFile(ctx context.Context, params acp.WriteTextFileR
 			})
 			return acp.WriteTextFileResponse{}, fmt.Errorf("write denied: %w", eval.Err)
 		}
+		askApproved = eval.ApprovalRef != ""
 	} else if req.effectivePermission() != PermWorktreeWrite {
 		c.flushPending()
 		c.deniedRequests.Add(1)
 		c.writeDiagSafe([]byte(fmt.Sprintf("[dfs-flow] denied write_text_file in read_only mode: %s\n", params.Path)))
 		return acp.WriteTextFileResponse{}, errors.New("write denied: read-only role")
 	}
-	// 当 Ask 例外批准放行时仍必须复核路径不是悬空 symlink 或 .git；常规路径走完整范围校验。
+	// 仅在人工 Ask 显式放行例外路径时跳过 AllowedScope 纵深校验；常规路径与所有情况均校验 worktree 逃逸、.git 与 symlink。
 	scope := req.AllowedScope
-	if g != nil {
+	if askApproved {
 		scope = nil
 	}
 	safePath, err := isPathAllowed(req.WorkDir, scope, params.Path, true)

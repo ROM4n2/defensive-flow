@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -28,7 +30,7 @@ func TestWBGuardJSONEnvelope(t *testing.T) {
 		t.Fatalf("unexpected error envelope: %+v", errEnv)
 	}
 
-	// 成功路径：创建真实会话与支流后读取 wb guard --json。
+	// 错误路径：不存在的会话。
 	var missOut bytes.Buffer
 	err = runWorkbenchCLI(context.Background(), []string{"guard", "--session", "missing-sess", "--tributary", "missing-trib", "--json"}, &missOut, svc)
 	if err == nil {
@@ -43,5 +45,35 @@ func TestWBGuardJSONEnvelope(t *testing.T) {
 	}
 	if strings.Count(missOut.String(), `"protocol_version"`) != 1 {
 		t.Fatalf("expected exactly one JSON envelope, got: %s", missOut.String())
+	}
+
+	// 成功路径：创建真实会话与支流后读取 wb guard --json。
+	repo, _ := makeCLIRepo(t)
+	created, err := svc.CreateSession(context.Background(), app.CreateSessionRequest{Repo: repo, Title: "Guard CLI"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tribID := "trib-cli-ok"
+	tribDir := filepath.Join(sessionsDir, created.Session.ID, "tributaries", tribID)
+	if err := os.MkdirAll(tribDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	meta := `{"schema_version":1,"id":"trib-cli-ok","session_id":"` + created.Session.ID + `","title":"Guard OK","status":"idle"}`
+	if err := os.WriteFile(filepath.Join(tribDir, "tributary.json"), []byte(meta), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var okOut bytes.Buffer
+	if err := runWorkbenchCLI(context.Background(), []string{"guard", "--session", created.Session.ID, "--tributary", tribID, "--json"}, &okOut, svc); err != nil {
+		t.Fatalf("wb guard success path failed: %v\nraw=%s", err, okOut.String())
+	}
+	var okEnv app.Envelope[app.GuardStateView]
+	if uErr := json.Unmarshal(okOut.Bytes(), &okEnv); uErr != nil {
+		t.Fatalf("invalid success envelope JSON: %v\nraw=%s", uErr, okOut.String())
+	}
+	if !okEnv.OK || okEnv.Data == nil || okEnv.Data.TributaryID != tribID || okEnv.Data.PolicyVersion == "" {
+		t.Fatalf("unexpected success envelope: %+v", okEnv)
+	}
+	if strings.Count(okOut.String(), `"protocol_version"`) != 1 {
+		t.Fatalf("expected single JSON envelope on success, got: %s", okOut.String())
 	}
 }

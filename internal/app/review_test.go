@@ -185,3 +185,28 @@ func TestRunTributaryReview_CancelledCleansDetachedCheckout(t *testing.T) {
 		}
 	}
 }
+
+func TestRunTributaryReview_DriftNotMaskedByCancel(t *testing.T) {
+	inv := &fakeReviewInvoker{}
+	svc, sid, tid, headSHA := setupReviewFixture(t, inv)
+	ctx, cancel := context.WithCancel(context.Background())
+	inv.fn = func(callCtx context.Context, req executor.InvokeRequest) (executor.InvokeResult, error) {
+		_ = os.WriteFile(filepath.Join(req.WorkDir, "tampered.txt"), []byte("dirty"), 0o600)
+		cancel()
+		return executor.InvokeResult{}, callCtx.Err()
+	}
+	res, err := svc.RunTributaryReview(ctx, RunTributaryReviewRequest{
+		SessionID:       sid,
+		TributaryID:     tid,
+		ReviewerProfile: "opencode-acp",
+		CandidateSHA:    headSHA,
+		Platform:        "windows",
+	})
+	var appE *AppError
+	if err == nil || !errorsAsAppErr(err, &appE) || appE.Code != "drift" {
+		t.Fatalf("expected drift error (not masked by cancel), got %v", err)
+	}
+	if res.Summary.CleanAfter || res.Summary.Status != "failed" {
+		t.Fatalf("expected failed dirty summary, got %+v", res.Summary)
+	}
+}

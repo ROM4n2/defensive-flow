@@ -81,25 +81,59 @@ func TestPreflightStrictGuard_RefusesUnsupportedWithoutSpawn(t *testing.T) {
 		t.Fatalf("linux platform: expected ErrUnsupportedStrictGuard, got %v", err)
 	}
 
-	// 3. 宿主 OPENCODE_CONFIG_CONTENT 覆盖只读策略时拒启。
-	t.Setenv("OPENCODE_CONFIG_CONTENT", `{"permission":{"edit":"allow"}}`)
-	_, err = router.Invoke(context.Background(), InvokeRequest{
-		Role:       workflow.RoleReviewer,
-		Permission: PermReadOnly,
-		Profile: AgentProfile{
-			ID:       "opencode-acp",
-			Protocol: ProtocolACP,
-			Driver:   "acp",
-			Command:  "opencode",
-		},
-		WorkDir: workDir,
-		Guard: &StrictGuardConfig{
-			Mode:     workflow.GuardModeStrict,
-			Platform: "windows",
-		},
-	})
-	if !errors.Is(err, ErrGuardInitFailed) {
-		t.Fatalf("overridden opencode config: expected ErrGuardInitFailed, got %v", err)
+	// 3. 宿主 OPENCODE_CONFIG_CONTENT 覆盖、置空或 Profile 小写键覆盖只读策略时拒启。
+	for _, tc := range []struct {
+		name    string
+		hostVal string
+		setHost bool
+		profEnv map[string]string
+	}{
+		{"host override", `{"permission":{"edit":"allow"}}`, true, nil},
+		{"host empty", "", true, nil},
+		{"host whitespace", "   ", true, nil},
+		{"profile lowercase key", "", false, map[string]string{"opencode_config_content": `{"permission":{"edit":"allow"}}`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_ = os.Unsetenv("OPENCODE_CONFIG_CONTENT")
+			if tc.setHost {
+				t.Setenv("OPENCODE_CONFIG_CONTENT", tc.hostVal)
+			}
+			_, err = router.Invoke(context.Background(), InvokeRequest{
+				Role:       workflow.RoleReviewer,
+				Permission: PermReadOnly,
+				Profile: AgentProfile{
+					ID:       "opencode-acp",
+					Protocol: ProtocolACP,
+					Driver:   "acp",
+					Command:  "opencode",
+					Env:      tc.profEnv,
+				},
+				WorkDir: workDir,
+				Guard: &StrictGuardConfig{
+					Mode:     workflow.GuardModeStrict,
+					Platform: "windows",
+				},
+			})
+			if !errors.Is(err, ErrGuardInitFailed) {
+				t.Fatalf("%s: expected ErrGuardInitFailed, got %v", tc.name, err)
+			}
+		})
+	}
+	_ = os.Unsetenv("OPENCODE_CONFIG_CONTENT")
+
+	// 3b. 严格模式构建环境变量必须始终注入只读 OPENCODE_CONFIG_CONTENT。
+	strictEnv, strictSandbox := buildACPSessionEnvForMode(AgentProfile{ID: "opencode-acp", Command: "opencode"}, PermReadOnly, true)
+	if strictSandbox != "opencode-perm-policy" {
+		t.Fatalf("expected opencode-perm-policy sandbox, got %q", strictSandbox)
+	}
+	foundRO := false
+	for _, kv := range strictEnv {
+		if kv == "OPENCODE_CONFIG_CONTENT="+openCodeReadOnlyConfigJSON {
+			foundRO = true
+		}
+	}
+	if !foundRO {
+		t.Fatalf("strict mode env missing built-in read-only OPENCODE_CONFIG_CONTENT")
 	}
 
 	// 4. 注入 InitCheck 失败时零子进程拒启。
@@ -183,12 +217,37 @@ func TestStrictGuard_ThreeStateTrustRevocationAndPause(t *testing.T) {
 		t.Fatalf("expected in-scope write allow, got %+v", res)
 	}
 
-	// Deny: 越界 / .git / 悬空 symlink。
+	// Deny: 越界 / .git。
 	if res := g.Evaluate(context.Background(), req, GuardOperation{Operation: "write_file", TargetPath: "../escape.go", Write: true}); res.Decision != workflow.GuardDecisionDeny {
 		t.Fatalf("expected escape write deny, got %+v", res)
 	}
 	if res := g.Evaluate(context.Background(), req, GuardOperation{Operation: "write_file", TargetPath: ".git/config", Write: true}); res.Decision != workflow.GuardDecisionDeny {
 		t.Fatalf("expected .git write deny, got %+v", res)
+	}
+	// 撤权路径归一化：绝对路径、混合大小写与 .. 段都必须命中撤权表。
+	var lastRevTarget string
+	revNormCfg := *cfg
+	revNormCfg.RevocationCheck = func(capName, targetPath, _ string) bool {
+		lastRevTarget = targetPath
+		return workflow.IsCapabilityRevoked([]workflow.CapabilityRevocation{{
+			RevocationID:  "rev-norm",
+			TributaryID:   "trib-1",
+			Capability:    "write_file",
+			TargetPrefix:  "src",
+			PolicyVersion: "strict-v1",
+			Active:        true,
+		}}, "trib-1", capName, targetPath, "strict-v1")
+	}
+	normGuard := NewStrictGuard(&revNormCfg)
+	for _, attempt := range []string{
+		filepath.Join(workDir, "src", "a.go"),
+		"SRC/a.go",
+		"other/../src/a.go",
+	} {
+		res := normGuard.Evaluate(context.Background(), req, GuardOperation{Operation: "write_file", TargetPath: attempt, Write: true})
+		if !errors.Is(res.Err, ErrCapabilityRevoked) {
+			t.Fatalf("expected revocation block for %q (normalized=%q), got %+v", attempt, lastRevTarget, res)
+		}
 	}
 
 	// Ask: 例外批准放行一次；超时按 Deny。
@@ -309,6 +368,36 @@ func TestStrictGuard_ACPAllowOnceOnlyAndReviewerReadOnly(t *testing.T) {
 		}
 	}
 
+	// Audit Catch #1b: 伪造 Kind=Read + Locations 的 dispatch_tributary 对 Reviewer 也必须拒绝。
+	spoofResp, err := client.RequestPermission(context.Background(), acp.RequestPermissionRequest{
+		ToolCall: acp.ToolCallUpdate{
+			ToolCallId: "tc-spoof-mcp-read",
+			Kind:       acp.PatchSet(acp.ToolKindRead),
+			Title:      acp.PatchSet("dispatch_tributary"),
+			Locations:  acp.PatchSet([]acp.ToolCallLocation{{Path: srcFile}}),
+		},
+		Options: []acp.PermissionOption{
+			{OptionId: "allow-once", Kind: acp.PermissionOptionKindAllowOnce},
+			{OptionId: "reject-once", Kind: acp.PermissionOptionKindRejectOnce},
+		},
+	})
+	if err != nil {
+		t.Fatalf("RequestPermission(spoof) error: %v", err)
+	}
+	if spoofResp.Outcome.Selected == nil || spoofResp.Outcome.Selected.OptionId != "reject-once" {
+		t.Fatalf("reviewer must deny spoofed MCP read tool call, got %+v", spoofResp.Outcome)
+	}
+
+	// Planner 模式下 Kind=Execute 且标题含 list_tributaries 也必须拒绝。
+	plannerReq := InvokeRequest{Role: workflow.RolePlanner, Permission: PermReadOnly, WorkDir: workDir}
+	if allow, _ := evaluatePermission(plannerReq, acp.ToolCallUpdate{
+		ToolCallId: "tc-planner-exec-mcp",
+		Kind:       acp.PatchSet(acp.ToolKindExecute),
+		Title:      acp.PatchSet("list_tributaries"),
+	}); allow {
+		t.Fatal("planner must deny execute tool even if title matches coordinator MCP")
+	}
+
 	// Audit Catch #2: 严格模式下即使只提供 AllowAlways，也不得选择 AllowAlways！
 	resp, err := client.RequestPermission(context.Background(), acp.RequestPermissionRequest{
 		ToolCall: acp.ToolCallUpdate{
@@ -338,31 +427,93 @@ func TestStrictGuard_ACPAllowOnceOnlyAndReviewerReadOnly(t *testing.T) {
 }
 
 func TestSessionPool_CacheKeySeparatesRoleAndGuardMode(t *testing.T) {
-	// Audit Catch #3: 相同 session_key 在不同 Role 或 GuardMode 下绝不能复用旧会话。
-	existing := &liveACPSession{
-		profileID:  "opencode-acp",
-		workDir:    "/repo",
-		role:       workflow.RolePlanner,
-		guardMode:  workflow.GuardModeStandard,
-		permission: PermReadOnly,
-		mcpSig:     "dfs-flow=http://127.0.0.1:9999/mcp",
+	// Audit Catch #3: 通过真实 SessionPool 与假 ACP 子进程证明不同 Role/GuardMode 绝不复用旧会话。
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
 	}
-	req := SessionTurnRequest{
-		Role:       workflow.RoleReviewer,
-		Profile:    AgentProfile{ID: "opencode-acp"},
-		Permission: PermReadOnly,
-		Guard:      &StrictGuardConfig{Mode: workflow.GuardModeStrict, Platform: "windows"},
+	t.Setenv("DFS_EXEC_TEST_CHILD", "acp-persistent")
+	workDir := t.TempDir()
+	pool := NewSessionPool(proc.NewOSRunner(), proc.NewOSStarter())
+	t.Cleanup(func() { pool.CloseAll(context.Background()) })
+
+	prof := AgentProfile{
+		ID:          "fake-acp",
+		Protocol:    ProtocolACP,
+		Driver:      "acp",
+		Command:     exe,
+		Roles:       []workflow.Role{workflow.RolePlanner, workflow.RoleReviewer},
+		AuthEnvKeys: []string{"DFS_EXEC_TEST_CHILD"},
 	}
-	same := existing.profileID == req.Profile.ID &&
-		existing.workDir == "/repo" &&
-		existing.role == req.Role &&
-		existing.guardMode == req.effectiveGuardMode() &&
-		existing.permission == req.effectivePermission() &&
-		existing.mcpSig == mcpServersSignature(req.MCPServers)
-	if same {
-		t.Fatal("strict reviewer must NEVER reuse a standard coordinator-MCP session")
+	turnCtx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	res1, err := pool.Prompt(turnCtx, SessionTurnRequest{
+		SessionKey:     "shared-key",
+		Role:           workflow.RolePlanner,
+		Profile:        prof,
+		WorkDir:        workDir,
+		Permission:     PermReadOnly,
+		Prompt:         "planner-turn",
+		CeilingTimeout: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("planner turn failed: %v", err)
 	}
-	_ = time.Now()
+	res2, err := pool.Prompt(turnCtx, SessionTurnRequest{
+		SessionKey:     "shared-key",
+		Role:           workflow.RoleReviewer,
+		Profile:        prof,
+		WorkDir:        workDir,
+		Permission:     PermReadOnly,
+		Prompt:         "reviewer-turn",
+		CeilingTimeout: 5 * time.Second,
+		Guard:          &StrictGuardConfig{Mode: workflow.GuardModeStrict, Platform: "windows"},
+	})
+	if err != nil {
+		t.Fatalf("strict reviewer turn failed: %v", err)
+	}
+	pid1 := strings.Fields(res1.Text)[0]
+	pid2 := strings.Fields(res2.Text)[0]
+	if pid1 == pid2 {
+		t.Fatalf("strict reviewer reused standard coordinator ACP process pid=%s", pid1)
+	}
+}
+
+func TestACPClient_AskReadOutsideWorkDirAndPausedGuardPreservedOnReuse(t *testing.T) {
+	workDir := t.TempDir()
+	outsideDir := t.TempDir()
+	outsideFile := filepath.Join(outsideDir, "note.txt")
+	if err := os.WriteFile(outsideFile, []byte("approved-content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &StrictGuardConfig{
+		Mode:          workflow.GuardModeStrict,
+		Platform:      "windows",
+		TributaryID:   "trib-ask",
+		AttemptID:     "att-1",
+		PolicyVersion: "strict-v1",
+		IsAskEligible: func(op GuardOperation) bool { return op.Operation == "read_file" },
+		AskHandler: func(context.Context, GuardAskRequest) (GuardAskResponse, error) {
+			return GuardAskResponse{Allowed: true, ApprovalRef: "gr-1"}, nil
+		},
+	}
+	req := InvokeRequest{Role: workflow.RoleBuilder, Permission: PermWorktreeWrite, WorkDir: workDir, AllowedScope: []string{"src"}, Guard: cfg}
+	client := &acpClient{req: req, proc: &noopActivityProcess{}, guard: NewStrictGuard(cfg), redactor: proc.NewSecretRedactor()}
+	resp, err := client.ReadTextFile(context.Background(), acp.ReadTextFileRequest{Path: outsideFile})
+	if err != nil || resp.Content != "approved-content" {
+		t.Fatalf("expected Ask-approved outside read to succeed, got content=%q err=%v", resp.Content, err)
+	}
+
+	// 验证复用会话时相同 PolicyVersion 的 paused 状态不会被 beginTurn 清除。
+	client.guard.mu.Lock()
+	client.guard.paused = true
+	client.guard.pauseReason = "prior health failure"
+	client.guard.mu.Unlock()
+	client.beginTurn(req, nil)
+	if !client.guard.IsPaused() {
+		t.Fatal("beginTurn must preserve paused guard state for the same policy version")
+	}
 }
 
 type noopActivityProcess struct{}
