@@ -28,6 +28,8 @@ const (
 // SessionTurnRequest 描述向有状态会话发起的一次连续对话轮次。
 type SessionTurnRequest struct {
 	SessionKey     string
+	TributaryID    string
+	AttemptID      string
 	Role           workflow.Role
 	Profile        AgentProfile
 	WorkDir        string
@@ -36,6 +38,7 @@ type SessionTurnRequest struct {
 	AllowedScope   []string
 	DiagnosticLog  io.Writer
 	OnEvent        StreamHandler
+	OnLifecycle    func(workflow.LifecycleEvent)
 	IdleTimeout    time.Duration
 	CeilingTimeout time.Duration
 	ResumeID       string
@@ -141,10 +144,31 @@ func (p *SessionPool) Prompt(ctx context.Context, req SessionTurnRequest) (Invok
 	if key == "" {
 		return InvokeResult{}, fmt.Errorf("executor: empty session key")
 	}
-	if req.Profile.Protocol == ProtocolACP || req.Profile.Driver == "acp" {
-		return p.promptACP(ctx, key, req)
+	var norm *LifecycleNormalizer
+	if req.OnLifecycle != nil {
+		norm = NormalizeStreamLifecycle(key, req.TributaryID, req.AttemptID, req.Profile.ID, req.OnLifecycle)
+		norm.EmitStarted()
+		origOnEvent := req.OnEvent
+		req.OnEvent = func(ev StreamEvent) {
+			if origOnEvent != nil {
+				origOnEvent(ev)
+			}
+			norm.HandleStreamEvent(ev)
+		}
 	}
-	return p.promptCLI(ctx, key, req)
+	var (
+		res InvokeResult
+		err error
+	)
+	if req.Profile.Protocol == ProtocolACP || req.Profile.Driver == "acp" {
+		res, err = p.promptACP(ctx, key, req)
+	} else {
+		res, err = p.promptCLI(ctx, key, req)
+	}
+	if norm != nil {
+		norm.EmitTerminal(ctx, err)
+	}
+	return res, err
 }
 
 func (p *SessionPool) promptACP(ctx context.Context, key string, req SessionTurnRequest) (InvokeResult, error) {
