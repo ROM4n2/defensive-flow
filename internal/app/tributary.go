@@ -60,6 +60,8 @@ type TributaryRecord struct {
 	Acceptance                 *AcceptanceSummary `json:"acceptance,omitempty"`
 	AcceptanceConfirmedVersion int                `json:"acceptance_confirmed_version,omitempty"`
 	AcceptanceConfirmedSHA256  string             `json:"acceptance_confirmed_sha256,omitempty"`
+	CurrentAttemptID           string             `json:"current_attempt_id,omitempty"`
+	CurrentAttemptSeq          int                `json:"current_attempt_seq,omitempty"`
 	MessageCount               int                `json:"message_count"`
 	TurnCount                  int                `json:"turn_count"`
 	CreatedAt                  time.Time          `json:"created_at"`
@@ -217,10 +219,15 @@ func loadTributaryRecord(tribDir string) (TributaryRecord, error) {
 	}
 	var rec TributaryRecord
 	if err := json.Unmarshal(data, &rec); err != nil {
-		return TributaryRecord{}, appErr("evidence", "支流元数据 JSON 已损坏", err.Error(), path, false)
+		return TributaryRecord{}, appErr("corrupt_record", "支流元数据 JSON 已损坏", err.Error(), path, false)
 	}
 	if rec.SchemaVersion == 0 {
 		rec.SchemaVersion = TributarySchemaVersion
+	} else if rec.SchemaVersion < 0 || rec.SchemaVersion > TributarySchemaVersion {
+		return TributaryRecord{}, appErr("incompatible_schema",
+			"支流元数据 schema 版本不受当前程序支持",
+			fmt.Sprintf("disk=%d supported=1..%d", rec.SchemaVersion, TributarySchemaVersion),
+			path, false)
 	}
 	// 旧元数据中的验证布尔值没有候选绑定，不能充当当前候选的证据。
 	if rec.VerifyCommitSHA == "" || rec.VerifyCommitSHA != rec.LatestCommitSHA {

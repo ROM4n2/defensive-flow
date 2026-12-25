@@ -114,7 +114,7 @@ func (s *Service) StartTributary(ctx context.Context, req StartTributaryRequest)
 		WorkerProfile:  prof.ID,
 		Status:         "running",
 		WorktreePath:   wsSess.BuilderDir(),
-		WorktreeBranch: "dfs-flow/" + mainRec.ID + "-" + tribID,
+		WorktreeBranch: wsSess.BranchRef(),
 		BaseSHA:        repoInfo.HeadSHA,
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -219,6 +219,7 @@ func (s *Service) StartTributary(ctx context.Context, req StartTributaryRequest)
 		CreatedAt:  s.now(),
 	}
 	mainView, _ := s.appendConfluenceToMain(mainRec.ID, sessionDir, confMsg)
+	s.publishSessionDelta(mainRec.ID, trib.ID, workflow.StateDeltaTributaryChanged)
 
 	view := TributaryView{
 		Tributary:     trib,
@@ -305,14 +306,25 @@ func (s *Service) executeTributaryTurn(
 		}
 	}
 
+	cp, cpErr := s.beginTributaryAttempt(tribDir, mainRec, trib, wsSess, parentSHA)
+	if cpErr != nil {
+		return SessionMessage{}, WorkerDispatchCard{}, nil, cpErr
+	}
+	s.publishSessionDelta(mainRec.ID, trib.ID, workflow.StateDeltaTributaryChanged)
+
 	res, invErr := s.sessions.Prompt(ctx, executor.SessionTurnRequest{
-		SessionKey: tributaryRuntimeKey(mainRec.ID, trib.ID),
-		Role:       workflow.RoleBuilder,
-		Profile:    prof,
-		WorkDir:    wsSess.BuilderDir(),
-		Permission: executor.PermWorktreeWrite,
-		Prompt:     prompt,
-		OnEvent:    onEvent,
+		SessionKey:  tributaryRuntimeKey(mainRec.ID, trib.ID),
+		TributaryID: trib.ID,
+		AttemptID:   cp.AttemptID,
+		Role:        workflow.RoleBuilder,
+		Profile:     prof,
+		WorkDir:     wsSess.BuilderDir(),
+		Permission:  executor.PermWorktreeWrite,
+		Prompt:      prompt,
+		OnEvent:     onEvent,
+		OnLifecycle: func(ev workflow.LifecycleEvent) {
+			s.RecordTributaryLifecycle(mainRec.ID, trib.ID, ev)
+		},
 	})
 
 	card := WorkerDispatchCard{
@@ -331,24 +343,35 @@ func (s *Service) executeTributaryTurn(
 	var outErr error
 	var verifyCard *SessionVerifyCard
 
+	finalAttemptStatus := workflow.AttemptStatusCompleted
+	var finalCandSrc workflow.CandidateSource
 	if invErr != nil {
 		if ctx.Err() != nil {
 			status = "cancelled"
 			errText = "支流任务已取消"
 			trib.Status = "cancelled"
+			finalAttemptStatus = workflow.AttemptStatusCancelled
 			emitDelta("done", "", "", "已取消", "", "", "cancelled")
 		} else {
 			status = "error"
 			errText = invErr.Error()
 			card.Error = errText
 			trib.Status = "error"
+			finalAttemptStatus = workflow.AttemptStatusFailed
 			code := classifyStepErr(ctx, invErr, "executor")
 			outErr = appErr(code, "支流 Worker 执行失败", invErr.Error(), "", true)
 			emitDelta("error", "", "支流 Worker 执行失败", errText, "", "", "error")
 		}
 	} else {
+		commitMsg := workspace.FormatCommitMessageWithTrailers(
+			"dfs-flow("+trib.ID+"): "+clipTitleRunes(trib.Title, 64),
+			[]workspace.CommitTrailer{
+				{Key: workspace.TrailerTributaryID, Value: trib.ID},
+				{Key: workspace.TrailerAttemptID, Value: cp.AttemptID},
+			},
+		)
 		commitCtx, cancelCommit := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		commitSHA, cErr := wsSess.Commit(commitCtx, parentSHA, "dfs-flow("+trib.ID+"): "+clipTitleRunes(trib.Title, 64))
+		commitSHA, cErr := wsSess.Commit(commitCtx, parentSHA, commitMsg)
 		cancelCommit()
 		switch {
 		case errors.Is(cErr, workspace.ErrNoEdit):
@@ -357,8 +380,10 @@ func (s *Service) executeTributaryTurn(
 		case cErr != nil:
 			card.Error = cErr.Error()
 			errText = cErr.Error()
+			finalAttemptStatus = workflow.AttemptStatusFailed
 		default:
 			trib.NoEdit = false
+			finalCandSrc = workflow.CandidateSourceFlowCommit
 			if commitSHA != trib.LatestCommitSHA {
 				clearTributaryVerification(trib)
 			}
@@ -403,6 +428,7 @@ func (s *Service) executeTributaryTurn(
 		trib.TierReason = reason
 	}
 
+	s.finishTributaryAttempt(ctx, tribDir, &cp, card.CommitSHA, finalCandSrc, finalAttemptStatus)
 	refreshTributaryAcceptance(tribDir, trib)
 	msg := SessionMessage{
 		ID:           assistantID,
@@ -484,6 +510,10 @@ func (s *Service) SendTributaryMessage(ctx context.Context, req SendTributaryMes
 		tribMu.Unlock()
 		return SendTributaryMessageResult{}, appErr("input", "当前支流正在执行", "", "", true)
 	}
+	if dErr := s.checkDispatchAllowed(tribDir); dErr != nil {
+		tribMu.Unlock()
+		return SendTributaryMessageResult{}, dErr
+	}
 	prof, err := s.validateRoleProfile(trib.WorkerProfile, workflow.RoleBuilder)
 	if err != nil {
 		tribMu.Unlock()
@@ -556,6 +586,7 @@ func (s *Service) SendTributaryMessage(ctx context.Context, req SendTributaryMes
 	trib.UpdatedAt = s.now()
 	_ = saveTributaryRecord(tribDir, trib)
 	tribMu.Unlock()
+	s.publishSessionDelta(req.SessionID, req.TributaryID, workflow.StateDeltaTributaryChanged)
 
 	view := TributaryView{
 		Tributary:     trib,
@@ -658,6 +689,7 @@ func (s *Service) RunTributaryVerify(ctx context.Context, req RunTributaryVerify
 	if err := saveTributaryRecord(tribDir, trib); err != nil {
 		return RunTributaryVerifyResult{}, err
 	}
+	s.publishSessionDelta(req.SessionID, req.TributaryID, workflow.StateDeltaTributaryChanged)
 	view := TributaryView{
 		Tributary:     trib,
 		Messages:      allMsgs,
@@ -736,6 +768,7 @@ func (s *Service) AbsorbTributaryToMain(sessionID, tribID string) (AbsorbTributa
 	if err != nil {
 		return AbsorbTributaryResult{}, err
 	}
+	s.publishSessionDelta(sessionID, tribID, workflow.StateDeltaTributaryChanged)
 
 	return AbsorbTributaryResult{
 		MainView: SessionView{

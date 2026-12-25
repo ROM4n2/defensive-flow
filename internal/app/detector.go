@@ -23,9 +23,10 @@ type RepoDetector interface {
 	Detect(repoRoot string) (RepoProfile, bool)
 }
 
-// DefaultRepoDetectors 返回内置的 Go / Node / Rust / Python 技术栈探测器列表。
+// DefaultRepoDetectors 返回内置的 DFS CLI / Go / Node / Rust / Python 技术栈探测器列表。
 func DefaultRepoDetectors() []RepoDetector {
 	return []RepoDetector{
+		DFSCLIDetector{},
 		GoDetector{},
 		RustDetector{},
 		NodeDetector{},
