@@ -291,7 +291,7 @@ func (s *Service) ResolveGuardApproval(ctx context.Context, req ResolveGuardAppr
 		return GuardStateView{}, appErr("stale_gate", "未找到对应的待审批守卫请求", req.ActionID, "", false)
 	}
 	pending := rec.PendingApprovals[idx]
-	if pending.PolicyVersion != rec.PolicyVersion || (trib.CurrentAttemptID != "" && pending.AttemptID != trib.CurrentAttemptID) {
+	if pending.PolicyVersion != rec.PolicyVersion || req.AttemptID != pending.AttemptID || (trib.CurrentAttemptID != "" && pending.AttemptID != trib.CurrentAttemptID) {
 		unlock()
 		return GuardStateView{}, appErr("stale_gate", "待审批记录已与当前尝试或策略版本失配", pending.ActionID, "", false)
 	}
@@ -339,7 +339,7 @@ func (s *Service) ConsumeGuardGrant(sessionID, tribID, attemptID, operation, tar
 		}
 		return workflow.GuardApprovalGrant{}, false, err
 	}
-	if rec.GuardState == workflow.GuardStatePausedFailure || (policyVersion != "" && policyVersion != rec.PolicyVersion) {
+	if rec.GuardState == workflow.GuardStatePausedFailure || policyVersion == "" || policyVersion != rec.PolicyVersion {
 		return workflow.GuardApprovalGrant{}, false, nil
 	}
 	if workflow.IsCapabilityRevoked(rec.Revocations, tribID, operation, targetPath, rec.PolicyVersion) {

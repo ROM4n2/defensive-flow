@@ -28,7 +28,9 @@ var (
 // GuardOperation 描述进入统一三态裁决器的一笔受保护操作。
 type GuardOperation struct {
 	Operation          string
+	ExtraOperations    []string
 	TargetPath         string
+	ExtraTargetPaths   []string
 	ToolCall           *acp.ToolCallUpdate
 	InputTrustBoundary workflow.InputTrustBoundary
 	Write              bool
@@ -233,15 +235,23 @@ func (g *StrictGuard) Evaluate(ctx context.Context, req InvokeRequest, op GuardO
 		}
 	}
 
-	// 5. 撤权表复核（先归一化为相对 workDir 路径，防止绝对路径/.. /大小写绕过）。
+	// 5. 撤权表复核（覆盖全部规范化操作名与全部目标路径，防止多位置与操作名失配绕过）。
 	policyVer := g.cfg.policyVersion()
 	revTarget := canonicalPathForRevocation(req.WorkDir, op.TargetPath)
-	if g.cfg.RevocationCheck != nil && g.cfg.RevocationCheck(op.Operation, revTarget, policyVer) {
-		return finish(GuardEvalResult{
-			Decision: workflow.GuardDecisionDeny,
-			Reason:   fmt.Sprintf("capability %q revoked under policy %s", op.Operation, policyVer),
-			Err:      fmt.Errorf("%w: %s revoked", ErrCapabilityRevoked, op.Operation),
-		}, false)
+	if g.cfg.RevocationCheck != nil {
+		ops := collectRevocationOps(op.Operation, op.ExtraOperations)
+		targets := collectRevocationTargets(req.WorkDir, op.TargetPath, op.ExtraTargetPaths)
+		for _, capName := range ops {
+			for _, tgt := range targets {
+				if g.cfg.RevocationCheck(capName, tgt, policyVer) {
+					return finish(GuardEvalResult{
+						Decision: workflow.GuardDecisionDeny,
+						Reason:   fmt.Sprintf("capability %q revoked on %q under policy %s", capName, tgt, policyVer),
+						Err:      fmt.Errorf("%w: %s revoked", ErrCapabilityRevoked, capName),
+					}, false)
+				}
+			}
+		}
 	}
 
 	// 6. 基础边界与范围判定。

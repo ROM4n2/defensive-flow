@@ -175,7 +175,7 @@ func (s *Service) RunTributaryReview(ctx context.Context, req RunTributaryReview
 		summary.Status = "failed"
 		summary.Summary = redactor.Redact(err.Error())
 		summary.FinishedAt = s.now()
-		_ = writeAtomicJSON(filepath.Join(reviewDir, "summary.json"), summary)
+		s.writeReviewSummary(reviewDir, summary)
 		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, appErr("git", "创建 Reviewer 独立只读检出失败", err.Error(), reviewDir, true)
 	}
 	defer func() {

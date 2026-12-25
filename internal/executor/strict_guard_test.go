@@ -505,7 +505,7 @@ func TestACPClient_AskReadOutsideWorkDirAndPausedGuardPreservedOnReuse(t *testin
 		t.Fatalf("expected Ask-approved outside read to succeed, got content=%q err=%v", resp.Content, err)
 	}
 
-	// 验证复用会话时相同 PolicyVersion 的 paused 状态不会被 beginTurn 清除。
+	// 验证复用会话时相同 TributaryID + PolicyVersion 的 paused 状态不会被 beginTurn 清除。
 	client.guard.mu.Lock()
 	client.guard.paused = true
 	client.guard.pauseReason = "prior health failure"
@@ -513,6 +513,102 @@ func TestACPClient_AskReadOutsideWorkDirAndPausedGuardPreservedOnReuse(t *testin
 	client.beginTurn(req, nil)
 	if !client.guard.IsPaused() {
 		t.Fatal("beginTurn must preserve paused guard state for the same policy version")
+	}
+
+	// 不同 TributaryID 不得串联继承上一个支流的 paused 状态。
+	otherCfg := *cfg
+	otherCfg.TributaryID = "trib-other"
+	otherReq := req
+	otherReq.Guard = &otherCfg
+	client.beginTurn(otherReq, nil)
+	if client.guard.IsPaused() {
+		t.Fatal("beginTurn must NOT bleed paused state across different tributaries")
+	}
+}
+
+func TestRequestPermission_RevocationCanonicalOpAndMultiLocation(t *testing.T) {
+	workDir := t.TempDir()
+	okFile := filepath.Join(workDir, "src", "ok.go")
+	revFile := filepath.Join(workDir, "revoked", "secret.go")
+	if err := os.MkdirAll(filepath.Dir(okFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(revFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	revocations := []workflow.CapabilityRevocation{
+		{RevocationID: "r1", TributaryID: "trib-ml", Capability: "write_file", TargetPrefix: "revoked", PolicyVersion: "strict-v1", Active: true},
+	}
+	cfg := &StrictGuardConfig{
+		Mode:          workflow.GuardModeStrict,
+		Platform:      "windows",
+		TributaryID:   "trib-ml",
+		AttemptID:     "att-1",
+		PolicyVersion: "strict-v1",
+		RevocationCheck: func(capName, targetPath, polVer string) bool {
+			return workflow.IsCapabilityRevoked(revocations, "trib-ml", capName, targetPath, polVer)
+		},
+	}
+	req := InvokeRequest{Role: workflow.RoleBuilder, Permission: PermWorktreeWrite, WorkDir: workDir, AllowedScope: []string{"src", "revoked"}, Guard: cfg}
+	client := &acpClient{req: req, proc: &noopActivityProcess{}, guard: NewStrictGuard(cfg), redactor: proc.NewSecretRedactor()}
+
+	// 1. 撤销 write_file 必须阻断 ACP RequestPermission(ToolKindEdit)。
+	// 2. Locations[0] 合法、Locations[1] 被撤权时也必须阻断。
+	resp, err := client.RequestPermission(context.Background(), acp.RequestPermissionRequest{
+		ToolCall: acp.ToolCallUpdate{
+			ToolCallId: "tc-multi-loc",
+			Kind:       acp.PatchSet(acp.ToolKindEdit),
+			Locations:  acp.PatchSet([]acp.ToolCallLocation{{Path: okFile}, {Path: revFile}}),
+		},
+		Options: []acp.PermissionOption{
+			{OptionId: "allow-once", Kind: acp.PermissionOptionKindAllowOnce},
+			{OptionId: "reject-once", Kind: acp.PermissionOptionKindRejectOnce},
+		},
+	})
+	if err != nil {
+		t.Fatalf("RequestPermission multi-location error: %v", err)
+	}
+	if resp.Outcome.Selected == nil || resp.Outcome.Selected.OptionId != "reject-once" {
+		t.Fatalf("expected reject-once when write_file revoked on Locations[1], got %+v", resp.Outcome)
+	}
+
+	// 仅 Locations[0] 合法时允许 AllowOnce。
+	okResp, err := client.RequestPermission(context.Background(), acp.RequestPermissionRequest{
+		ToolCall: acp.ToolCallUpdate{
+			ToolCallId: "tc-ok-loc",
+			Kind:       acp.PatchSet(acp.ToolKindEdit),
+			Locations:  acp.PatchSet([]acp.ToolCallLocation{{Path: okFile}}),
+		},
+		Options: []acp.PermissionOption{
+			{OptionId: "allow-once", Kind: acp.PermissionOptionKindAllowOnce},
+			{OptionId: "reject-once", Kind: acp.PermissionOptionKindRejectOnce},
+		},
+	})
+	if err != nil {
+		t.Fatalf("RequestPermission ok error: %v", err)
+	}
+	if okResp.Outcome.Selected == nil || okResp.Outcome.Selected.OptionId != "allow-once" {
+		t.Fatalf("expected allow-once for unrevoked location, got %+v", okResp.Outcome)
+	}
+}
+
+func TestCheckAskApprovedReadSafety_UsesWorkDirNotHostCWD(t *testing.T) {
+	parent := t.TempDir()
+	workDir := filepath.Join(parent, "wt")
+	if err := os.MkdirAll(workDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(parent, "outside.txt")
+	if err := os.WriteFile(outside, []byte("ok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := checkAskApprovedReadSafety(workDir, "../outside.txt")
+	if err != nil {
+		t.Fatalf("checkAskApprovedReadSafety failed: %v", err)
+	}
+	wantReal, _ := filepath.EvalSymlinks(outside)
+	if !strings.EqualFold(filepath.Clean(got), filepath.Clean(wantReal)) {
+		t.Fatalf("expected resolution relative to workDir (%s), got %s", wantReal, got)
 	}
 }
 

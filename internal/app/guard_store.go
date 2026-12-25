@@ -224,7 +224,17 @@ func (s *Service) AppendGuardDecision(sessionID, tribID string, d workflow.Guard
 	if err != nil {
 		return err
 	}
-	existing, _ := loadGuardDecisions(tribDir, maxGuardDecisions-1)
+	existing, skipped := loadGuardDecisions(tribDir, maxGuardDecisions-1)
+	if skipped > 0 {
+		s.RecordDiagEvent(DiagLogEntry{
+			Source:  "guard",
+			Level:   "warn",
+			Op:      "append_decision",
+			OK:      false,
+			Code:    "corrupt_record",
+			Message: fmt.Sprintf("重写裁决日志时跳过 %d 条损坏记录", skipped),
+		})
+	}
 	var b strings.Builder
 	for _, item := range existing {
 		if enc, mErr := json.Marshal(item); mErr == nil {

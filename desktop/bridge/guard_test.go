@@ -1,7 +1,6 @@
 package bridge
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,7 +93,6 @@ func TestGuardBindings_MissingSessionAndRoundTrip(t *testing.T) {
 	if revoked.Error != nil || revoked.Guard == nil || len(revoked.Guard.Revocations) != 1 {
 		t.Fatalf("unexpected revoke response: %+v", revoked)
 	}
-	_ = context.Background()
 	revRes := wb.RunTributaryReview(app.RunTributaryReviewRequest{
 		SessionID:       sid,
 		TributaryID:     tid,

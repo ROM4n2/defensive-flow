@@ -289,7 +289,9 @@ func (c *acpClient) beginTurn(req InvokeRequest, writeDiag func([]byte)) {
 		c.writeDiag = writeDiag
 	}
 	nextGuard := NewStrictGuard(req.Guard)
-	if nextGuard != nil && c.guard != nil && c.guard.IsPaused() && c.guard.cfg.policyVersion() == nextGuard.cfg.policyVersion() {
+	if nextGuard != nil && c.guard != nil && c.guard.IsPaused() &&
+		c.guard.cfg.TributaryID == nextGuard.cfg.TributaryID &&
+		c.guard.cfg.policyVersion() == nextGuard.cfg.policyVersion() {
 		nextGuard.mu.Lock()
 		nextGuard.paused = true
 		nextGuard.pauseReason = c.guard.pauseReason
@@ -542,9 +544,22 @@ func (c *acpClient) RequestPermission(ctx context.Context, params acp.RequestPer
 		reason string
 	)
 	if g != nil {
+		allLocs := allToolLocations(params.ToolCall)
+		var firstLoc string
+		var extraLocs []string
+		if len(allLocs) > 0 {
+			firstLoc = allLocs[0]
+			extraLocs = allLocs[1:]
+		}
+		var extraOps []string
+		if canon := canonicalToolOperation(params.ToolCall); canon != "" {
+			extraOps = []string{canon}
+		}
 		eval := g.Evaluate(ctx, req, GuardOperation{
 			Operation:        "tool_call",
-			TargetPath:       firstToolLocation(params.ToolCall),
+			ExtraOperations:  extraOps,
+			TargetPath:       firstLoc,
+			ExtraTargetPaths: extraLocs,
 			ToolCall:         &params.ToolCall,
 			Write:            isWriteToolCall(params.ToolCall),
 			IsCoordinatorMCP: hasCoordinatorMCPTitle(params.ToolCall),
@@ -580,11 +595,33 @@ func (c *acpClient) RequestPermission(ctx context.Context, params acp.RequestPer
 	return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}, nil
 }
 
-func firstToolLocation(tc acp.ToolCallUpdate) string {
-	if locs, ok := tc.Locations.Value(); ok && len(locs) > 0 {
-		return locs[0].Path
+func allToolLocations(tc acp.ToolCallUpdate) []string {
+	locs, ok := tc.Locations.Value()
+	if !ok || len(locs) == 0 {
+		return nil
 	}
-	return ""
+	out := make([]string, 0, len(locs))
+	for _, loc := range locs {
+		out = append(out, loc.Path)
+	}
+	return out
+}
+
+func canonicalToolOperation(tc acp.ToolCallUpdate) string {
+	kind, ok := tc.Kind.Value()
+	if !ok {
+		return ""
+	}
+	switch kind {
+	case acp.ToolKindEdit, acp.ToolKindDelete, acp.ToolKindMove:
+		return "write_file"
+	case acp.ToolKindRead, acp.ToolKindSearch:
+		return "read_file"
+	case acp.ToolKindExecute:
+		return "execute"
+	default:
+		return ""
+	}
 }
 
 func isWriteToolCall(tc acp.ToolCallUpdate) bool {
@@ -639,7 +676,7 @@ func (c *acpClient) ReadTextFile(ctx context.Context, params acp.ReadTextFileReq
 		err      error
 	)
 	if askApproved {
-		safePath, err = checkAskApprovedReadSafety(params.Path)
+		safePath, err = checkAskApprovedReadSafety(req.WorkDir, params.Path)
 	} else {
 		safePath, err = isReadPathAllowed(req.WorkDir, extraRoots, params.Path)
 	}

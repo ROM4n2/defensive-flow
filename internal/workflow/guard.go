@@ -253,7 +253,10 @@ func IsCapabilityRevoked(revocations []CapabilityRevocation, tributaryID, capabi
 			continue
 		}
 		prefix := normalizePolicyPath(rev.TargetPrefix)
-		if prefix == "" || cleanTarget == prefix || strings.HasPrefix(cleanTarget, prefix+"/") {
+		if prefix == "" ||
+			(prefix == "/" && strings.HasPrefix(cleanTarget, "/")) ||
+			cleanTarget == prefix ||
+			strings.HasPrefix(cleanTarget, prefix+"/") {
 			return true
 		}
 	}

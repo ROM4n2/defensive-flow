@@ -152,12 +152,7 @@ func TestRunTributaryReview_RefusesUnsupportedCLIDriver(t *testing.T) {
 
 func TestRunTributaryReview_CancelledCleansDetachedCheckout(t *testing.T) {
 	var seenWorkDir string
-	inv := &fakeReviewInvoker{
-		fn: func(ctx context.Context, req executor.InvokeRequest) (executor.InvokeResult, error) {
-			seenWorkDir = req.WorkDir
-			return executor.InvokeResult{}, context.Canceled
-		},
-	}
+	inv := &fakeReviewInvoker{}
 	svc, sid, tid, headSHA := setupReviewFixture(t, inv)
 	ctx, cancel := context.WithCancel(context.Background())
 	inv.fn = func(callCtx context.Context, req executor.InvokeRequest) (executor.InvokeResult, error) {

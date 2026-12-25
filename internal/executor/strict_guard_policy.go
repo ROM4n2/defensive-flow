@@ -123,12 +123,17 @@ func canonicalPathForRevocation(workDir, target string) string {
 	return filepath.ToSlash(filepath.Clean(trimmed))
 }
 
-// checkAskApprovedReadSafety 对人工 Ask 放行的工作树外读取仍执行 .git 与悬空 symlink 硬拦截。
-func checkAskApprovedReadSafety(target string) (string, error) {
+// checkAskApprovedReadSafety 对人工 Ask 放行的工作树外读取仍执行 .git 与悬空 symlink 硬拦截，
+// 且相对路径一律基于 workDir 而非宿主进程 CWD 解析。
+func checkAskApprovedReadSafety(workDir, target string) (string, error) {
 	if strings.TrimSpace(target) == "" {
 		return "", fmt.Errorf("empty target path")
 	}
-	absTarget, err := filepath.Abs(target)
+	resolvedInput := target
+	if !filepath.IsAbs(resolvedInput) && strings.TrimSpace(workDir) != "" {
+		resolvedInput = filepath.Join(workDir, resolvedInput)
+	}
+	absTarget, err := filepath.Abs(resolvedInput)
 	if err != nil {
 		return "", fmt.Errorf("resolve target: %w", err)
 	}
@@ -141,6 +146,37 @@ func checkAskApprovedReadSafety(target string) (string, error) {
 		return "", fmt.Errorf("access to .git metadata is denied: %s", target)
 	}
 	return realTarget, nil
+}
+
+func collectRevocationOps(primary string, extras []string) []string {
+	out := make([]string, 0, 1+len(extras))
+	seen := make(map[string]bool, 1+len(extras))
+	for _, op := range append([]string{primary}, extras...) {
+		s := strings.TrimSpace(op)
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	return out
+}
+
+func collectRevocationTargets(workDir, primary string, extras []string) []string {
+	out := make([]string, 0, 1+len(extras))
+	seen := make(map[string]bool, 1+len(extras))
+	for _, raw := range append([]string{primary}, extras...) {
+		norm := canonicalPathForRevocation(workDir, raw)
+		if seen[norm] {
+			continue
+		}
+		seen[norm] = true
+		out = append(out, norm)
+	}
+	if len(out) == 0 {
+		return []string{""}
+	}
+	return out
 }
 
 // isOpenCodeReadOnlyOverridden 大小写不敏感检查 Profile 与宿主环境变量是否覆盖或置空了
