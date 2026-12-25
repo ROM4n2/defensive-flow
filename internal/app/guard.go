@@ -160,6 +160,9 @@ func (s *Service) RevokeCapability(ctx context.Context, req RevokeCapabilityRequ
 	if syncErr := s.syncGuardToCheckpoint(ctx, tribDir, rec, true); syncErr != nil {
 		return s.guardViewFrom(tribDir, rec), appErr("evidence", "撤权已落盘但同步检查点旧审批失败", syncErr.Error(), guardStatePath(tribDir), false)
 	}
+	if revErr := s.syncRevocationToHandoffLedger(ctx, tribDir, rec); revErr != nil {
+		return s.guardViewFrom(tribDir, rec), appErr("evidence", "撤权已落盘但同步交接账本失败", revErr.Error(), guardStatePath(tribDir), false)
+	}
 	s.publishSessionDelta(req.SessionID, req.TributaryID, workflow.StateDeltaTributaryChanged)
 	return s.guardViewFrom(tribDir, rec), nil
 }

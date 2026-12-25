@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "handoff_id": "ho-fixture-role",
+  "kind": "role_handoff",
+  "created_at": "2026-12-25T14:30:00Z",
+  "source": {
+    "repo_id": "repo-1234567890ab",
+    "session_id": "sess-fixture-01",
+    "tributary_id": "trib-fixture-01",
+    "attempt_id": "att-0001-a1b2c3",
+    "role": "builder",
+    "executor_profile": "claude-code",
+    "worktree_path": "C:/tmp/worktrees/trib-fixture-01",
+    "branch_ref": "refs/heads/dfs/wb-sess-fixture-01-trib-fixture-01"
+  },
+  "target": {
+    "role": "reviewer",
+    "executor_profile": "opencode-acp"
+  },
+  "goal": "handoff portable envelope fixture",
+  "spec_version": 1,
+  "spec_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "candidate_sha": "2222222222222222222222222222222222222222",
+  "decision_refs": [
+    "dec-001"
+  ],
+  "evidence_refs": [
+    "runs/aaaaaaaa-22222222/table.json"
+  ],
+  "unfinished_items": [
+    "verify M2 store"
+  ],
+  "policy_version": "default-v1",
+  "guard_state": "standard",
+  "content_sha256": "185cc1df25fd70680fd58ef1cded5c248e61c103a69b3f121c43ec638b2c3472",
+  "external_refs": {
+    "issue": "#14"
+  }
+}

@@ -65,12 +65,14 @@ type ApprovalBinding struct {
 	Revoked       bool      `json:"revoked,omitempty"`
 }
 
-// HandoffSummary 是为 #14 Phase 2 跨 Agent 可移植交接信封预留的轻量摘要槽。
+// HandoffSummary 记录尝试检查点挂载的跨 Agent 可移植交接轻量摘要。
 type HandoffSummary struct {
-	HandoffID string   `json:"handoff_id"`
-	Goal      string   `json:"goal"`
-	Scope     []string `json:"scope,omitempty"`
-	NextStep  string   `json:"next_step,omitempty"`
+	HandoffID     string      `json:"handoff_id"`
+	Kind          HandoffKind `json:"kind,omitempty"`
+	ContentSHA256 string      `json:"content_sha256,omitempty"`
+	Goal          string      `json:"goal"`
+	Scope         []string    `json:"scope,omitempty"`
+	NextStep      string      `json:"next_step,omitempty"`
 }
 
 // AttemptCheckpoint 是落盘于 checkpoint.json 的版本化崩溃恢复检查点。
@@ -208,6 +210,12 @@ func ValidateAttemptCheckpoint(cp AttemptCheckpoint) error {
 		return fmt.Errorf("checkpoint requires started_at")
 	}
 	if cp.Handoff != nil {
+		if cp.Handoff.Kind != "" && !ValidHandoffKind(cp.Handoff.Kind) {
+			return fmt.Errorf("checkpoint handoff invalid kind: %q", cp.Handoff.Kind)
+		}
+		if cp.Handoff.ContentSHA256 != "" && !validHex(cp.Handoff.ContentSHA256, 64) {
+			return fmt.Errorf("checkpoint handoff invalid content_sha256")
+		}
 		for _, p := range cp.Handoff.Scope {
 			if err := ValidateScopePath(p); err != nil {
 				return fmt.Errorf("checkpoint handoff scope: %w", err)

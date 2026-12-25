@@ -713,3 +713,176 @@ export interface RunTributaryReviewResponse {
   };
   error?: AppError;
 }
+
+export type HandoffKind = "role_handoff" | "executor_handoff" | "cross_project_handoff";
+
+export type HandoffPreviewVerdict =
+  | "ready"
+  | "needs_confirmation"
+  | "blocked_duplicate"
+  | "blocked_guard"
+  | "blocked_invalid";
+
+export type HandoffRiskFlag =
+  | "stale_candidate"
+  | "stale_spec"
+  | "stale_policy"
+  | "cross_project"
+  | "scope_expanded"
+  | "duplicate"
+  | "guard_paused"
+  | "capability_revoked"
+  | "untrusted_origin"
+  | "incompatible_schema";
+
+export interface HandoffEnvelope {
+  schema_version: number;
+  handoff_id: string;
+  kind: HandoffKind;
+  created_at: string;
+  source: {
+    repo_id: string;
+    session_id: string;
+    tributary_id: string;
+    attempt_id: string;
+    role: string;
+    executor_profile?: string;
+    worktree_path?: string;
+    branch_ref?: string;
+  };
+  target: {
+    role: string;
+    executor_profile?: string;
+    allowed_scope?: string[];
+  };
+  goal: string;
+  spec_version?: number;
+  spec_sha256?: string;
+  candidate_sha?: string;
+  decision_refs?: string[];
+  evidence_refs?: string[];
+  unfinished_items?: string[];
+  blocking_reason?: string;
+  policy_version: string;
+  guard_state: string;
+  content_sha256: string;
+  external_refs?: Record<string, string>;
+}
+
+export interface HandoffPreview {
+  handoff_id: string;
+  kind: HandoffKind;
+  verdict: HandoffPreviewVerdict;
+  trust_boundary: string;
+  requires_explicit_approval: boolean;
+  can_accept: boolean;
+  content_sha256?: string;
+  risk_flags?: HandoffRiskFlag[];
+  reasons?: string[];
+}
+
+export interface HandoffAcceptance {
+  handoff_id: string;
+  content_sha256: string;
+  kind: HandoffKind;
+  recipient_profile?: string;
+  recipient_role: string;
+  target_repo_id: string;
+  target_tributary_id: string;
+  allowed_scope?: string[];
+  policy_version: string;
+  new_attempt_id?: string;
+  confirmed_by_user: boolean;
+  revoked?: boolean;
+  accepted_at: string;
+}
+
+export interface HandoffLedger {
+  schema_version: number;
+  acceptances?: HandoffAcceptance[];
+  updated_at: string;
+}
+
+export interface ExportHandoffRequest {
+  session_id: string;
+  tributary_id: string;
+  kind?: HandoffKind;
+  target_role?: string;
+  target_profile?: string;
+  allowed_scope?: string[];
+  goal?: string;
+  unfinished_items?: string[];
+  blocking_reason?: string;
+  decision_refs?: string[];
+  output_path?: string;
+}
+
+export interface ExportHandoffResponse {
+  result?: {
+    envelope: HandoffEnvelope;
+    path: string;
+    offline_path?: string;
+  };
+  error?: AppError;
+}
+
+export interface PreviewHandoffRequest {
+  session_id: string;
+  tributary_id: string;
+  handoff_id?: string;
+  envelope_path?: string;
+  envelope?: HandoffEnvelope;
+}
+
+export interface PreviewHandoffResponse {
+  result?: {
+    envelope?: HandoffEnvelope;
+    preview: HandoffPreview;
+    source_path?: string;
+  };
+  error?: AppError;
+}
+
+export interface AcceptHandoffRequest {
+  session_id: string;
+  tributary_id: string;
+  handoff_id?: string;
+  envelope_path?: string;
+  envelope?: HandoffEnvelope;
+  target_profile?: string;
+  confirmed_by_user?: boolean;
+  expected_content_sha256?: string;
+  accepted_scope?: string[];
+  skip_auto_verify?: boolean;
+  verify_command?: string[];
+}
+
+export interface AcceptHandoffResponse {
+  result?: {
+    already_accepted: boolean;
+    acceptance: HandoffAcceptance;
+    preview: HandoffPreview;
+    view?: TributaryView;
+  };
+  error?: AppError;
+}
+
+export interface ListHandoffsResponse {
+  result?: {
+    envelopes: HandoffEnvelope[];
+    ledger: HandoffLedger;
+  };
+  error?: AppError;
+}
+
+export interface RevokeHandoffRequest {
+  session_id: string;
+  tributary_id: string;
+  handoff_id: string;
+  reason?: string;
+}
+
+export interface HandoffLedgerResponse {
+  ledger?: HandoffLedger;
+  error?: AppError;
+}

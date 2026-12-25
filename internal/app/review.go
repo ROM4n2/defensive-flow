@@ -26,6 +26,7 @@ type RunTributaryReviewRequest struct {
 	TributaryID     string `json:"tributary_id"`
 	ReviewerProfile string `json:"reviewer_profile,omitempty"`
 	CandidateSHA    string `json:"candidate_sha,omitempty"`
+	HandoffID       string `json:"handoff_id,omitempty"`
 	Prompt          string `json:"prompt,omitempty"`
 	Platform        string `json:"-"` // 仅供确定性测试注入
 }
@@ -84,42 +85,53 @@ func (s *Service) resolveReviewerProfile(id string) (executor.AgentProfile, erro
 // RunTributaryReview 在独立干净 detached checkout 上执行强制只读 Reviewer，
 // 并将诊断日志与报告隔离落盘于 <tributaryDir>/reviews/<review_id>/。
 func (s *Service) RunTributaryReview(ctx context.Context, req RunTributaryReviewRequest) (RunTributaryReviewResult, error) {
+	res, _, _, _, err := s.runTributaryReviewWithHandoff(ctx, req, nil, false, "")
+	return res, err
+}
+
+func (s *Service) runTributaryReviewWithHandoff(
+	ctx context.Context,
+	req RunTributaryReviewRequest,
+	preloadedEnv *workflow.HandoffEnvelope,
+	confirmedByUser bool,
+	expectedContentSHA string,
+) (RunTributaryReviewResult, workflow.HandoffAcceptance, bool, workflow.HandoffPreview, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	sessionDir, err := s.sessionDirPath(req.SessionID)
 	if err != nil {
-		return RunTributaryReviewResult{}, err
+		return RunTributaryReviewResult{}, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, err
 	}
 	if !validSessionID(req.TributaryID) {
-		return RunTributaryReviewResult{}, appErr("input", "非法支流 ID", req.TributaryID, "", false)
+		return RunTributaryReviewResult{}, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, appErr("input", "非法支流 ID", req.TributaryID, "", false)
 	}
 	mainRec, err := loadSessionRecord(sessionDir)
 	if err != nil {
-		return RunTributaryReviewResult{}, err
+		return RunTributaryReviewResult{}, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, err
 	}
 	tribDir := filepath.Join(sessionDir, tributariesDirName, req.TributaryID)
 	trib, err := loadTributaryRecord(tribDir)
 	if err != nil {
-		return RunTributaryReviewResult{}, err
+		return RunTributaryReviewResult{}, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, err
 	}
 	candidateSHA := strings.TrimSpace(req.CandidateSHA)
 	if candidateSHA == "" {
 		candidateSHA = strings.TrimSpace(trib.LatestCommitSHA)
 	}
 	if len(candidateSHA) != 40 {
-		return RunTributaryReviewResult{}, appErr("input", "缺少有效的候选提交 SHA", candidateSHA, "", false)
+		return RunTributaryReviewResult{}, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, appErr("input", "缺少有效的候选提交 SHA", candidateSHA, "", false)
 	}
 	profile, err := s.resolveReviewerProfile(req.ReviewerProfile)
 	if err != nil {
-		return RunTributaryReviewResult{}, err
+		return RunTributaryReviewResult{}, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, err
 	}
 	guardRec, err := s.loadOrInitGuardState(tribDir, req.SessionID, req.TributaryID)
 	if err != nil {
-		return RunTributaryReviewResult{}, err
+		return RunTributaryReviewResult{}, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, err
 	}
 	if guardRec.GuardState == workflow.GuardStatePausedFailure {
-		return RunTributaryReviewResult{}, appErr("guard_paused", "守卫处于暂停态，请先复核并重新授权后再评审", guardRec.PauseReason, "", false)
+		return RunTributaryReviewResult{}, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, appErr("guard_paused", "守卫处于暂停态，请先复核并重新授权后再评审", guardRec.PauseReason, "", false)
 	}
 
 	attemptID := trib.CurrentAttemptID
@@ -148,17 +160,29 @@ func (s *Service) RunTributaryReview(ctx context.Context, req RunTributaryReview
 		Guard:      guardCfg,
 	}
 	if err := executor.PreflightStrictGuard(preflightReq); err != nil {
-		return RunTributaryReviewResult{}, guardErrToAppErr(err)
+		return RunTributaryReviewResult{}, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, guardErrToAppErr(err)
+	}
+	reviewID := fmt.Sprintf("rev-%d", s.now().UnixNano())
+	// 同任务已授权角色交接（Builder -> Reviewer）：先于 EnsureGuardState 预检并幂等登记，避免被拒调用污染 guard/state.json。
+	hoEnv, hoAcc, hoReplayed, hoPreview, replayed, hoErr := s.prepareAndReserveRoleHandoff(
+		ctx, mainRec, tribDir, trib, guardRec, profile, reviewID, req.HandoffID,
+		preloadedEnv, confirmedByUser, expectedContentSHA,
+	)
+	if hoErr != nil {
+		return RunTributaryReviewResult{}, hoAcc, false, hoPreview, hoErr
+	}
+	if replayed != nil {
+		return *replayed, hoAcc, hoReplayed, hoPreview, nil
 	}
 	// 在启动 Reviewer 前确保 guard/state.json 已持久化，使运行中文件缺失触发 Fail-Closed。
 	if _, err := s.EnsureGuardState(req.SessionID, req.TributaryID, &charter); err != nil {
-		return RunTributaryReviewResult{}, guardErrToAppErr(err)
+		s.releaseUnstartedRoleHandoff(ctx, req.SessionID, req.TributaryID, tribDir, hoEnv.HandoffID, reviewID)
+		return RunTributaryReviewResult{}, hoAcc, false, hoPreview, guardErrToAppErr(err)
 	}
-
-	reviewID := fmt.Sprintf("rev-%d", s.now().UnixNano())
 	reviewDir := filepath.Join(tribDir, reviewsDirName, reviewID)
 	if err := os.MkdirAll(reviewDir, 0o700); err != nil {
-		return RunTributaryReviewResult{}, err
+		s.releaseUnstartedRoleHandoff(ctx, req.SessionID, req.TributaryID, tribDir, hoEnv.HandoffID, reviewID)
+		return RunTributaryReviewResult{}, hoAcc, false, hoPreview, err
 	}
 	summary := workflow.ReviewRunSummary{
 		ReviewID:        reviewID,
@@ -172,11 +196,12 @@ func (s *Service) RunTributaryReview(ctx context.Context, req RunTributaryReview
 
 	co, err := s.workspaces.CheckoutDetached(ctx, mainRec.Repo, filepath.Join(tribDir, reviewCheckoutsDirName), reviewID, candidateSHA)
 	if err != nil {
+		s.releaseUnstartedRoleHandoff(ctx, req.SessionID, req.TributaryID, tribDir, hoEnv.HandoffID, reviewID)
 		summary.Status = "failed"
 		summary.Summary = redactor.Redact(err.Error())
 		summary.FinishedAt = s.now()
 		s.writeReviewSummary(reviewDir, summary)
-		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, appErr("git", "创建 Reviewer 独立只读检出失败", err.Error(), reviewDir, true)
+		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, hoAcc, false, hoPreview, appErr("git", "创建 Reviewer 独立只读检出失败", err.Error(), reviewDir, true)
 	}
 	defer func() {
 		if cleanErr := co.Cleanup(context.WithoutCancel(ctx)); cleanErr != nil {
@@ -197,7 +222,7 @@ func (s *Service) RunTributaryReview(ctx context.Context, req RunTributaryReview
 		summary.Summary = "candidate checkout dirty before review"
 		summary.FinishedAt = s.now()
 		s.writeReviewSummary(reviewDir, summary)
-		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, appErr("drift", "评审前候选工作树不洁净", err.Error(), reviewDir, false)
+		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, hoAcc, false, hoPreview, appErr("drift", "评审前候选工作树不洁净", err.Error(), reviewDir, false)
 	}
 	summary.CleanBefore = true
 
@@ -238,13 +263,13 @@ func (s *Service) RunTributaryReview(ctx context.Context, req RunTributaryReview
 		summary.Status = "failed"
 		summary.Summary = "candidate checkout mutated during review"
 		s.writeReviewSummary(reviewDir, summary)
-		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, appErr("drift", "评审后检测到候选工作树被修改", cleanAfterErr.Error(), reviewDir, false)
+		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, hoAcc, false, hoPreview, appErr("drift", "评审后检测到候选工作树被修改", cleanAfterErr.Error(), reviewDir, false)
 	}
 	if ctx.Err() != nil {
 		summary.Status = "cancelled"
 		summary.Summary = "review cancelled"
 		s.writeReviewSummary(reviewDir, summary)
-		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, appErr("cancelled", "只读评审已取消", ctx.Err().Error(), reviewDir, false)
+		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, hoAcc, false, hoPreview, appErr("cancelled", "只读评审已取消", ctx.Err().Error(), reviewDir, false)
 	}
 	if invErr != nil {
 		summary.Status = "failed"
@@ -253,7 +278,7 @@ func (s *Service) RunTributaryReview(ctx context.Context, req RunTributaryReview
 		}
 		summary.Summary = redactor.Redact(invErr.Error())
 		s.writeReviewSummary(reviewDir, summary)
-		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, guardErrToAppErr(invErr)
+		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, hoAcc, false, hoPreview, guardErrToAppErr(invErr)
 	}
 
 	report, parseErr := executor.ParseReviewOutput(invRes.Text, attemptSeq, candidateSHA, profile.ID)
@@ -261,23 +286,23 @@ func (s *Service) RunTributaryReview(ctx context.Context, req RunTributaryReview
 		summary.Status = "failed"
 		summary.Summary = redactor.Redact(parseErr.Error())
 		s.writeReviewSummary(reviewDir, summary)
-		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, appErr("protocol", "Reviewer 输出不符合结构化评审 JSON 契约", parseErr.Error(), reviewDir, false)
+		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, hoAcc, false, hoPreview, appErr("protocol", "Reviewer 输出不符合结构化评审 JSON 契约", parseErr.Error(), reviewDir, false)
 	}
 	report.Artifact = filepath.Join(reviewDir, "report.json")
 	summary.Status = "completed"
 	summary.Verdict = report.Verdict
 	summary.Summary = redactor.Redact(report.Summary)
 	if err := writeAtomicJSON(report.Artifact, report); err != nil {
-		return RunTributaryReviewResult{}, err
+		return RunTributaryReviewResult{}, hoAcc, false, hoPreview, err
 	}
 	if err := writeAtomicJSON(filepath.Join(reviewDir, "summary.json"), summary); err != nil {
-		return RunTributaryReviewResult{}, err
+		return RunTributaryReviewResult{}, hoAcc, false, hoPreview, err
 	}
 	return RunTributaryReviewResult{
 		Summary: summary,
 		Report:  &report,
 		LogDir:  reviewDir,
-	}, nil
+	}, hoAcc, false, hoPreview, nil
 }
 
 func (s *Service) writeReviewSummary(reviewDir string, summary workflow.ReviewRunSummary) {

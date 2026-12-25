@@ -24,6 +24,15 @@ import type {
   FileContentResponse,
   GitGraphResponse,
   GuardStateResponse,
+  ExportHandoffRequest,
+  ExportHandoffResponse,
+  PreviewHandoffRequest,
+  PreviewHandoffResponse,
+  AcceptHandoffRequest,
+  AcceptHandoffResponse,
+  ListHandoffsResponse,
+  RevokeHandoffRequest,
+  HandoffLedgerResponse,
   InspectAcceptanceRequest,
   LaunchBranchProposalRequest,
   OpenTerminalRequest,
@@ -195,7 +204,17 @@ export const workbenchApi = {
   revokeCapability: (req: RevokeCapabilityRequest) =>
     invoke<GuardStateResponse>("RevokeCapability", req),
   runTributaryReview: (req: RunTributaryReviewRequest) =>
-    invoke<RunTributaryReviewResponse>("RunTributaryReview", req)
+    invoke<RunTributaryReviewResponse>("RunTributaryReview", req),
+  exportHandoff: (req: ExportHandoffRequest) =>
+    invoke<ExportHandoffResponse>("ExportHandoff", req),
+  previewHandoff: (req: PreviewHandoffRequest) =>
+    invoke<PreviewHandoffResponse>("PreviewHandoff", req),
+  acceptHandoff: (req: AcceptHandoffRequest) =>
+    invoke<AcceptHandoffResponse>("AcceptHandoff", req),
+  listHandoffs: (sessionId: string, tribId: string) =>
+    invoke<ListHandoffsResponse>("ListHandoffs", sessionId, tribId),
+  revokeHandoff: (req: RevokeHandoffRequest) =>
+    invoke<HandoffLedgerResponse>("RevokeHandoff", req)
 };
 
 export function onSessionDeltaEvent(handler: (ev: SessionDeltaEvent) => void): () => void {

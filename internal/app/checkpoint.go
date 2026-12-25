@@ -136,10 +136,25 @@ func (s *Service) beginTributaryAttempt(
 	wsSess workspace.Session,
 	startSHA string,
 ) (workflow.AttemptCheckpoint, error) {
+	guardRec, gErr := s.loadOrInitGuardState(tribDir, mainRec.ID, trib.ID)
+	if gErr != nil {
+		return workflow.AttemptCheckpoint{}, gErr
+	}
+	if guardRec.GuardState == workflow.GuardStatePausedFailure {
+		return workflow.AttemptCheckpoint{}, appErr("guard_paused", "守卫处于 paused_guard_failure 状态，禁止启动新尝试", guardRec.PauseReason, guardStatePath(tribDir), false)
+	}
 	now := s.now()
 	seq := trib.CurrentAttemptSeq + 1
 	if seq < trib.TurnCount+1 {
 		seq = trib.TurnCount + 1
+	}
+	policyVer := guardRec.PolicyVersion
+	if policyVer == "" {
+		policyVer = workflow.DefaultPolicyVersion
+	}
+	guardState := guardRec.GuardState
+	if guardState == "" {
+		guardState = workflow.GuardStateStandard
 	}
 	cp := workflow.AttemptCheckpoint{
 		SchemaVersion: workflow.CheckpointSchemaVersion,
@@ -151,8 +166,8 @@ func (s *Service) beginTributaryAttempt(
 		BranchRef:     wsSess.BranchRef(),
 		StartSHA:      startSHA,
 		Status:        workflow.AttemptStatusRunning,
-		PolicyVersion: workflow.DefaultPolicyVersion,
-		GuardState:    workflow.GuardStateStandard,
+		PolicyVersion: policyVer,
+		GuardState:    guardState,
 		StartedAt:     now,
 		UpdatedAt:     now,
 	}
