@@ -190,7 +190,7 @@ func (s *Service) projectTributarySnapshot(ctx context.Context, mainRec SessionR
 			ts.GuardState = cp.GuardState
 		}
 		ts.ExternalRefs = cp.ExternalRefs
-		obs := s.observeCheckpointWorktree(ctx, mainRec.Repo, cp)
+		obs := s.observeCheckpointWorktree(ctx, mainRec.Repo, trib, cp)
 		if obs.Disposition != workflow.RecoveryNone || cp.Status == workflow.AttemptStatusNeedsConfirmation {
 			obsPtr = &obs
 		}

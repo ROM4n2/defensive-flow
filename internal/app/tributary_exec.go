@@ -153,7 +153,7 @@ func (s *Service) StartTributary(ctx context.Context, req StartTributaryRequest)
 		req.OnStarted(initTribView, mainView)
 	}
 
-	assistantMsg, card, verifyCard, outErr := s.executeTributaryTurn(
+	assistantMsg, card, verifyCard, finishPlan, outErr := s.executeTributaryTurn(
 		ctx, mainRec, &trib, tribDir, wsSess, repoInfo.HeadSHA,
 		prof, buildTributaryWorkerPrompt(brief), req.VerifyCommand, req.SkipAutoVerify, req.OnDelta,
 	)
@@ -177,8 +177,11 @@ func (s *Service) StartTributary(ctx context.Context, req StartTributaryRequest)
 	trib.MessageCount = len(allTribMsgs)
 	trib.TurnCount++
 	trib.UpdatedAt = s.now()
-	_ = saveTributaryRecord(tribDir, trib)
+	saveTribErr := saveTributaryRecord(tribDir, trib)
 	tribMu.Unlock()
+	if saveTribErr == nil {
+		s.finishTributaryAttempt(ctx, tribDir, &finishPlan.cp, finishPlan.candidateSHA, finishPlan.candidateSource, finishPlan.status)
+	}
 
 	card.DurationMs = time.Since(start).Milliseconds()
 	confCard := &ConfluenceCard{
@@ -233,6 +236,13 @@ func (s *Service) StartTributary(ctx context.Context, req StartTributaryRequest)
 	}, outErr
 }
 
+type attemptFinishPlan struct {
+	cp              workflow.AttemptCheckpoint
+	candidateSHA    string
+	candidateSource workflow.CandidateSource
+	status          workflow.AttemptStatus
+}
+
 func (s *Service) executeTributaryTurn(
 	ctx context.Context,
 	mainRec SessionRecord,
@@ -245,7 +255,7 @@ func (s *Service) executeTributaryTurn(
 	verifyCmd []string,
 	skipAutoVerify bool,
 	onDelta SessionDeltaSink,
-) (SessionMessage, WorkerDispatchCard, *SessionVerifyCard, error) {
+) (SessionMessage, WorkerDispatchCard, *SessionVerifyCard, attemptFinishPlan, error) {
 	assistantID := newMessageID()
 	var (
 		thinkingBuf   strings.Builder
@@ -308,7 +318,7 @@ func (s *Service) executeTributaryTurn(
 
 	cp, cpErr := s.beginTributaryAttempt(tribDir, mainRec, trib, wsSess, parentSHA)
 	if cpErr != nil {
-		return SessionMessage{}, WorkerDispatchCard{}, nil, cpErr
+		return SessionMessage{}, WorkerDispatchCard{}, nil, attemptFinishPlan{}, cpErr
 	}
 	s.publishSessionDelta(mainRec.ID, trib.ID, workflow.StateDeltaTributaryChanged)
 
@@ -428,7 +438,12 @@ func (s *Service) executeTributaryTurn(
 		trib.TierReason = reason
 	}
 
-	s.finishTributaryAttempt(ctx, tribDir, &cp, card.CommitSHA, finalCandSrc, finalAttemptStatus)
+	finishPlan := attemptFinishPlan{
+		cp:              cp,
+		candidateSHA:    card.CommitSHA,
+		candidateSource: finalCandSrc,
+		status:          finalAttemptStatus,
+	}
 	refreshTributaryAcceptance(tribDir, trib)
 	msg := SessionMessage{
 		ID:           assistantID,
@@ -444,7 +459,7 @@ func (s *Service) executeTributaryTurn(
 		Error:        errText,
 		CreatedAt:    s.now(),
 	}
-	return msg, card, verifyCard, outErr
+	return msg, card, verifyCard, finishPlan, outErr
 }
 
 // InspectTributary 读取指定支流的完整元数据、消息历史与运行时状态。
@@ -554,7 +569,7 @@ func (s *Service) SendTributaryMessage(ctx context.Context, req SendTributaryMes
 		return SendTributaryMessageResult{}, saveErr
 	}
 
-	assistantMsg, _, verifyCard, outErr := s.executeTributaryTurn(
+	assistantMsg, _, verifyCard, finishPlan, outErr := s.executeTributaryTurn(
 		ctx, mainRec, &trib, tribDir, wsSess, parentSHA,
 		prof, msg, req.VerifyCommand, req.SkipAutoVerify, req.OnDelta,
 	)
@@ -584,8 +599,11 @@ func (s *Service) SendTributaryMessage(ctx context.Context, req SendTributaryMes
 	trib.MessageCount = len(allMsgs)
 	trib.TurnCount++
 	trib.UpdatedAt = s.now()
-	_ = saveTributaryRecord(tribDir, trib)
+	saveTribErr := saveTributaryRecord(tribDir, trib)
 	tribMu.Unlock()
+	if saveTribErr == nil {
+		s.finishTributaryAttempt(ctx, tribDir, &finishPlan.cp, finishPlan.candidateSHA, finishPlan.candidateSource, finishPlan.status)
+	}
 	s.publishSessionDelta(req.SessionID, req.TributaryID, workflow.StateDeltaTributaryChanged)
 
 	view := TributaryView{
@@ -648,10 +666,10 @@ func (s *Service) RunTributaryVerify(ctx context.Context, req RunTributaryVerify
 	}
 
 	tribMu.Lock()
-	defer tribMu.Unlock()
 	// 验证期间 Worker 可能已开始下一轮；旧结果只能追加为历史，不得覆盖当前记录。
 	current, err := loadTributaryRecord(tribDir)
 	if err != nil {
+		tribMu.Unlock()
 		return RunTributaryVerifyResult{}, err
 	}
 	vCard.Stale = current.LatestCommitSHA != trib.LatestCommitSHA ||
@@ -678,17 +696,21 @@ func (s *Service) RunTributaryVerify(ctx context.Context, req RunTributaryVerify
 		}
 	}
 	if err := appendSessionMessage(tribDir, msg); err != nil {
+		tribMu.Unlock()
 		return RunTributaryVerifyResult{}, err
 	}
 	allMsgs, err := loadSessionMessages(tribDir)
 	if err != nil {
+		tribMu.Unlock()
 		return RunTributaryVerifyResult{}, err
 	}
 	trib.MessageCount = len(allMsgs)
 	trib.UpdatedAt = s.now()
 	if err := saveTributaryRecord(tribDir, trib); err != nil {
+		tribMu.Unlock()
 		return RunTributaryVerifyResult{}, err
 	}
+	tribMu.Unlock()
 	s.publishSessionDelta(req.SessionID, req.TributaryID, workflow.StateDeltaTributaryChanged)
 	view := TributaryView{
 		Tributary:     trib,

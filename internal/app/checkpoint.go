@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -96,12 +98,20 @@ func checkpointErrObservation(err error, worktreePath string) workflow.RecoveryO
 	var ae *AppError
 	if errors.As(err, &ae) {
 		if ae.Code == "incompatible_schema" {
+			diskVer := 0
+			if _, rest, ok := strings.Cut(ae.Detail, "disk="); ok {
+				numStr, _, _ := strings.Cut(rest, " ")
+				if parsed, pErr := strconv.Atoi(numStr); pErr == nil {
+					diskVer = parsed
+				}
+			}
 			return workflow.RecoveryObservation{
-				Disposition:  workflow.RecoveryIncompatibleSchema,
-				Reason:       ae.Detail,
-				WorktreePath: worktreePath,
-				SupportedMin: checkpointSchemaMinMatch,
-				SupportedMax: TributarySchemaVersion,
+				Disposition:       workflow.RecoveryIncompatibleSchema,
+				Reason:            ae.Detail,
+				WorktreePath:      worktreePath,
+				DiskSchemaVersion: diskVer,
+				SupportedMin:      checkpointSchemaMinMatch,
+				SupportedMax:      TributarySchemaVersion,
 			}
 		}
 		if ae.Code == "corrupt_record" {
@@ -211,6 +221,42 @@ func (s *Service) finishTributaryAttempt(
 	}
 }
 
+func checkRecordSchemaVersion(data []byte, maxVersion int, label, path string) error {
+	var header struct {
+		SchemaVersion *int `json:"schema_version"`
+	}
+	if err := json.Unmarshal(data, &header); err != nil {
+		return appErr("corrupt_record", label+" JSON 已损坏", err.Error(), path, false)
+	}
+	if header.SchemaVersion != nil && (*header.SchemaVersion < 0 || *header.SchemaVersion > maxVersion) {
+		return appErr("incompatible_schema",
+			label+" schema 版本不受当前程序支持",
+			fmt.Sprintf("disk=%d supported=1..%d", *header.SchemaVersion, maxVersion),
+			path, false)
+	}
+	return nil
+}
+
+func checkCheckpointAbsorbAllowed(tribDir string) error {
+	cp, err := evidence.LoadAttemptCheckpoint(tribDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return checkpointErrToAppErr(err, filepath.Join(tribDir, evidence.CheckpointFileName))
+	}
+	if cp.Status == workflow.AttemptStatusNeedsConfirmation {
+		return appErr("stale_gate", "当前支流存在待确认的恢复现场，暂不可汇入主线", cp.AttemptID, tribDir, false)
+	}
+	return nil
+}
+
+func needsCheckpointProbe(trib TributaryRecord, cp workflow.AttemptCheckpoint) bool {
+	return cp.Status == workflow.AttemptStatusRunning ||
+		cp.Status == workflow.AttemptStatusNeedsConfirmation ||
+		trib.Status == "running"
+}
+
 func (s *Service) checkDispatchAllowed(tribDir string) error {
 	cp, err := evidence.LoadAttemptCheckpoint(tribDir)
 	if err != nil {
@@ -257,7 +303,7 @@ func (s *Service) InspectTributaryCheckpoint(ctx context.Context, sessionID, tri
 			Observation: checkpointErrObservation(cpErr, trib.WorktreePath),
 		}, nil
 	}
-	obs := s.observeCheckpointWorktree(ctx, mainRec.Repo, cp)
+	obs := s.observeCheckpointWorktree(ctx, mainRec.Repo, trib, cp)
 	return ReconcileTributaryResult{
 		View:        TributaryView{Tributary: trib, RuntimeStatus: rtStatus},
 		Checkpoint:  &cp,
@@ -265,8 +311,8 @@ func (s *Service) InspectTributaryCheckpoint(ctx context.Context, sessionID, tri
 	}, nil
 }
 
-func (s *Service) observeCheckpointWorktree(ctx context.Context, repo string, cp workflow.AttemptCheckpoint) workflow.RecoveryObservation {
-	if cp.Status == workflow.AttemptStatusRunning &&
+func (s *Service) observeCheckpointWorktree(ctx context.Context, repo string, trib TributaryRecord, cp workflow.AttemptCheckpoint) workflow.RecoveryObservation {
+	if needsCheckpointProbe(trib, cp) &&
 		s.sessions.Status(tributaryRuntimeKey(cp.SessionID, cp.TributaryID)).State == executor.SessionBusy {
 		return workflow.RecoveryObservation{
 			Disposition:    workflow.RecoveryNone,
@@ -276,7 +322,7 @@ func (s *Service) observeCheckpointWorktree(ctx context.Context, repo string, cp
 			StartSHA:       cp.StartSHA,
 		}
 	}
-	if cp.Status != workflow.AttemptStatusRunning && cp.Status != workflow.AttemptStatusNeedsConfirmation {
+	if !needsCheckpointProbe(trib, cp) {
 		return workflow.RecoveryObservation{
 			Disposition:    workflow.RecoveryNone,
 			AttemptID:      cp.AttemptID,

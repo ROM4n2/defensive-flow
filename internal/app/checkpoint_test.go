@@ -428,3 +428,178 @@ func TestFlockFileNotUnlinkedAndCancelledTurnWritesCheckpoint(t *testing.T) {
 		t.Fatalf("expected cancelled checkpoint written with detached ctx, got %+v err=%v", after, err)
 	}
 }
+
+func TestSplitBrainCrashReconcilesWhenCheckpointCompletedButTributaryRunning(t *testing.T) {
+	repo, _ := makeGitRepoFixture(t)
+	var builderCalls atomic.Int32
+	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
+		builderCalls.Add(1)
+		if err := os.WriteFile(filepath.Join(req.WorkDir, "split.txt"), []byte("ok\n"), 0o600); err != nil {
+			return executor.InvokeResult{}, err
+		}
+		return executor.InvokeResult{Text: "done"}, nil
+	})
+	svc := newReviewAcceptanceService(t, rt, nil)
+	sessionID, tribID, tribDir, rec := startReviewTributary(t, svc, repo, "split-brain")
+	if _, err := svc.ConfirmAcceptanceSpec(ConfirmAcceptanceSpecRequest{
+		SessionID: sessionID, TributaryID: tribID,
+		Criteria: []workflow.CriterionSpec{acceptanceArtifactCriterion("ac-split", "split.txt")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 模拟分裂状态崩溃：checkpoint.json 已标 completed，但 tributary.json 仍停留在 running 且缺失候选。
+	crashedSHA := rec.LatestCommitSHA
+	cp, err := evidence.LoadAttemptCheckpoint(tribDir)
+	if err != nil || cp.Status != workflow.AttemptStatusCompleted || cp.CandidateSHA != crashedSHA {
+		t.Fatalf("expected completed checkpoint with %s, got %+v err=%v", crashedSHA, cp, err)
+	}
+	freshRec, err := loadTributaryRecord(tribDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	freshRec.Status = "running"
+	freshRec.LatestCommitSHA = ""
+	clearTributaryVerification(&freshRec)
+	if err := saveTributaryRecord(tribDir, freshRec); err != nil {
+		t.Fatal(err)
+	}
+
+	restarted := NewServiceWithDeps(Dependencies{Sessions: rt, SessionsDir: svc.sessionsDir})
+	res, err := restarted.ReconcileTributaryAttempt(t.Context(), sessionID, tribID)
+	if err != nil {
+		t.Fatalf("ReconcileTributaryAttempt failed: %v", err)
+	}
+	if builderCalls.Load() != 1 {
+		t.Fatalf("reconcile must not re-run Builder, calls=%d", builderCalls.Load())
+	}
+	if res.View.Tributary.LatestCommitSHA != crashedSHA || res.View.Tributary.Status == "running" {
+		t.Fatalf("split-brain reconcile failed to recover tributary.json: %+v", res.View.Tributary)
+	}
+	if res.View.Tributary.Acceptance == nil || !res.View.Tributary.Acceptance.AllRequiredPassed {
+		t.Fatalf("split-brain recovered candidate must pass A1 verification: %+v", res.View.Tributary.Acceptance)
+	}
+}
+
+func TestAbsorbBlockedByCheckpointRecoveryOrSchemaError(t *testing.T) {
+	t.Run("needs-confirmation-blocks-fast-path-absorb", func(t *testing.T) {
+		repo, _ := makeGitRepoFixture(t)
+		rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
+			if err := os.WriteFile(filepath.Join(req.WorkDir, "fast.txt"), []byte("ok\n"), 0o600); err != nil {
+				return executor.InvokeResult{}, err
+			}
+			return executor.InvokeResult{Text: "done"}, nil
+		})
+		svc := newReviewAcceptanceService(t, rt, nil)
+		sessionID, tribID, tribDir, _ := startReviewTributary(t, svc, repo, "fast-needs-confirm")
+		cp, err := evidence.LoadAttemptCheckpoint(tribDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cp.Status = workflow.AttemptStatusNeedsConfirmation
+		if err := evidence.SaveAttemptCheckpoint(tribDir, cp); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.AbsorbTributaryToMain(sessionID, tribID); err == nil {
+			t.Fatal("AbsorbTributaryToMain must reject needs_confirmation checkpoint even without AcceptanceSpec")
+		}
+		rec, err := loadTributaryRecord(tribDir)
+		if err != nil || rec.Absorbed {
+			t.Fatalf("blocked absorb must not persist Absorbed=true: %+v err=%v", rec, err)
+		}
+	})
+
+	t.Run("incompatible-schema-blocks-fast-path-absorb", func(t *testing.T) {
+		repo, _ := makeGitRepoFixture(t)
+		rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
+			if err := os.WriteFile(filepath.Join(req.WorkDir, "fast.txt"), []byte("ok\n"), 0o600); err != nil {
+				return executor.InvokeResult{}, err
+			}
+			return executor.InvokeResult{Text: "done"}, nil
+		})
+		svc := newReviewAcceptanceService(t, rt, nil)
+		sessionID, tribID, tribDir, _ := startReviewTributary(t, svc, repo, "fast-future-cp")
+		raw := []byte("{\n  \"schema_version\": 99,\n  \"future_field\": true\n}\n")
+		cpPath := filepath.Join(tribDir, evidence.CheckpointFileName)
+		if err := os.WriteFile(cpPath, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		before := evidence.Sum(raw)
+		if _, err := svc.AbsorbTributaryToMain(sessionID, tribID); err == nil {
+			t.Fatal("AbsorbTributaryToMain must reject incompatible_schema checkpoint")
+		}
+		after, _ := os.ReadFile(cpPath)
+		if evidence.Sum(after) != before {
+			t.Fatal("blocked absorb mutated incompatible checkpoint.json")
+		}
+		rec, err := loadTributaryRecord(tribDir)
+		if err != nil || rec.Absorbed {
+			t.Fatalf("blocked absorb must not persist Absorbed=true: %+v err=%v", rec, err)
+		}
+	})
+}
+
+func TestUnknownSchemaHeaderFirstAndPreservesDiskVersion(t *testing.T) {
+	t.Run("future-tributary-with-incompatible-field-type", func(t *testing.T) {
+		svc, _, _ := newIsolatedCatalogService(t)
+		repo, _ := makeGitRepoFixture(t)
+		sess, err := svc.CreateSession(t.Context(), CreateSessionRequest{Repo: repo, ProfileID: "opencode-acp"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tribID := "trib-v99-shape"
+		tribDir, err := svc.tributaryDirPath(sess.Session.ID, tribID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(tribDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		raw := []byte("{\n  \"schema_version\": 99,\n  \"id\": \"trib-v99-shape\",\n  \"status\": {\"phase\": \"running\"}\n}\n")
+		path := filepath.Join(tribDir, tributaryFileName)
+		if err := os.WriteFile(path, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		before := evidence.Sum(raw)
+
+		_, loadErr := loadTributaryRecord(tribDir)
+		var ae *AppError
+		if !errors.As(loadErr, &ae) || ae.Code != "incompatible_schema" || ae.Retryable {
+			t.Fatalf("expected permanent incompatible_schema (not corrupt_record), got %v", loadErr)
+		}
+		insp, err := svc.InspectTributaryCheckpoint(t.Context(), sess.Session.ID, tribID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if insp.Observation.Disposition != workflow.RecoveryIncompatibleSchema || insp.Observation.DiskSchemaVersion != 99 {
+			t.Fatalf("expected DiskSchemaVersion=99 in observation, got %+v", insp.Observation)
+		}
+		snap, err := svc.GetSessionSnapshot(t.Context(), sess.Session.ID)
+		if err != nil || len(snap.Tributaries) != 1 || snap.Tributaries[0].Recovery == nil || snap.Tributaries[0].Recovery.DiskSchemaVersion != 99 {
+			t.Fatalf("expected DiskSchemaVersion=99 in snapshot, got %+v err=%v", snap, err)
+		}
+		after, _ := os.ReadFile(path)
+		if evidence.Sum(after) != before {
+			t.Fatal("future tributary.json was mutated")
+		}
+	})
+
+	t.Run("future-session-with-incompatible-field-type", func(t *testing.T) {
+		dir := t.TempDir()
+		raw := []byte("{\n  \"schema_version\": 99,\n  \"id\": \"sess-v99\",\n  \"title\": [\"array-title\"]\n}\n")
+		path := filepath.Join(dir, sessionFileName)
+		if err := os.WriteFile(path, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		before := evidence.Sum(raw)
+		_, loadErr := loadSessionRecord(dir)
+		var ae *AppError
+		if !errors.As(loadErr, &ae) || ae.Code != "incompatible_schema" || ae.Retryable {
+			t.Fatalf("expected permanent incompatible_schema (not corrupt_record), got %v", loadErr)
+		}
+		after, _ := os.ReadFile(path)
+		if evidence.Sum(after) != before {
+			t.Fatal("future session.json was mutated")
+		}
+	})
+}

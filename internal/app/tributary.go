@@ -217,17 +217,15 @@ func loadTributaryRecord(tribDir string) (TributaryRecord, error) {
 	if err != nil {
 		return TributaryRecord{}, appErr("evidence", "读取支流元数据失败", err.Error(), path, false)
 	}
+	if err := checkRecordSchemaVersion(data, TributarySchemaVersion, "支流元数据", path); err != nil {
+		return TributaryRecord{}, err
+	}
 	var rec TributaryRecord
 	if err := json.Unmarshal(data, &rec); err != nil {
 		return TributaryRecord{}, appErr("corrupt_record", "支流元数据 JSON 已损坏", err.Error(), path, false)
 	}
 	if rec.SchemaVersion == 0 {
 		rec.SchemaVersion = TributarySchemaVersion
-	} else if rec.SchemaVersion < 0 || rec.SchemaVersion > TributarySchemaVersion {
-		return TributaryRecord{}, appErr("incompatible_schema",
-			"支流元数据 schema 版本不受当前程序支持",
-			fmt.Sprintf("disk=%d supported=1..%d", rec.SchemaVersion, TributarySchemaVersion),
-			path, false)
 	}
 	// 旧元数据中的验证布尔值没有候选绑定，不能充当当前候选的证据。
 	if rec.VerifyCommitSHA == "" || rec.VerifyCommitSHA != rec.LatestCommitSHA {

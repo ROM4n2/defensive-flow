@@ -15,15 +15,28 @@ export function useAuthoritativeSnapshot(
 ) {
   const [snapshot, setSnapshot] = useState<SessionSnapshot | null>(null);
   const [busyKey, setBusyKey] = useState("");
+  const activeSessionRef = useRef(sessionId);
+  const fetchSeqRef = useRef(0);
   const resyncInFlightRef = useRef(false);
+  const pendingResyncRef = useRef(false);
   const snapshotRef = useRef<SessionSnapshot | null>(null);
+  activeSessionRef.current = sessionId;
   snapshotRef.current = snapshot;
 
   const resync = useCallback(async (): Promise<SessionSnapshot | null> => {
-    if (!sessionId || resyncInFlightRef.current) return snapshotRef.current;
+    const targetSessionId = sessionId;
+    if (!targetSessionId) return null;
+    if (resyncInFlightRef.current) {
+      pendingResyncRef.current = true;
+      return snapshotRef.current;
+    }
     resyncInFlightRef.current = true;
+    const seq = ++fetchSeqRef.current;
     try {
-      const res = await workbenchApi.getSessionSnapshot(sessionId);
+      const res = await workbenchApi.getSessionSnapshot(targetSessionId);
+      if (activeSessionRef.current !== targetSessionId || fetchSeqRef.current !== seq) {
+        return null;
+      }
       if (res.error) {
         onError(res.error);
         return null;
@@ -34,11 +47,20 @@ export function useAuthoritativeSnapshot(
       }
       return null;
     } finally {
-      resyncInFlightRef.current = false;
+      if (fetchSeqRef.current === seq) {
+        resyncInFlightRef.current = false;
+        if (pendingResyncRef.current && activeSessionRef.current === targetSessionId) {
+          pendingResyncRef.current = false;
+          void resync();
+        }
+      }
     }
   }, [sessionId, onError]);
 
   useEffect(() => {
+    fetchSeqRef.current += 1;
+    resyncInFlightRef.current = false;
+    pendingResyncRef.current = false;
     setSnapshot(null);
     setBusyKey("");
     if (!sessionId) return;

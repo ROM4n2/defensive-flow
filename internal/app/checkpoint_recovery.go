@@ -133,7 +133,7 @@ func (s *Service) ReconcileTributaryAttempt(ctx context.Context, sessionID, trib
 		}
 		return ReconcileTributaryResult{Observation: checkpointErrObservation(cpErr, trib.WorktreePath)}, checkpointErrToAppErr(cpErr, filepath.Join(tribDir, evidence.CheckpointFileName))
 	}
-	if cp.Status == workflow.AttemptStatusRunning && rtStatus.State == executor.SessionBusy {
+	if needsCheckpointProbe(trib, cp) && rtStatus.State == executor.SessionBusy {
 		msgs, _ := loadSessionMessages(tribDir)
 		return ReconcileTributaryResult{
 			View:        TributaryView{Tributary: trib, Messages: msgs, RuntimeStatus: rtStatus},
@@ -142,7 +142,7 @@ func (s *Service) ReconcileTributaryAttempt(ctx context.Context, sessionID, trib
 		}, nil
 	}
 
-	obs := s.observeCheckpointWorktree(ctx, mainRec.Repo, cp)
+	obs := s.observeCheckpointWorktree(ctx, mainRec.Repo, trib, cp)
 	mutated := false
 	switch obs.Disposition {
 	case workflow.RecoveryRecoveredCandidate:
@@ -225,7 +225,7 @@ func (s *Service) ClaimRecoveredCandidate(ctx context.Context, req ClaimRecovere
 	if req.AttemptID != "" && cp.AttemptID != req.AttemptID {
 		return ReconcileTributaryResult{}, appErr("stale_gate", "尝试 ID 已变更，请刷新后重试", req.AttemptID, "", false)
 	}
-	obs := s.observeCheckpointWorktree(ctx, mainRec.Repo, cp)
+	obs := s.observeCheckpointWorktree(ctx, mainRec.Repo, trib, cp)
 	if !obs.CanClaimCandidate || !obs.Clean || obs.HeadSHA == "" || obs.HeadSHA == cp.StartSHA {
 		return ReconcileTributaryResult{}, appErr("drift", "当前工作树不满足人工认领条件（须干净、分支匹配且 HEAD 为起始提交后代）", obs.Reason, cp.WorktreePath, false)
 	}

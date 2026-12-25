@@ -291,6 +291,9 @@ func enforceAbsorbAcceptanceGate(tribDir string, trib *TributaryRecord) error {
 		trib.Acceptance = &summary
 		return appErr("stale_gate", "支流正在执行，暂不可汇入主线", trib.Status, "", true)
 	}
+	if cpErr := checkCheckpointAbsorbAllowed(tribDir); cpErr != nil {
+		return cpErr
+	}
 	view, err := buildAcceptanceView(tribDir, *trib, 0)
 	if err != nil {
 		summary := AcceptanceSummary{

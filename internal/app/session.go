@@ -211,17 +211,15 @@ func loadSessionRecord(sessionDir string) (SessionRecord, error) {
 	if err != nil {
 		return SessionRecord{}, appErr("evidence", "读取会话元数据失败", err.Error(), path, false)
 	}
+	if err := checkRecordSchemaVersion(data, SessionSchemaVersion, "会话元数据", path); err != nil {
+		return SessionRecord{}, err
+	}
 	var rec SessionRecord
 	if err := json.Unmarshal(data, &rec); err != nil {
 		return SessionRecord{}, appErr("corrupt_record", "会话元数据 JSON 已损坏", err.Error(), path, false)
 	}
 	if rec.SchemaVersion == 0 {
 		rec.SchemaVersion = SessionSchemaVersion
-	} else if rec.SchemaVersion < 0 || rec.SchemaVersion > SessionSchemaVersion {
-		return SessionRecord{}, appErr("incompatible_schema",
-			"会话元数据 schema 版本不受当前程序支持",
-			fmt.Sprintf("disk=%d supported=1..%d", rec.SchemaVersion, SessionSchemaVersion),
-			path, false)
 	}
 	if rec.Title == "" {
 		rec.Title = defaultSessionTitle
