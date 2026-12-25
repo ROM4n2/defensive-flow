@@ -1,5 +1,6 @@
 import { Call, Events } from "@wailsio/runtime";
 import type {
+  AbandonUnconfirmedAttemptRequest,
   AbsorbTributaryResponse,
   AcceptanceLogResponse,
   AcceptanceResponse,
@@ -7,6 +8,7 @@ import type {
   AgentsCatalogResponse,
   AgentsResponse,
   CancelResponse,
+  ClaimRecoveredCandidateRequest,
   CommitDetailResponse,
   ConfirmAcceptanceSpecRequest,
   ConfirmManualCriterionRequest,
@@ -29,6 +31,7 @@ import type {
   ProjectsResponse,
   ReadAcceptanceCriterionLogRequest,
   ReadFileRequest,
+  ReconcileTributaryResponse,
   RepoDiffRequest,
   RepoResponse,
   RoleBindings,
@@ -41,10 +44,12 @@ import type {
   SessionDeltaEvent,
   SessionResponse,
   SessionsListResponse,
+  SessionSnapshotResponse,
   SessionView,
   SettingsResponse,
   StartTributaryRequest,
   StartTributaryResponse,
+  StateDeltaEvent,
   TerminalCapabilitiesResponse,
   TerminalLaunchResponse,
   TributaryResponse,
@@ -169,7 +174,15 @@ export const workbenchApi = {
   launchBranchProposal: (req: LaunchBranchProposalRequest) =>
     invoke<StartTributaryResponse>("LaunchBranchProposal", req),
   dismissBranchProposal: (req: DismissBranchProposalRequest) =>
-    invoke<SessionResponse>("DismissBranchProposal", req)
+    invoke<SessionResponse>("DismissBranchProposal", req),
+  getSessionSnapshot: (sessionId: string) =>
+    invoke<SessionSnapshotResponse>("GetSessionSnapshot", sessionId),
+  reconcileTributary: (sessionId: string, tribId: string) =>
+    invoke<ReconcileTributaryResponse>("ReconcileTributary", sessionId, tribId),
+  claimRecoveredCandidate: (req: ClaimRecoveredCandidateRequest) =>
+    invoke<ReconcileTributaryResponse>("ClaimRecoveredCandidate", req),
+  abandonUnconfirmedAttempt: (req: AbandonUnconfirmedAttemptRequest) =>
+    invoke<ReconcileTributaryResponse>("AbandonUnconfirmedAttempt", req)
 };
 
 export function onSessionDeltaEvent(handler: (ev: SessionDeltaEvent) => void): () => void {
@@ -207,6 +220,20 @@ export function onTributaryUpdatedEvent(handler: (view: TributaryView) => void):
       const payload = Array.isArray(event.data) ? event.data[0] : event.data;
       if (payload && typeof payload === "object") {
         handler(payload as TributaryView);
+      }
+    });
+  } catch {
+    return () => {};
+  }
+}
+
+export function onStateDeltaEvent(handler: (ev: StateDeltaEvent) => void): () => void {
+  if (!isWailsRuntimeAvailable()) return () => {};
+  try {
+    return Events.On("state:delta", (event) => {
+      const payload = Array.isArray(event.data) ? event.data[0] : event.data;
+      if (payload && typeof payload === "object") {
+        handler(payload as StateDeltaEvent);
       }
     });
   } catch {
