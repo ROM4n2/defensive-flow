@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -105,6 +106,7 @@ func (c *CommandChecker) Check(ctx context.Context, criterion workflow.Criterion
 		Path:           bin,
 		Args:           argv[1:],
 		Dir:            eval.WorktreeDir,
+		Env:            proc.StripCredentialEnv(os.Environ(), nil),
 		Stdout:         stdout,
 		Stderr:         stderr,
 		IdleTimeout:    c.idleTimeout,
@@ -149,6 +151,8 @@ func (c *CommandChecker) Check(ctx context.Context, criterion workflow.Criterion
 	if stdout.truncated || stderr.truncated {
 		summary += " (logs truncated)"
 	}
+	redactor := proc.DefaultEnvRedactor()
+	summary = redactor.Redact(summary)
 	rec := evidence.CommandEvidenceRecord{
 		CriterionID:  criterion.ID,
 		CandidateSHA: eval.CandidateSHA,
@@ -160,7 +164,7 @@ func (c *CommandChecker) Check(ctx context.Context, criterion workflow.Criterion
 		Summary:      summary,
 		CheckedAt:    ev.CheckedAt,
 	}
-	ref, err := evidence.SaveCommandEvidence(eval.Root, rec, stdout.buf.Bytes(), stderr.buf.Bytes())
+	ref, err := evidence.SaveCommandEvidence(eval.Root, rec, redactor.RedactBytes(stdout.buf.Bytes()), redactor.RedactBytes(stderr.buf.Bytes()))
 	if err != nil {
 		return ev, err
 	}

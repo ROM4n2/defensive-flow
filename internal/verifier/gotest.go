@@ -52,7 +52,7 @@ func (v *GoTestVerifier) runTests(ctx context.Context, dir string, stdout, stder
 	if resolved, err := proc.CachedLookPath(bin); err == nil {
 		bin = resolved
 	}
-	env := append(os.Environ(),
+	env := append(proc.StripCredentialEnv(os.Environ(), nil),
 		"GOWORK=off",
 		"GOFLAGS=",
 		"GOENV=off",

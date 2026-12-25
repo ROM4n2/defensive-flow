@@ -871,3 +871,54 @@
   justify-content: space-between;
   gap: 10px;
 }
+
+/* Wave 2B 严格守卫审批/暂停横幅（渐进式披露，常态静默） */
+.guard-banner {
+  margin: 8px 14px 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(185, 28, 28, 0.30);
+  background: #fef2f2;
+  color: #7f1d1d;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.guard-banner-paused {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.guard-banner-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.guard-banner-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.guard-banner-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.guard-banner-meta {
+  font-size: 11px;
+  color: #991b1b;
+}
+
+.guard-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

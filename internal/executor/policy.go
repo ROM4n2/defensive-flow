@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	acp "github.com/coder/acp-go-sdk"
+
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
 // isPathAllowed 校验目标路径位于 workDir 内（防 ..、悬空/目录符号链接逃逸与 .git 破坏），
@@ -120,6 +122,16 @@ func isAllowedCoordinatorMCPTool(tc acp.ToolCallUpdate) bool {
 
 // evaluatePermission 执行 Fail-Closed 的 ACP 工具调用权限策略。
 func evaluatePermission(req InvokeRequest, tc acp.ToolCallUpdate) (bool, string) {
+	var extraRoots []string
+	if req.Guard != nil {
+		extraRoots = req.Guard.ExtraReadRoots
+	}
+	return evaluatePermissionForRole(req, tc, extraRoots)
+}
+
+// evaluatePermissionForRole 执行角色敏感的 Fail-Closed 工具权限策略。
+// Reviewer 严格禁止协调者 MCP（dispatch_tributary / list_tributaries）。
+func evaluatePermissionForRole(req InvokeRequest, tc acp.ToolCallUpdate, extraReadRoots []string) (bool, string) {
 	kind, hasKind := tc.Kind.Value()
 	if !hasKind {
 		return false, "missing tool kind (fail-closed)"
@@ -128,13 +140,16 @@ func evaluatePermission(req InvokeRequest, tc acp.ToolCallUpdate) (bool, string)
 	switch perm {
 	case PermReadOnly:
 		if isAllowedCoordinatorMCPTool(tc) {
+			if req.Role == workflow.RoleReviewer {
+				return false, "reviewer role denies coordinator MCP tool"
+			}
 			return true, "coordinator MCP tool allowed"
 		}
 		switch kind {
 		case acp.ToolKindRead, acp.ToolKindSearch, acp.ToolKindThink:
 			if locs, hasLocs := tc.Locations.Value(); hasLocs && len(locs) > 0 {
 				for _, loc := range locs {
-					if _, err := isPathAllowed(req.WorkDir, nil, loc.Path, false); err != nil {
+					if _, err := isReadPathAllowed(req.WorkDir, extraReadRoots, loc.Path); err != nil {
 						return false, err.Error()
 					}
 				}
@@ -148,7 +163,7 @@ func evaluatePermission(req InvokeRequest, tc acp.ToolCallUpdate) (bool, string)
 		case acp.ToolKindRead, acp.ToolKindSearch, acp.ToolKindThink:
 			if locs, hasLocs := tc.Locations.Value(); hasLocs && len(locs) > 0 {
 				for _, loc := range locs {
-					if _, err := isPathAllowed(req.WorkDir, nil, loc.Path, false); err != nil {
+					if _, err := isReadPathAllowed(req.WorkDir, extraReadRoots, loc.Path); err != nil {
 						return false, err.Error()
 					}
 				}

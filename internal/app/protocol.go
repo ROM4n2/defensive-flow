@@ -69,7 +69,8 @@ func DefaultSuggestedAction(code string) SuggestedAction {
 		return ActionFixInput
 	case "git", "drift", "run_locked", "lock_active", "stale_candidate", "stale_gate":
 		return ActionRefresh
-	case "executor", "protocol", "timeout", "idle_timeout", "ceiling_timeout", "process", "build_error", "incomplete", "evidence", "scope_violation", "incompatible_schema", "corrupt_record":
+	case "executor", "protocol", "timeout", "idle_timeout", "ceiling_timeout", "process", "build_error", "incomplete", "evidence", "scope_violation", "incompatible_schema", "corrupt_record",
+		"unsupported_strict_guard", "guard_init_failed", "permission_denied", "capability_revoked", "guard_paused":
 		return ActionInspectLogs
 	case "attempt_limit":
 		return ActionReviewGate

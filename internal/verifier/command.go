@@ -50,6 +50,7 @@ func (v *CommandVerifier) runCommand(ctx context.Context, dir string, argv []str
 		Path:           bin,
 		Args:           argv[1:],
 		Dir:            dir,
+		Env:            proc.StripCredentialEnv(os.Environ(), nil),
 		Stdout:         stdout,
 		Stderr:         stderr,
 		IdleTimeout:    v.idleTimeout,

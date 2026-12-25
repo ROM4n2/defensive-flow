@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ROM4n2/defensive-flow/internal/proc"
 )
 
 const (
@@ -109,6 +111,7 @@ func (f *FileDiagLogStore) rotateLimit() int64 {
 }
 
 func sanitizeDiagText(s string, maxBytes int) string {
+	s = proc.DefaultEnvRedactor().Redact(s)
 	s = strings.ReplaceAll(s, "\r", " ")
 	s = strings.ReplaceAll(s, "\n", " ")
 	s = strings.TrimSpace(s)

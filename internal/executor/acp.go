@@ -35,6 +35,9 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if err := PreflightStrictGuard(req); err != nil {
+		return InvokeResult{}, err
+	}
 	bin, err := resolveCommandPath(req.Profile.Command)
 	if err != nil {
 		return InvokeResult{}, fmt.Errorf("acp resolve %s: %w", req.Profile.Command, err)
@@ -44,6 +47,9 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 		return InvokeResult{}, fmt.Errorf("acp resolve workdir: %w", err)
 	}
 
+	perm := req.effectivePermission()
+	strict := req.Guard.isStrict()
+	env, _ := buildACPSessionEnvForMode(req.Profile, perm, strict)
 	ceiling := req.CeilingTimeout
 	if ceiling <= 0 {
 		ceiling = defaultExecutorCeiling
@@ -52,13 +58,19 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 		Path:           bin,
 		Args:           req.Profile.Args,
 		Dir:            absWork,
-		Env:            mergeProfileEnv(req.Profile.Env),
+		Env:            env,
 		IdleTimeout:    req.IdleTimeout,
 		CeilingTimeout: ceiling,
 		GracePeriod:    2 * time.Second,
 	})
 	if err != nil {
 		return InvokeResult{}, fmt.Errorf("acp start %s: %w", req.Profile.ID, err)
+	}
+
+	strictGuard := NewStrictGuard(req.Guard)
+	redactor := proc.DefaultEnvRedactor()
+	if req.Guard != nil && req.Guard.Redactor != nil {
+		redactor = req.Guard.Redactor
 	}
 
 	var (
@@ -68,6 +80,9 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 	writeDiag := func(b []byte) {
 		if req.DiagnosticLog == nil || len(b) == 0 {
 			return
+		}
+		if redactor != nil {
+			b = redactor.RedactBytes(b)
 		}
 		diagMu.Lock()
 		if !diagClosed {
@@ -97,13 +112,14 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 		}
 	}()
 
-	perm := req.effectivePermission()
 	req.WorkDir = absWork
 	client := &acpClient{
 		req:       req,
 		proc:      p,
 		writeDiag: writeDiag,
 		emitter:   newEventEmitter(req),
+		guard:     strictGuard,
+		redactor:  redactor,
 	}
 	conn := acp.NewClientSideConnection(client, p.Stdin(), p.Stdout())
 	var acpLogOut io.Writer = io.Discard
@@ -249,6 +265,8 @@ type acpClient struct {
 	proc      proc.Process
 	writeDiag func([]byte)
 	emitter   *eventEmitter
+	guard     *StrictGuard
+	redactor  *proc.SecretRedactor
 
 	mu             sync.Mutex
 	text           strings.Builder
@@ -260,11 +278,17 @@ type acpClient struct {
 }
 
 func (c *acpClient) beginTurn(req InvokeRequest, writeDiag func([]byte)) {
+	redactor := proc.DefaultEnvRedactor()
+	if req.Guard != nil && req.Guard.Redactor != nil {
+		redactor = req.Guard.Redactor
+	}
 	c.mu.Lock()
 	c.req = req
 	if writeDiag != nil {
 		c.writeDiag = writeDiag
 	}
+	c.guard = NewStrictGuard(req.Guard)
+	c.redactor = redactor
 	c.emitter = newEventEmitter(req)
 	c.text.Reset()
 	c.pendingBuf.Reset()
@@ -273,6 +297,20 @@ func (c *acpClient) beginTurn(req InvokeRequest, writeDiag func([]byte)) {
 	c.mu.Unlock()
 	c.toolEvents.Store(0)
 	c.deniedRequests.Store(0)
+}
+
+func (c *acpClient) currentGuard() *StrictGuard {
+	c.mu.Lock()
+	g := c.guard
+	c.mu.Unlock()
+	return g
+}
+
+func (c *acpClient) currentRedactor() *proc.SecretRedactor {
+	c.mu.Lock()
+	r := c.redactor
+	c.mu.Unlock()
+	return r
 }
 
 func (c *acpClient) currentReq() InvokeRequest {
@@ -285,7 +323,12 @@ func (c *acpClient) currentReq() InvokeRequest {
 func (c *acpClient) emitEvent(ev StreamEvent) {
 	c.mu.Lock()
 	em := c.emitter
+	red := c.redactor
 	c.mu.Unlock()
+	if red != nil {
+		ev.Summary = red.Redact(ev.Summary)
+		ev.Detail = red.Redact(ev.Detail)
+	}
 	em.emit(ev)
 }
 
@@ -367,14 +410,21 @@ func (c *acpClient) flushPending() {
 func (c *acpClient) result(version, sessionID string) InvokeResult {
 	c.mu.Lock()
 	text := c.text.String()
+	g := c.guard
 	c.mu.Unlock()
-	return InvokeResult{
+	res := InvokeResult{
 		Text:           text,
 		ToolEvents:     int(c.toolEvents.Load()),
 		DeniedRequests: int(c.deniedRequests.Load()),
 		Version:        version,
 		SessionID:      sessionID,
 	}
+	if g != nil {
+		st := g.Stats()
+		res.GuardPaused = g.IsPaused()
+		res.GuardStats = &st
+	}
+	return res
 }
 
 func (c *acpClient) SessionUpdate(_ context.Context, params acp.SessionNotification) error {
@@ -474,11 +524,34 @@ func formatToolDetail(rawIn, rawOut []byte, contents []acp.ToolCallContent, path
 	return out
 }
 
-func (c *acpClient) RequestPermission(_ context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+func (c *acpClient) RequestPermission(ctx context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
 	c.proc.TouchActivity()
-	allow, reason := evaluatePermission(c.currentReq(), params.ToolCall)
+	req := c.currentReq()
+	g := c.currentGuard()
+	var (
+		allow  bool
+		reason string
+	)
+	if g != nil {
+		eval := g.Evaluate(ctx, req, GuardOperation{
+			Operation:        "tool_call",
+			TargetPath:       firstToolLocation(params.ToolCall),
+			ToolCall:         &params.ToolCall,
+			Write:            isWriteToolCall(params.ToolCall),
+			IsCoordinatorMCP: isAllowedCoordinatorMCPTool(params.ToolCall),
+		})
+		allow = eval.Decision == "allow"
+		reason = eval.Reason
+	} else {
+		allow, reason = evaluatePermission(req, params.ToolCall)
+	}
 	if allow {
-		if id, ok := pickPermissionOption(params.Options, acp.PermissionOptionKindAllowOnce, acp.PermissionOptionKindAllowAlways); ok {
+		// 严格模式严禁选择 AllowAlways，防止外部 Agent 缓存授权绕过后续撤权。
+		preferred := []acp.PermissionOptionKind{acp.PermissionOptionKindAllowOnce}
+		if g == nil {
+			preferred = append(preferred, acp.PermissionOptionKindAllowAlways)
+		}
+		if id, ok := pickPermissionOption(params.Options, preferred...); ok {
 			return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeSelected(id)}, nil
 		}
 		return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}, nil
@@ -498,6 +571,21 @@ func (c *acpClient) RequestPermission(_ context.Context, params acp.RequestPermi
 	return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}, nil
 }
 
+func firstToolLocation(tc acp.ToolCallUpdate) string {
+	if locs, ok := tc.Locations.Value(); ok && len(locs) > 0 {
+		return locs[0].Path
+	}
+	return ""
+}
+
+func isWriteToolCall(tc acp.ToolCallUpdate) bool {
+	kind, ok := tc.Kind.Value()
+	if !ok {
+		return false
+	}
+	return kind == acp.ToolKindEdit || kind == acp.ToolKindDelete || kind == acp.ToolKindMove
+}
+
 func pickPermissionOption(opts []acp.PermissionOption, preferred ...acp.PermissionOptionKind) (acp.PermissionOptionId, bool) {
 	for _, want := range preferred {
 		for _, opt := range opts {
@@ -509,10 +597,31 @@ func pickPermissionOption(opts []acp.PermissionOption, preferred ...acp.Permissi
 	return "", false
 }
 
-func (c *acpClient) ReadTextFile(_ context.Context, params acp.ReadTextFileRequest) (acp.ReadTextFileResponse, error) {
+func (c *acpClient) ReadTextFile(ctx context.Context, params acp.ReadTextFileRequest) (acp.ReadTextFileResponse, error) {
 	c.proc.TouchActivity()
 	req := c.currentReq()
-	safePath, err := isPathAllowed(req.WorkDir, nil, params.Path, false)
+	g := c.currentGuard()
+	var extraRoots []string
+	if g != nil {
+		extraRoots = g.cfg.ExtraReadRoots
+		eval := g.Evaluate(ctx, req, GuardOperation{
+			Operation:  "read_file",
+			TargetPath: params.Path,
+		})
+		if eval.Decision != "allow" {
+			c.flushPending()
+			c.deniedRequests.Add(1)
+			c.writeDiagSafe([]byte(fmt.Sprintf("[dfs-flow] denied read_text_file %s: %s\n", params.Path, eval.Reason)))
+			c.emitEvent(StreamEvent{
+				Kind:    StreamPermissionDenied,
+				Title:   "权限已拒绝",
+				Summary: clipSummary(eval.Reason, 220),
+				Status:  "denied",
+			})
+			return acp.ReadTextFileResponse{}, fmt.Errorf("read denied: %w", eval.Err)
+		}
+	}
+	safePath, err := isReadPathAllowed(req.WorkDir, extraRoots, params.Path)
 	if err != nil {
 		c.flushPending()
 		c.deniedRequests.Add(1)
@@ -542,16 +651,40 @@ func (c *acpClient) ReadTextFile(_ context.Context, params acp.ReadTextFileReque
 	return acp.ReadTextFileResponse{Content: content}, nil
 }
 
-func (c *acpClient) WriteTextFile(_ context.Context, params acp.WriteTextFileRequest) (acp.WriteTextFileResponse, error) {
+func (c *acpClient) WriteTextFile(ctx context.Context, params acp.WriteTextFileRequest) (acp.WriteTextFileResponse, error) {
 	c.proc.TouchActivity()
 	req := c.currentReq()
-	if req.effectivePermission() != PermWorktreeWrite {
+	g := c.currentGuard()
+	if g != nil {
+		eval := g.Evaluate(ctx, req, GuardOperation{
+			Operation:  "write_file",
+			TargetPath: params.Path,
+			Write:      true,
+		})
+		if eval.Decision != "allow" {
+			c.flushPending()
+			c.deniedRequests.Add(1)
+			c.writeDiagSafe([]byte(fmt.Sprintf("[dfs-flow] denied write_text_file %s: %s\n", params.Path, eval.Reason)))
+			c.emitEvent(StreamEvent{
+				Kind:    StreamPermissionDenied,
+				Title:   "权限已拒绝",
+				Summary: clipSummary(eval.Reason, 220),
+				Status:  "denied",
+			})
+			return acp.WriteTextFileResponse{}, fmt.Errorf("write denied: %w", eval.Err)
+		}
+	} else if req.effectivePermission() != PermWorktreeWrite {
 		c.flushPending()
 		c.deniedRequests.Add(1)
 		c.writeDiagSafe([]byte(fmt.Sprintf("[dfs-flow] denied write_text_file in read_only mode: %s\n", params.Path)))
 		return acp.WriteTextFileResponse{}, errors.New("write denied: read-only role")
 	}
-	safePath, err := isPathAllowed(req.WorkDir, req.AllowedScope, params.Path, true)
+	// 当 Ask 例外批准放行时仍必须复核路径不是悬空 symlink 或 .git；常规路径走完整范围校验。
+	scope := req.AllowedScope
+	if g != nil {
+		scope = nil
+	}
+	safePath, err := isPathAllowed(req.WorkDir, scope, params.Path, true)
 	if err != nil {
 		c.flushPending()
 		c.deniedRequests.Add(1)
@@ -575,13 +708,19 @@ func (c *acpClient) CompleteElicitation(context.Context, acp.CompleteElicitation
 	return nil
 }
 
-func (c *acpClient) CreateElicitation(context.Context, acp.CreateElicitationRequest) (acp.CreateElicitationResponse, error) {
+func (c *acpClient) CreateElicitation(ctx context.Context, _ acp.CreateElicitationRequest) (acp.CreateElicitationResponse, error) {
 	c.deniedRequests.Add(1)
+	if g := c.currentGuard(); g != nil {
+		_ = g.Evaluate(ctx, c.currentReq(), GuardOperation{Operation: "create_elicitation"})
+	}
 	return acp.CreateElicitationResponse{}, errors.New("elicitation capability disabled by dfs-flow")
 }
 
-func (c *acpClient) CreateTerminal(context.Context, acp.CreateTerminalRequest) (acp.CreateTerminalResponse, error) {
+func (c *acpClient) CreateTerminal(ctx context.Context, _ acp.CreateTerminalRequest) (acp.CreateTerminalResponse, error) {
 	c.deniedRequests.Add(1)
+	if g := c.currentGuard(); g != nil {
+		_ = g.Evaluate(ctx, c.currentReq(), GuardOperation{Operation: "create_terminal"})
+	}
 	return acp.CreateTerminalResponse{}, errors.New("terminal capability disabled by dfs-flow")
 }
 

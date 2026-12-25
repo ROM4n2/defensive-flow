@@ -1,0 +1,274 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/ROM4n2/defensive-flow/internal/executor"
+	"github.com/ROM4n2/defensive-flow/internal/proc"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
+)
+
+const (
+	reviewsDirName         = "reviews"
+	reviewCheckoutsDirName = "review-checkouts"
+	defaultReviewPrompt    = "You are a strict read-only Reviewer. Inspect the candidate commit and acceptance evidence, do NOT modify files, and respond with a single JSON object: {\"verdict\":\"approve|reject\",\"summary\":\"...\",\"issues\":[{\"severity\":\"...\",\"file\":\"...\",\"message\":\"...\"}]}."
+)
+
+// RunTributaryReviewRequest 描述一次强制只读的支流评审请求。
+type RunTributaryReviewRequest struct {
+	SessionID       string `json:"session_id"`
+	TributaryID     string `json:"tributary_id"`
+	ReviewerProfile string `json:"reviewer_profile,omitempty"`
+	CandidateSHA    string `json:"candidate_sha,omitempty"`
+	Prompt          string `json:"prompt,omitempty"`
+	Platform        string `json:"-"` // 仅供确定性测试注入
+}
+
+// RunTributaryReviewResult 返回强制只读 Reviewer 的摘要、结构化报告与独立日志目录。
+type RunTributaryReviewResult struct {
+	Summary workflow.ReviewRunSummary `json:"summary"`
+	Report  *workflow.ReviewReport    `json:"report,omitempty"`
+	LogDir  string                    `json:"log_dir"`
+}
+
+func guardErrToAppErr(err error) *AppError {
+	if err == nil {
+		return nil
+	}
+	var ae *AppError
+	if errors.As(err, &ae) {
+		return ae
+	}
+	msg := proc.DefaultEnvRedactor().Redact(err.Error())
+	switch {
+	case errors.Is(err, executor.ErrUnsupportedStrictGuard):
+		return appErr("unsupported_strict_guard", "当前平台或执行器不支持严格模式守卫，已拒绝启动", msg, "", false)
+	case errors.Is(err, executor.ErrGuardInitFailed):
+		return appErr("guard_init_failed", "严格模式守卫初始化失败，已拒绝启动", msg, "", false)
+	case errors.Is(err, executor.ErrCapabilityRevoked):
+		return appErr("capability_revoked", "目标能力已被撤销", msg, "", false)
+	case errors.Is(err, executor.ErrGuardPaused):
+		return appErr("guard_paused", "运行中守卫已暂停，已阻断受保护操作", msg, "", false)
+	case errors.Is(err, executor.ErrPermissionDenied):
+		return appErr("permission_denied", "严格模式权限守卫已拒绝该操作", msg, "", false)
+	default:
+		return appErr("executor", "执行只读 Reviewer 失败", msg, "", false)
+	}
+}
+
+func (s *Service) resolveReviewerProfile(id string) (executor.AgentProfile, error) {
+	if strings.TrimSpace(id) != "" {
+		p, err := s.profiles.Get(strings.TrimSpace(id))
+		if err != nil {
+			return executor.AgentProfile{}, appErr("input", "未找到指定的 Reviewer 执行器", id, "", false)
+		}
+		return p, nil
+	}
+	if p, err := s.profiles.Get("opencode-acp"); err == nil {
+		return p, nil
+	}
+	for _, p := range s.profiles.List() {
+		if p.Protocol == executor.ProtocolACP && p.SupportsRole(workflow.RoleReviewer) {
+			return p, nil
+		}
+	}
+	return executor.AgentProfile{}, appErr("unsupported_strict_guard", "未找到支持严格只读模式的 ACP Reviewer 执行器", "", "", false)
+}
+
+// RunTributaryReview 在独立干净 detached checkout 上执行强制只读 Reviewer，
+// 并将诊断日志与报告隔离落盘于 <tributaryDir>/reviews/<review_id>/。
+func (s *Service) RunTributaryReview(ctx context.Context, req RunTributaryReviewRequest) (RunTributaryReviewResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	sessionDir, err := s.sessionDirPath(req.SessionID)
+	if err != nil {
+		return RunTributaryReviewResult{}, err
+	}
+	if !validSessionID(req.TributaryID) {
+		return RunTributaryReviewResult{}, appErr("input", "非法支流 ID", req.TributaryID, "", false)
+	}
+	mainRec, err := loadSessionRecord(sessionDir)
+	if err != nil {
+		return RunTributaryReviewResult{}, err
+	}
+	tribDir := filepath.Join(sessionDir, tributariesDirName, req.TributaryID)
+	trib, err := loadTributaryRecord(tribDir)
+	if err != nil {
+		return RunTributaryReviewResult{}, err
+	}
+	candidateSHA := strings.TrimSpace(req.CandidateSHA)
+	if candidateSHA == "" {
+		candidateSHA = strings.TrimSpace(trib.LatestCommitSHA)
+	}
+	if len(candidateSHA) != 40 {
+		return RunTributaryReviewResult{}, appErr("input", "缺少有效的候选提交 SHA", candidateSHA, "", false)
+	}
+	profile, err := s.resolveReviewerProfile(req.ReviewerProfile)
+	if err != nil {
+		return RunTributaryReviewResult{}, err
+	}
+	guardRec, err := s.loadOrInitGuardState(tribDir, req.SessionID, req.TributaryID)
+	if err != nil {
+		return RunTributaryReviewResult{}, err
+	}
+	if guardRec.GuardState == workflow.GuardStatePausedFailure {
+		return RunTributaryReviewResult{}, appErr("guard_paused", "守卫处于暂停态，请先复核并重新授权后再评审", guardRec.PauseReason, "", false)
+	}
+
+	attemptID := trib.CurrentAttemptID
+	if attemptID == "" {
+		attemptID = "att-1"
+	}
+	attemptSeq := max(trib.CurrentAttemptSeq, 1)
+	redactor := proc.DefaultEnvRedactor()
+	charter := workflow.ExecutionCharter{
+		TributaryID:    trib.ID,
+		AttemptID:      attemptID,
+		Role:           workflow.RoleReviewer,
+		GuardMode:      workflow.GuardModeStrict,
+		PolicyVersion:  guardRec.PolicyVersion,
+		ActiveGuards:   []string{"windows-acp-preflight", "readonly-reviewer", "detached-checkout", "isolated-logs"},
+		StopConditions: []string{"guard_health_failure", "capability_revoked", "worktree_dirty"},
+		DeclaredAt:     s.now(),
+	}
+	guardCfg := &executor.StrictGuardConfig{
+		Mode:           workflow.GuardModeStrict,
+		Platform:       req.Platform,
+		TributaryID:    trib.ID,
+		AttemptID:      attemptID,
+		Charter:        &charter,
+		PolicyVersion:  guardRec.PolicyVersion,
+		ExtraReadRoots: []string{acceptanceRoot(tribDir)},
+		Redactor:       redactor,
+		RevocationCheck: func(capability, targetPath, policyVersion string) bool {
+			return !s.CheckCapabilityAllowed(req.SessionID, req.TributaryID, capability, targetPath, policyVersion)
+		},
+		OnDecision: func(dec workflow.GuardDecisionRecord) {
+			_ = s.AppendGuardDecision(req.SessionID, req.TributaryID, dec)
+		},
+		OnPaused: func(reason string) {
+			_ = s.RecordGuardPause(context.WithoutCancel(ctx), req.SessionID, req.TributaryID, reason)
+		},
+	}
+
+	// 严格模式启动前预检：任何不支持或守卫失效都在创建 checkout 与子进程前拒启。
+	preflightReq := executor.InvokeRequest{
+		Role:       workflow.RoleReviewer,
+		Profile:    profile,
+		Permission: executor.PermReadOnly,
+		Guard:      guardCfg,
+	}
+	if err := executor.PreflightStrictGuard(preflightReq); err != nil {
+		return RunTributaryReviewResult{}, guardErrToAppErr(err)
+	}
+
+	reviewID := fmt.Sprintf("rev-%d", s.now().UnixNano())
+	reviewDir := filepath.Join(tribDir, reviewsDirName, reviewID)
+	if err := os.MkdirAll(reviewDir, 0o700); err != nil {
+		return RunTributaryReviewResult{}, err
+	}
+	summary := workflow.ReviewRunSummary{
+		ReviewID:        reviewID,
+		TributaryID:     trib.ID,
+		CandidateSHA:    candidateSHA,
+		ReviewerProfile: profile.ID,
+		GuardMode:       workflow.GuardModeStrict,
+		ArtifactDir:     reviewDir,
+		Status:          "running",
+	}
+
+	co, err := s.workspaces.CheckoutDetached(ctx, mainRec.Repo, filepath.Join(tribDir, reviewCheckoutsDirName), reviewID, candidateSHA)
+	if err != nil {
+		summary.Status = "failed"
+		summary.Summary = redactor.Redact(err.Error())
+		summary.FinishedAt = s.now()
+		_ = writeAtomicJSON(filepath.Join(reviewDir, "summary.json"), summary)
+		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, appErr("git", "创建 Reviewer 独立只读检出失败", err.Error(), reviewDir, true)
+	}
+	defer func() {
+		_ = co.Cleanup(context.WithoutCancel(ctx))
+	}()
+
+	if err := co.CheckClean(ctx); err != nil {
+		summary.Status = "failed"
+		summary.Summary = "candidate checkout dirty before review"
+		summary.FinishedAt = s.now()
+		_ = writeAtomicJSON(filepath.Join(reviewDir, "summary.json"), summary)
+		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, appErr("drift", "评审前候选工作树不洁净", err.Error(), reviewDir, false)
+	}
+	summary.CleanBefore = true
+
+	var diagBuf bytes.Buffer
+	prompt := strings.TrimSpace(req.Prompt)
+	if prompt == "" {
+		prompt = defaultReviewPrompt
+	}
+	invRes, invErr := s.invoker.Invoke(ctx, executor.InvokeRequest{
+		Role:          workflow.RoleReviewer,
+		Profile:       profile,
+		WorkDir:       co.Dir,
+		Permission:    executor.PermReadOnly,
+		Prompt:        prompt,
+		DiagnosticLog: &diagBuf,
+		CandidateSHA:  candidateSHA,
+		Guard:         guardCfg,
+	})
+	_ = os.WriteFile(filepath.Join(reviewDir, "reviewer-diag.log"), redactor.RedactBytes(diagBuf.Bytes()), 0o600)
+	summary.DeniedCount = invRes.DeniedRequests
+
+	cleanAfterErr := co.CheckClean(context.WithoutCancel(ctx))
+	summary.CleanAfter = cleanAfterErr == nil
+	summary.FinishedAt = s.now()
+
+	if ctx.Err() != nil {
+		summary.Status = "cancelled"
+		summary.Summary = "review cancelled"
+		_ = writeAtomicJSON(filepath.Join(reviewDir, "summary.json"), summary)
+		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, appErr("cancelled", "只读评审已取消", ctx.Err().Error(), reviewDir, false)
+	}
+	if cleanAfterErr != nil {
+		summary.Status = "failed"
+		summary.Summary = "candidate checkout mutated during review"
+		_ = writeAtomicJSON(filepath.Join(reviewDir, "summary.json"), summary)
+		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, appErr("drift", "评审后检测到候选工作树被修改", cleanAfterErr.Error(), reviewDir, false)
+	}
+	if invErr != nil {
+		summary.Status = "failed"
+		if invRes.GuardPaused {
+			summary.Status = workflow.GuardStatePausedFailure
+		}
+		summary.Summary = redactor.Redact(invErr.Error())
+		_ = writeAtomicJSON(filepath.Join(reviewDir, "summary.json"), summary)
+		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, guardErrToAppErr(invErr)
+	}
+
+	report, parseErr := executor.ParseReviewOutput(invRes.Text, attemptSeq, candidateSHA, profile.ID)
+	if parseErr != nil {
+		summary.Status = "failed"
+		summary.Summary = redactor.Redact(parseErr.Error())
+		_ = writeAtomicJSON(filepath.Join(reviewDir, "summary.json"), summary)
+		return RunTributaryReviewResult{Summary: summary, LogDir: reviewDir}, appErr("protocol", "Reviewer 输出不符合结构化评审 JSON 契约", parseErr.Error(), reviewDir, false)
+	}
+	report.Artifact = filepath.Join(reviewDir, "report.json")
+	summary.Status = "completed"
+	summary.Verdict = report.Verdict
+	summary.Summary = redactor.Redact(report.Summary)
+	if err := writeAtomicJSON(report.Artifact, report); err != nil {
+		return RunTributaryReviewResult{}, err
+	}
+	if err := writeAtomicJSON(filepath.Join(reviewDir, "summary.json"), summary); err != nil {
+		return RunTributaryReviewResult{}, err
+	}
+	return RunTributaryReviewResult{
+		Summary: summary,
+		Report:  &report,
+		LogDir:  reviewDir,
+	}, nil
+}

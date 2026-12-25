@@ -218,6 +218,28 @@ func (s *Service) projectTributarySnapshot(ctx context.Context, mainRec SessionR
 
 	ts.Phase = deriveTributaryPhase(trib, effectiveLive, obsPtr, accViewPtr, rtBusy)
 	var actions []workflow.PendingAction
+	if gRec, gErr := loadGuardState(tribDir); gErr == nil {
+		if gRec.PolicyVersion != "" {
+			ts.PolicyVersion = gRec.PolicyVersion
+		}
+		if gRec.GuardState != "" {
+			ts.GuardState = gRec.GuardState
+		}
+		if gRec.GuardState == workflow.GuardStatePausedFailure {
+			ts.Phase = workflow.PhasePausedGuard
+		}
+		for _, p := range gRec.PendingApprovals {
+			actions = append(actions, workflow.PendingAction{
+				ActionID:      p.ActionID,
+				Kind:          workflow.PendingGuardApproval,
+				TributaryID:   trib.ID,
+				AttemptID:     p.AttemptID,
+				PolicyVersion: p.PolicyVersion,
+				Title:         "待确认严格守卫操作：" + p.Operation,
+				Reason:        p.Reason,
+			})
+		}
+	}
 	if obsPtr != nil && (obsPtr.Disposition == workflow.RecoveryNeedsConfirmation ||
 		obsPtr.Disposition == workflow.RecoveryIncompatibleSchema ||
 		obsPtr.Disposition == workflow.RecoveryCorruptRecord) {

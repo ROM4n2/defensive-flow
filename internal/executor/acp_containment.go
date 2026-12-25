@@ -17,6 +17,10 @@ const openCodeReadOnlyConfigJSON = `{"permission":{"edit":"deny","task":"deny","
 
 // buildACPSessionEnv 为特定只读 ACP 后端构造进程级零落盘环境约束，不修改磁盘配置文件。
 func buildACPSessionEnv(profile AgentProfile, perm PermissionMode) ([]string, string) {
+	return buildACPSessionEnvForMode(profile, perm, false)
+}
+
+func buildACPSessionEnvForMode(profile AgentProfile, perm PermissionMode, strict bool) ([]string, string) {
 	extra := profile.Env
 	sandbox := ""
 	if perm == PermReadOnly && isOpenCodeProfile(profile) {
@@ -33,7 +37,7 @@ func buildACPSessionEnv(profile AgentProfile, perm PermissionMode) ([]string, st
 			}
 		}
 	}
-	return mergeProfileEnv(extra), sandbox
+	return filterProfileEnv(profile, extra, strict), sandbox
 }
 
 func isOpenCodeProfile(profile AgentProfile) bool {

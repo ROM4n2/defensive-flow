@@ -543,6 +543,7 @@ export type LifecyclePhase =
   | "absorbed"
   | "failed"
   | "cancelled"
+  | "paused_guard_failure"
   | string;
 
 export interface LifecycleEvent {
@@ -563,7 +564,7 @@ export interface LifecycleEvent {
 
 export interface PendingAction {
   action_id: string;
-  kind: "manual_criterion" | "confirm_recovery" | "absorb_tributary" | "branch_proposal" | string;
+  kind: "manual_criterion" | "confirm_recovery" | "absorb_tributary" | "branch_proposal" | "guard_approval" | string;
   tributary_id?: string;
   attempt_id?: string;
   candidate_sha?: string;
@@ -644,5 +645,71 @@ export interface ReconcileTributaryResult {
 
 export interface ReconcileTributaryResponse {
   result?: ReconcileTributaryResult;
+  error?: AppError;
+}
+
+export interface GuardStateView {
+  schema_version: number;
+  tributary_id: string;
+  session_id: string;
+  attempt_id?: string;
+  policy_version: string;
+  policy_seq: number;
+  guard_mode: "standard" | "strict" | string;
+  guard_state: string;
+  pause_reason?: string;
+  updated_at: string;
+}
+
+export interface GuardStateResponse {
+  guard?: GuardStateView;
+  error?: AppError;
+}
+
+export interface ResolveGuardApprovalRequest {
+  session_id: string;
+  tributary_id: string;
+  action_id: string;
+  attempt_id: string;
+  policy_version: string;
+  allow: boolean;
+  reason?: string;
+}
+
+export interface RevokeCapabilityRequest {
+  session_id: string;
+  tributary_id: string;
+  capability: string;
+  target_prefix?: string;
+  reason?: string;
+}
+
+export interface RunTributaryReviewRequest {
+  session_id: string;
+  tributary_id: string;
+  reviewer_profile?: string;
+  candidate_sha?: string;
+  prompt?: string;
+}
+
+export interface RunTributaryReviewResponse {
+  result?: {
+    summary: {
+      review_id: string;
+      tributary_id: string;
+      candidate_sha: string;
+      reviewer_profile: string;
+      guard_mode: string;
+      verdict?: string;
+      summary?: string;
+      artifact_dir: string;
+      clean_before: boolean;
+      clean_after: boolean;
+      denied_count: number;
+      status: string;
+      finished_at: string;
+    };
+    log_dir: string;
+  };
   error?: AppError;
 }
