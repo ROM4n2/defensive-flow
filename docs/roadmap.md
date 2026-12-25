@@ -1,6 +1,6 @@
 # 演进路线图与发散点子沉淀（Roadmap & Backlog）
 
-> 基准日期：`2026-12-22` | 维护原则：对话中产生的后续演进思路、暂缓项与体系级建议统一沉淀于此，避免散落遗忘；已确认的架构决策沉淀至 `docs/adr/`，分层与模块化红线沉淀至 [docs/architecture.md](architecture.md)。
+> 基准日期：`2026-12-25` | 维护原则：对话中产生的后续演进思路、暂缓项与体系级建议统一沉淀于此，避免散落遗忘；已确认的架构决策沉淀至 `docs/adr/`，分层与模块化红线沉淀至 [docs/architecture.md](architecture.md)。
 
 ## 当前推进（M5）
 
@@ -20,11 +20,11 @@
 
 ## Issue #21 演进路线波次跟踪（总纲：[ADR 0013](adr/0013-tiered-acceptance-checkpoint-and-authoritative-snapshot.md) · [architecture.md](architecture.md) · [research/06](research/06-roadmap-oss-reuse-and-modular-contracts.md)）
 
-- **Wave 0（已完成）**：`FLOW-A0 / PR #13` 合并至 `main`（`63d92964`）；建立 `docs/architecture.md`、`docs/research/06` 与 `ADR-0013`。
-- **Wave 1（P0 · SPEC 已批准，计划已就绪）**：`FLOW-A1 / #10` 逐条任务验收证据 — 见 [2026-12-22-flow-a1-acceptance-evidence-design.md](specs/2026-12-22-flow-a1-acceptance-evidence-design.md)。
-- **Wave 2A（P1 · 待启动）**：`FLOW-B1 / #14`（版本化检查点与归属核对）+ `FLOW-B3 / #17`（权威快照、`state_version` 与生命周期事件）。
-- **Wave 2B（P1 · 可并行独立 Worktree）**：`FLOW-B2 / #18`（严格权限守卫、凭据隔离与 Reviewer 只读，遵循 `CLI #48` 隔离边界）。
-- **Wave 3（P2 · 按需）**：`FLOW-C1 / #11`、`FLOW-C3 / #12`、`FLOW-C4 / #15`、`FLOW-C2 / #16`。
+- **Wave 0（已完成）**：`FLOW-A0 / PR #13`（`63d92964`）与 `#22`（`41383f5`）、`#23`（`9eeae11`）已合并至 `main`；建立 `docs/architecture.md`、`docs/research/06` 与 `ADR-0013`。
+- **Wave 1（P0 · 已完成）**：`FLOW-A1 / #10` 逐条任务验收证据已随 PR `#24`（`ed84861`）与 PR `#25`（`0aec753`）合入 `main`，Issue `#10` 已关闭 — 见 [2026-12-22-flow-a1-acceptance-evidence-design.md](specs/2026-12-22-flow-a1-acceptance-evidence-design.md)。
+- **Wave 2A（P1 · 恢复核心与权威快照已完成）**：`FLOW-B1 / #14`（核心检查点恢复、`gofrs/flock`、`v1` 历史样本回归）+ `FLOW-B3 / #17`（权威快照、`state_version` 与生命周期事件归一化）+ 可选 `DFSCLIDetector` 已随 PR `#28`（`426c2ef`）合入 `main`，Issue `#17` 已关闭 — 见 [2026-12-25-wave2a-checkpoint-and-snapshot-design.md](specs/2026-12-25-wave2a-checkpoint-and-snapshot-design.md)；`#14` Phase 2（跨 Agent 可移植交接信封）保留为后续增量。
+- **Wave 2B（P1 · 进入 SPEC）**：`FLOW-B2 / #18`（严格权限守卫、凭据隔离、撤权与 Reviewer 强制只读，遵循 `CLI #48` 隔离边界）。
+- **Wave 3（P2 · 按需）**：`FLOW-C1 / #11`、`FLOW-C3 / #12`、`FLOW-C4 / #15`、`FLOW-C2 / #16`；另设 `#26`（Ekko Studio 对标：Agent 就绪状态/能力/配置来源可见化，B3 后按实测评估），`#27` 为外部工程实践借鉴索引（非派工）。
 - **Wave 4（P3 · 条件触发，暂不立项）**：`FLOW-D1 / #19`（MyGo 小样对比）、`FLOW-D2 / #20`（Android 伴侣只读/审批）。
 
 ## 后续演进项（Backlog / Emergent Ideas）
@@ -41,6 +41,8 @@
 
 ## 上游工具链跟踪（`ROM4n2/defensive-cli`）
 
-- `#39`：前端/纯文档变更时跳过无关后端全量测试（[issue #39](https://github.com/ROM4n2/defensive-cli/issues/39)）
+- `#39`：已随 Go 单线版 `v5.0.1` / `v5.1.0-dev` 合入关单（前端/纯文档变更跳过无关后端测试与智能选测）
 - `#40`：`hygiene [BLOAT]` 支持按扩展名/glob 放宽行数上限并提前提示（[issue #40](https://github.com/ROM4n2/defensive-cli/issues/40)）
-- `#41`：`run` 减少长任务心跳噪声，区分超时并保留恢复线索（[issue #41](https://github.com/ROM4n2/defensive-cli/issues/41)）
+- `#41`：已随 Go 单线版 `v5.0.1` 合入关单（减少长任务心跳噪声，保留失败锚点与脱敏日志）
+- `#48`：Win11 自动页文件下 Job Object 1.2 GB 上限未阻断逃逸实证（[issue #48](https://github.com/ROM4n2/defensive-cli/issues/48)，Wave 2B 严格模式隔离边界依据）
+- `#59`：`run` 失败输出仅保留末 40 行，截掉 Go 超时栈头部（[issue #59](https://github.com/ROM4n2/defensive-cli/issues/59)）

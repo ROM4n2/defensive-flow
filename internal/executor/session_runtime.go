@@ -43,6 +43,14 @@ type SessionTurnRequest struct {
 	CeilingTimeout time.Duration
 	ResumeID       string
 	MCPServers     []MCPServerEndpoint
+	Guard          *StrictGuardConfig
+}
+
+func (r SessionTurnRequest) effectiveGuardMode() workflow.GuardMode {
+	if r.Guard != nil && r.Guard.Mode == workflow.GuardModeStrict {
+		return workflow.GuardModeStrict
+	}
+	return workflow.GuardModeStandard
 }
 
 func (r SessionTurnRequest) effectivePermission() PermissionMode {
@@ -92,6 +100,8 @@ type liveACPSession struct {
 	key         string
 	profileID   string
 	workDir     string
+	role        workflow.Role
+	guardMode   workflow.GuardMode
 	permission  PermissionMode
 	mcpSig      string
 	version     string
@@ -163,7 +173,18 @@ func (p *SessionPool) Prompt(ctx context.Context, req SessionTurnRequest) (Invok
 	if req.Profile.Protocol == ProtocolACP || req.Profile.Driver == "acp" {
 		res, err = p.promptACP(ctx, key, req)
 	} else {
-		res, err = p.promptCLI(ctx, key, req)
+		if preErr := PreflightStrictGuard(InvokeRequest{
+			Role:         req.Role,
+			Profile:      req.Profile,
+			WorkDir:      req.WorkDir,
+			Permission:   req.effectivePermission(),
+			AllowedScope: req.AllowedScope,
+			Guard:        req.Guard,
+		}); preErr != nil {
+			err = preErr
+		} else {
+			res, err = p.promptCLI(ctx, key, req)
+		}
 	}
 	if norm != nil {
 		norm.EmitTerminal(ctx, err)
@@ -177,6 +198,16 @@ func (p *SessionPool) promptACP(ctx context.Context, key string, req SessionTurn
 		return InvokeResult{}, fmt.Errorf("acp resolve workdir: %w", err)
 	}
 	perm := req.effectivePermission()
+	if err := PreflightStrictGuard(InvokeRequest{
+		Role:         req.Role,
+		Profile:      req.Profile,
+		WorkDir:      absWork,
+		Permission:   perm,
+		AllowedScope: req.AllowedScope,
+		Guard:        req.Guard,
+	}); err != nil {
+		return InvokeResult{}, err
+	}
 
 	sess, err := p.acquireACPSession(ctx, key, absWork, perm, req)
 	if err != nil {
@@ -203,6 +234,7 @@ func (p *SessionPool) promptACP(ctx context.Context, key string, req SessionTurn
 		CeilingTimeout: req.CeilingTimeout,
 		SessionID:      string(sess.sessionID),
 		PersistSession: true,
+		Guard:          req.Guard,
 	}
 	sess.client.beginTurn(invReq, sess.writeDiag)
 
@@ -259,11 +291,14 @@ func (p *SessionPool) acquireACPSession(
 	req SessionTurnRequest,
 ) (*liveACPSession, error) {
 	reqMCP := mcpServersSignature(req.MCPServers)
+	reqGuardMode := req.effectiveGuardMode()
 	p.mu.Lock()
 	existing := p.acp[key]
 	if existing != nil {
 		same := existing.profileID == req.Profile.ID &&
 			existing.workDir == absWork &&
+			existing.role == req.Role &&
+			existing.guardMode == reqGuardMode &&
 			existing.permission == perm &&
 			existing.mcpSig == reqMCP &&
 			!existing.isDead()
@@ -312,7 +347,8 @@ func (p *SessionPool) openACPSession(
 	if ceiling <= 0 {
 		ceiling = defaultExecutorCeiling
 	}
-	env, envSandbox := buildACPSessionEnv(req.Profile, perm)
+	strict := req.Guard.isStrict()
+	env, envSandbox := buildACPSessionEnvForMode(req.Profile, perm, strict)
 	pr, err := p.starter.Start(ctx, proc.Spec{
 		Path:           bin,
 		Args:           req.Profile.Args,
@@ -330,6 +366,8 @@ func (p *SessionPool) openACPSession(
 		key:        key,
 		profileID:  req.Profile.ID,
 		workDir:    absWork,
+		role:       req.Role,
+		guardMode:  req.effectiveGuardMode(),
 		permission: perm,
 		mcpSig:     mcpServersSignature(req.MCPServers),
 		proc:       pr,
@@ -360,12 +398,19 @@ func (p *SessionPool) openACPSession(
 		DiagnosticLog:  req.DiagnosticLog,
 		OnEvent:        req.OnEvent,
 		PersistSession: true,
+		Guard:          req.Guard,
+	}
+	redactor := proc.DefaultEnvRedactor()
+	if req.Guard != nil && req.Guard.Redactor != nil {
+		redactor = req.Guard.Redactor
 	}
 	client := &acpClient{
 		req:       initInv,
 		proc:      pr,
 		writeDiag: sess.writeDiag,
 		emitter:   newEventEmitter(initInv),
+		guard:     NewStrictGuard(req.Guard),
+		redactor:  redactor,
 	}
 	conn := acp.NewClientSideConnection(client, pr.Stdin(), pr.Stdout())
 	conn.SetLogger(slog.New(slog.NewTextHandler(diagWriterFunc(sess.writeDiag), &slog.HandlerOptions{Level: slog.LevelInfo})))
@@ -434,6 +479,11 @@ func (s *liveACPSession) setDiagWriter(w io.Writer) {
 func (s *liveACPSession) writeDiag(b []byte) {
 	if len(b) == 0 {
 		return
+	}
+	if s.client != nil {
+		if red := s.client.currentRedactor(); red != nil {
+			b = red.RedactBytes(b)
+		}
 	}
 	s.diagMu.Lock()
 	w := s.diagWriter

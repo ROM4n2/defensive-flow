@@ -34,15 +34,16 @@ const (
 
 // AgentProfile 描述一个可注册、可探测、可按角色调度的异构 Agent 配置项。
 type AgentProfile struct {
-	ID       string            `json:"id"`
-	Label    string            `json:"label"`
-	Protocol Protocol          `json:"protocol"`
-	Driver   string            `json:"driver"`
-	Command  string            `json:"command"`
-	Args     []string          `json:"args,omitempty"`
-	Model    string            `json:"model,omitempty"`
-	Roles    []workflow.Role   `json:"roles"`
-	Env      map[string]string `json:"env,omitempty"`
+	ID          string            `json:"id"`
+	Label       string            `json:"label"`
+	Protocol    Protocol          `json:"protocol"`
+	Driver      string            `json:"driver"`
+	Command     string            `json:"command"`
+	Args        []string          `json:"args,omitempty"`
+	Model       string            `json:"model,omitempty"`
+	Roles       []workflow.Role   `json:"roles"`
+	Env         map[string]string `json:"env,omitempty"`
+	AuthEnvKeys []string          `json:"auth_env_keys,omitempty"`
 }
 
 // SupportsRole 检查 Profile 是否声明允许担任指定角色。
@@ -74,6 +75,7 @@ type InvokeRequest struct {
 	CandidateSHA   string
 	SessionID      string
 	PersistSession bool
+	Guard          *StrictGuardConfig
 }
 
 func (r InvokeRequest) effectivePermission() PermissionMode {
@@ -110,6 +112,8 @@ type InvokeResult struct {
 	Version        string
 	SessionID      string
 	Containment    *RuntimeContainmentInfo
+	GuardPaused    bool
+	GuardStats     *GuardStats
 }
 
 // Invoker 抽象角色感知的统一执行器插槽。
@@ -376,6 +380,13 @@ func mergeProfileEnv(extra map[string]string) []string {
 	return env
 }
 
+func filterProfileEnv(profile AgentProfile, extra map[string]string, strict bool) []string {
+	if strict || len(profile.AuthEnvKeys) > 0 {
+		return proc.FilterExecutorEnv(os.Environ(), profile.AuthEnvKeys, extra)
+	}
+	return mergeProfileEnv(extra)
+}
+
 // RoleRouter 按 AgentProfile.Driver 与 Protocol 分派调用到对应驱动。
 type RoleRouter struct {
 	acp         *ACPDriver
@@ -401,6 +412,9 @@ func NewRoleRouter(runner proc.Runner, starter proc.Starter) *RoleRouter {
 }
 
 func (r *RoleRouter) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, error) {
+	if err := PreflightStrictGuard(req); err != nil {
+		return InvokeResult{}, err
+	}
 	if req.Profile.Protocol == ProtocolACP || req.Profile.Driver == "acp" {
 		return r.acp.Invoke(ctx, req)
 	}

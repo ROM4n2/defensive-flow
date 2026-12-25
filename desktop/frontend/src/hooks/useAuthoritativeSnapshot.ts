@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { onStateDeltaEvent, workbenchApi } from "../api";
-import type { AppError, SessionSnapshot, StateDeltaEvent, TributarySnapshot } from "../types";
+import type { AppError, PendingAction, SessionSnapshot, StateDeltaEvent, TributarySnapshot } from "../types";
 import { applyStateDelta } from "./snapshotReconciler";
 
 /**
@@ -162,9 +162,50 @@ export function useAuthoritativeSnapshot(
     [sessionId, onError, resync]
   );
 
+  const resolveGuardApproval = useCallback(
+    async (
+      tribId: string,
+      action: PendingAction,
+      allow: boolean
+    ): Promise<boolean> => {
+      if (!sessionId || !tribId) return false;
+      setBusyKey(`guard:${action.action_id}`);
+      try {
+        const res = await workbenchApi.resolveGuardApproval({
+          session_id: sessionId,
+          tributary_id: tribId,
+          action_id: action.action_id,
+          attempt_id: action.attempt_id || "",
+          policy_version: action.policy_version || "",
+          allow,
+          reason: allow ? "用户在界面允许一次" : "用户在界面拒绝"
+        });
+        if (res.error) {
+          onError(res.error);
+          toast.error(res.error.message || "处理守卫审批失败");
+          return false;
+        }
+        await resync();
+        toast.success(allow ? "已允许一次受控操作" : "已拒绝受控操作");
+        return true;
+      } finally {
+        setBusyKey("");
+      }
+    },
+    [sessionId, onError, resync]
+  );
+
   const getTributarySnapshot = useCallback(
     (tribId: string): TributarySnapshot | undefined =>
       snapshot?.tributaries.find((t) => t.tributary_id === tribId),
+    [snapshot]
+  );
+
+  const getPendingGuardApprovals = useCallback(
+    (tribId: string): PendingAction[] =>
+      (snapshot?.pending_actions || []).filter(
+        (a) => a.kind === "guard_approval" && a.tributary_id === tribId
+      ),
     [snapshot]
   );
 
@@ -175,6 +216,8 @@ export function useAuthoritativeSnapshot(
     reconcile,
     claimCandidate,
     abandonAttempt,
-    getTributarySnapshot
+    resolveGuardApproval,
+    getTributarySnapshot,
+    getPendingGuardApprovals
   };
 }

@@ -17,11 +17,25 @@ const openCodeReadOnlyConfigJSON = `{"permission":{"edit":"deny","task":"deny","
 
 // buildACPSessionEnv 为特定只读 ACP 后端构造进程级零落盘环境约束，不修改磁盘配置文件。
 func buildACPSessionEnv(profile AgentProfile, perm PermissionMode) ([]string, string) {
+	return buildACPSessionEnvForMode(profile, perm, false)
+}
+
+func buildACPSessionEnvForMode(profile AgentProfile, perm PermissionMode, strict bool) ([]string, string) {
 	extra := profile.Env
 	sandbox := ""
 	if perm == PermReadOnly && isOpenCodeProfile(profile) {
-		// 仅在进程内存中注入 deny 规则（已对 opencode 1.19.6 实测通过）。
-		if _, hasCustom := extra["OPENCODE_CONFIG_CONTENT"]; !hasCustom {
+		// 严格模式强制在进程内存中注入只读策略，防止宿主空值/大小写变量绕过。
+		if strict {
+			merged := make(map[string]string, len(extra)+1)
+			for k, v := range extra {
+				if !strings.EqualFold(k, "OPENCODE_CONFIG_CONTENT") {
+					merged[k] = v
+				}
+			}
+			merged["OPENCODE_CONFIG_CONTENT"] = openCodeReadOnlyConfigJSON
+			extra = merged
+			sandbox = "opencode-perm-policy"
+		} else if _, hasCustom := extra["OPENCODE_CONFIG_CONTENT"]; !hasCustom {
 			if _, hasHost := os.LookupEnv("OPENCODE_CONFIG_CONTENT"); !hasHost {
 				merged := make(map[string]string, len(extra)+1)
 				for k, v := range extra {
@@ -33,7 +47,7 @@ func buildACPSessionEnv(profile AgentProfile, perm PermissionMode) ([]string, st
 			}
 		}
 	}
-	return mergeProfileEnv(extra), sandbox
+	return filterProfileEnv(profile, extra, strict), sandbox
 }
 
 func isOpenCodeProfile(profile AgentProfile) bool {

@@ -26,6 +26,7 @@ import { BranchProposalCards } from "./BranchProposalCards";
 import { ComposerWithCompletion } from "./ComposerWithCompletion";
 import { ConfluenceCardView } from "./ConfluenceCardView";
 import { ExecutionProcessBar } from "./ExecutionProcessBar";
+import { GuardApprovalBanner } from "./GuardApprovalBanner";
 import { RecoveryActionBanner } from "./RecoveryActionBanner";
 import { LiveTributaryWaterCards, RiverStreamMap } from "./RiverStreamMap";
 import { VerifyResultCardView, WorkerResultCardView } from "./SessionResultCards";
@@ -236,6 +237,7 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
     ? mergedTributaries.find((t) => t.id === river.activeLane)
     : undefined;
   const activeTribSnapshot = !isMainLane ? authSnap.getTributarySnapshot(river.activeLane) : undefined;
+  const activeGuardApprovals = !isMainLane ? authSnap.getPendingGuardApprovals(river.activeLane) : [];
   const activeStream = isMainLane
     ? streamingTurn
     : (streamingByLane[`${session.id}:${river.activeLane}`] ?? null);
@@ -539,6 +541,15 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
           onClaimCandidate={authSnap.claimCandidate}
           onAbandonAttempt={authSnap.abandonAttempt}
           onOpenWorktree={onOpenWorktreeTerminal}
+        />
+      )}
+
+      {!isMainLane && activeTribSnapshot && (
+        <GuardApprovalBanner
+          tributary={activeTribSnapshot}
+          approvals={activeGuardApprovals}
+          busyKey={authSnap.busyKey}
+          onResolveApproval={authSnap.resolveGuardApproval}
         />
       )}
 

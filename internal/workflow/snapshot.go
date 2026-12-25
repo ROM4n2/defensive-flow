@@ -18,6 +18,7 @@ const (
 	PhaseAbsorbed          LifecyclePhase = "absorbed"
 	PhaseFailed            LifecyclePhase = "failed"
 	PhaseCancelled         LifecyclePhase = "cancelled"
+	PhasePausedGuard       LifecyclePhase = "paused_guard_failure"
 )
 
 // LifecycleEventKind 定义 ACP/CLI 执行器归一化后的生命周期事件类型。
@@ -40,6 +41,7 @@ const (
 	PendingConfirmRecovery PendingActionKind = "confirm_recovery"
 	PendingAbsorbTributary PendingActionKind = "absorb_tributary"
 	PendingBranchProposal  PendingActionKind = "branch_proposal"
+	PendingGuardApproval   PendingActionKind = "guard_approval"
 )
 
 // StateDeltaKind 定义权威状态增量事件的类型。

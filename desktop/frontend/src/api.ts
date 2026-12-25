@@ -23,6 +23,7 @@ import type {
   ExtensionsResponse,
   FileContentResponse,
   GitGraphResponse,
+  GuardStateResponse,
   InspectAcceptanceRequest,
   LaunchBranchProposalRequest,
   OpenTerminalRequest,
@@ -34,7 +35,11 @@ import type {
   ReconcileTributaryResponse,
   RepoDiffRequest,
   RepoResponse,
+  ResolveGuardApprovalRequest,
+  RevokeCapabilityRequest,
   RoleBindings,
+  RunTributaryReviewRequest,
+  RunTributaryReviewResponse,
   RunTributaryVerifyRequest,
   RunTributaryVerifyResponse,
   SendSessionMessageRequest,
@@ -182,7 +187,15 @@ export const workbenchApi = {
   claimRecoveredCandidate: (req: ClaimRecoveredCandidateRequest) =>
     invoke<ReconcileTributaryResponse>("ClaimRecoveredCandidate", req),
   abandonUnconfirmedAttempt: (req: AbandonUnconfirmedAttemptRequest) =>
-    invoke<ReconcileTributaryResponse>("AbandonUnconfirmedAttempt", req)
+    invoke<ReconcileTributaryResponse>("AbandonUnconfirmedAttempt", req),
+  inspectGuardState: (sessionId: string, tribId: string) =>
+    invoke<GuardStateResponse>("InspectGuardState", sessionId, tribId),
+  resolveGuardApproval: (req: ResolveGuardApprovalRequest) =>
+    invoke<GuardStateResponse>("ResolveGuardApproval", req),
+  revokeCapability: (req: RevokeCapabilityRequest) =>
+    invoke<GuardStateResponse>("RevokeCapability", req),
+  runTributaryReview: (req: RunTributaryReviewRequest) =>
+    invoke<RunTributaryReviewResponse>("RunTributaryReview", req)
 };
 
 export function onSessionDeltaEvent(handler: (ev: SessionDeltaEvent) => void): () => void {
