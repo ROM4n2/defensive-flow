@@ -498,3 +498,151 @@ export interface DismissBranchProposalRequest {
   message_id: string;
   proposal_id: string;
 }
+
+// Wave 2A (FLOW-B1 #14 + FLOW-B3 #17) 权威快照、恢复检查点与归一化生命周期契约
+export type RecoveryDisposition =
+  | "none"
+  | "recovered_candidate"
+  | "interrupted_no_edit"
+  | "needs_confirmation"
+  | "incompatible_schema"
+  | "corrupt_record"
+  | string;
+
+export interface RecoveryObservation {
+  disposition: RecoveryDisposition;
+  reason?: string;
+  attempt_id?: string;
+  worktree_path?: string;
+  expected_branch?: string;
+  actual_branch?: string;
+  start_sha?: string;
+  head_sha?: string;
+  clean: boolean;
+  dirty_paths?: string[];
+  can_claim_candidate: boolean;
+  disk_schema_version?: number;
+  supported_min?: number;
+  supported_max?: number;
+}
+
+export interface UsageSummary {
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  total_tokens?: number | null;
+  cost_usd?: number | null;
+}
+
+export type LifecyclePhase =
+  | "idle"
+  | "running"
+  | "verifying"
+  | "awaiting_manual"
+  | "needs_confirmation"
+  | "ready_to_absorb"
+  | "absorbed"
+  | "failed"
+  | "cancelled"
+  | string;
+
+export interface LifecycleEvent {
+  seq: number;
+  session_id?: string;
+  tributary_id?: string;
+  attempt_id?: string;
+  profile_id?: string;
+  kind: "started" | "tool_start" | "tool_end" | "exited" | "failed" | "cancelled" | string;
+  phase?: LifecyclePhase;
+  tool_name?: string;
+  status?: string;
+  detail?: string;
+  elapsed_ms?: number | null;
+  usage?: UsageSummary | null;
+  timestamp: string;
+}
+
+export interface PendingAction {
+  action_id: string;
+  kind: "manual_criterion" | "confirm_recovery" | "absorb_tributary" | "branch_proposal" | string;
+  tributary_id?: string;
+  attempt_id?: string;
+  candidate_sha?: string;
+  spec_version?: number;
+  criterion_id?: string;
+  policy_version?: string;
+  title: string;
+  reason?: string;
+}
+
+export interface TributarySnapshot {
+  tributary_id: string;
+  title: string;
+  worker_profile: string;
+  phase: LifecyclePhase;
+  attempt_id?: string;
+  attempt_seq?: number;
+  start_sha?: string;
+  candidate_sha?: string;
+  policy_version?: string;
+  guard_state?: string;
+  executor_exited: boolean;
+  executor_outcome?: string;
+  recovery?: RecoveryObservation;
+  acceptance?: AcceptanceSummary;
+  last_lifecycle?: LifecycleEvent;
+  external_refs?: Record<string, string>;
+  updated_at: string;
+}
+
+export interface SessionSnapshot {
+  schema_version: number;
+  session_id: string;
+  state_version: number;
+  generated_at: string;
+  main_phase: LifecyclePhase;
+  tributaries: TributarySnapshot[];
+  pending_actions: PendingAction[];
+}
+
+export interface StateDeltaEvent {
+  session_id: string;
+  state_version: number;
+  kind: "snapshot_replaced" | "tributary_changed" | "lifecycle" | "pending_changed" | string;
+  tributary_id?: string;
+  attempt_id?: string;
+  candidate_sha?: string;
+  lifecycle?: LifecycleEvent;
+  tributary?: TributarySnapshot;
+  pending_actions?: PendingAction[];
+  timestamp: string;
+}
+
+export interface ClaimRecoveredCandidateRequest {
+  session_id: string;
+  tributary_id: string;
+  attempt_id?: string;
+  note?: string;
+}
+
+export interface AbandonUnconfirmedAttemptRequest {
+  session_id: string;
+  tributary_id: string;
+  attempt_id?: string;
+  reason?: string;
+}
+
+export interface SessionSnapshotResponse {
+  snapshot?: SessionSnapshot;
+  error?: AppError;
+}
+
+export interface ReconcileTributaryResult {
+  view: TributaryView;
+  observation: RecoveryObservation;
+  mutated: boolean;
+}
+
+export interface ReconcileTributaryResponse {
+  result?: ReconcileTributaryResult;
+  error?: AppError;
+}

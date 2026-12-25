@@ -47,6 +47,7 @@ type SessionRecord struct {
 	LatestCommitSHA   string    `json:"latest_commit_sha,omitempty"`
 	DispatchCount     int       `json:"dispatch_count,omitempty"`
 	MessageCount      int       `json:"message_count"`
+	LastStateVersion  uint64    `json:"last_state_version,omitempty"`
 	CreatedAt         time.Time `json:"created_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
 }
@@ -210,9 +211,12 @@ func loadSessionRecord(sessionDir string) (SessionRecord, error) {
 	if err != nil {
 		return SessionRecord{}, appErr("evidence", "读取会话元数据失败", err.Error(), path, false)
 	}
+	if err := checkRecordSchemaVersion(data, SessionSchemaVersion, "会话元数据", path); err != nil {
+		return SessionRecord{}, err
+	}
 	var rec SessionRecord
 	if err := json.Unmarshal(data, &rec); err != nil {
-		return SessionRecord{}, appErr("evidence", "会话元数据 JSON 已损坏", err.Error(), path, false)
+		return SessionRecord{}, appErr("corrupt_record", "会话元数据 JSON 已损坏", err.Error(), path, false)
 	}
 	if rec.SchemaVersion == 0 {
 		rec.SchemaVersion = SessionSchemaVersion
@@ -330,10 +334,11 @@ func (s *Service) CreateSession(ctx context.Context, req CreateSessionRequest) (
 		Repo:          repoInfo.Root,
 		RepoName:      filepath.Base(repoInfo.Root),
 		Title:         clipTitleRunes(title, 48),
-		ProfileID:     profileID,
-		MessageCount:  0,
-		CreatedAt:     now,
-		UpdatedAt:     now,
+		ProfileID:        profileID,
+		MessageCount:     0,
+		LastStateVersion: 1,
+		CreatedAt:        now,
+		UpdatedAt:        now,
 	}
 	if err := saveSessionRecord(sessionDir, rec); err != nil {
 		return SessionView{}, err

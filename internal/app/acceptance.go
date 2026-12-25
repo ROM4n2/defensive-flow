@@ -291,6 +291,9 @@ func enforceAbsorbAcceptanceGate(tribDir string, trib *TributaryRecord) error {
 		trib.Acceptance = &summary
 		return appErr("stale_gate", "支流正在执行，暂不可汇入主线", trib.Status, "", true)
 	}
+	if cpErr := checkCheckpointAbsorbAllowed(tribDir); cpErr != nil {
+		return cpErr
+	}
 	view, err := buildAcceptanceView(tribDir, *trib, 0)
 	if err != nil {
 		summary := AcceptanceSummary{
@@ -410,6 +413,7 @@ func (s *Service) ConfirmAcceptanceSpec(req ConfirmAcceptanceSpecRequest) (Accep
 		return AcceptanceView{}, saveErr
 	}
 	s.syncConfluenceAcceptance(req.SessionID, trib.ID, *summary)
+	s.publishSessionDelta(req.SessionID, trib.ID, workflow.StateDeltaTributaryChanged)
 	return view, nil
 }
 
@@ -472,6 +476,7 @@ func (s *Service) ConfirmManualCriterion(req ConfirmManualCriterionRequest) (Acc
 		return AcceptanceView{}, appErr("evidence", "读取验收证据失败", tableErr.Error(), root, false)
 	}
 	found := false
+	var confirmedAt time.Time
 	for i := range table.Items {
 		if table.Items[i].CriterionID != req.CriterionID {
 			continue
@@ -489,6 +494,7 @@ func (s *Service) ConfirmManualCriterion(req ConfirmManualCriterionRequest) (Acc
 		}
 		found = true
 		checkedAt := s.now()
+		confirmedAt = checkedAt
 		summaryText := "manual confirmed"
 		if note := strings.TrimSpace(req.Note); note != "" {
 			summaryText = truncateUTF8(note, 200)
@@ -524,6 +530,7 @@ func (s *Service) ConfirmManualCriterion(req ConfirmManualCriterionRequest) (Acc
 		tribMu.Unlock()
 		return AcceptanceView{}, appErr("evidence", "保存验收证据表失败", saveErr.Error(), root, false)
 	}
+	s.recordCheckpointApprovalBinding(tribDir, trib, req.CriterionID, req.CandidateSHA, latest, req.Note, confirmedAt)
 	view, err = buildAcceptanceView(tribDir, trib, latest.SpecVersion)
 	if err != nil {
 		tribMu.Unlock()
@@ -547,6 +554,7 @@ func (s *Service) ConfirmManualCriterion(req ConfirmManualCriterionRequest) (Acc
 		return AcceptanceView{}, saveErr
 	}
 	s.syncConfluenceAcceptance(req.SessionID, tribID, *summary)
+	s.publishSessionDelta(req.SessionID, tribID, workflow.StateDeltaTributaryChanged)
 	return view, nil
 }
 

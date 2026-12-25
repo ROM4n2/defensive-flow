@@ -60,6 +60,8 @@ type TributaryRecord struct {
 	Acceptance                 *AcceptanceSummary `json:"acceptance,omitempty"`
 	AcceptanceConfirmedVersion int                `json:"acceptance_confirmed_version,omitempty"`
 	AcceptanceConfirmedSHA256  string             `json:"acceptance_confirmed_sha256,omitempty"`
+	CurrentAttemptID           string             `json:"current_attempt_id,omitempty"`
+	CurrentAttemptSeq          int                `json:"current_attempt_seq,omitempty"`
 	MessageCount               int                `json:"message_count"`
 	TurnCount                  int                `json:"turn_count"`
 	CreatedAt                  time.Time          `json:"created_at"`
@@ -215,9 +217,12 @@ func loadTributaryRecord(tribDir string) (TributaryRecord, error) {
 	if err != nil {
 		return TributaryRecord{}, appErr("evidence", "读取支流元数据失败", err.Error(), path, false)
 	}
+	if err := checkRecordSchemaVersion(data, TributarySchemaVersion, "支流元数据", path); err != nil {
+		return TributaryRecord{}, err
+	}
 	var rec TributaryRecord
 	if err := json.Unmarshal(data, &rec); err != nil {
-		return TributaryRecord{}, appErr("evidence", "支流元数据 JSON 已损坏", err.Error(), path, false)
+		return TributaryRecord{}, appErr("corrupt_record", "支流元数据 JSON 已损坏", err.Error(), path, false)
 	}
 	if rec.SchemaVersion == 0 {
 		rec.SchemaVersion = TributarySchemaVersion

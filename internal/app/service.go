@@ -35,6 +35,7 @@ type Service struct {
 	detectors      []RepoDetector
 	extensions     *WorkbenchExtensionRegistry
 	hooks          []LifecycleHook
+	stateBus       *stateEventBus
 	now            func() time.Time
 	diffTimeout    time.Duration
 }
@@ -119,6 +120,7 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 		detectors:      detectors,
 		extensions:     extensions,
 		hooks:          deps.Hooks,
+		stateBus:       newStateEventBus(),
 		now:            func() time.Time { return time.Now().UTC() },
 		diffTimeout:    defaultDiffTimeout,
 	}

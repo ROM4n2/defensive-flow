@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
 const (
@@ -149,10 +151,10 @@ func (s *Service) UpdateBranchProposalStatus(sessionID, messageID, proposalID, s
 
 	mu := s.sessionFileMu(sessionID)
 	mu.Lock()
-	defer mu.Unlock()
 
 	msgs, err := loadSessionMessages(sessionDir)
 	if err != nil {
+		mu.Unlock()
 		return SessionView{}, err
 	}
 	found := false
@@ -176,6 +178,7 @@ func (s *Service) UpdateBranchProposalStatus(sessionID, messageID, proposalID, s
 		}
 	}
 	if !found {
+		mu.Unlock()
 		return SessionView{}, appErr("input", "未找到对应的并行支流提案", proposalID, "", false)
 	}
 
@@ -183,6 +186,7 @@ func (s *Service) UpdateBranchProposalStatus(sessionID, messageID, proposalID, s
 	for _, m := range msgs {
 		data, mErr := json.Marshal(m)
 		if mErr != nil {
+			mu.Unlock()
 			return SessionView{}, appErr("evidence", "序列化会话消息失败", mErr.Error(), "", false)
 		}
 		buf.Write(data)
@@ -190,17 +194,22 @@ func (s *Service) UpdateBranchProposalStatus(sessionID, messageID, proposalID, s
 	}
 	msgPath := filepath.Join(sessionDir, sessionMessagesFileName)
 	if err := os.WriteFile(msgPath, buf.Bytes(), 0o600); err != nil {
+		mu.Unlock()
 		return SessionView{}, appErr("evidence", "写回会话消息失败", err.Error(), msgPath, false)
 	}
 	rec, err := loadSessionRecord(sessionDir)
 	if err != nil {
+		mu.Unlock()
 		return SessionView{}, err
 	}
 	rec.MessageCount = len(msgs)
 	rec.UpdatedAt = s.now()
 	if err := saveSessionRecord(sessionDir, rec); err != nil {
+		mu.Unlock()
 		return SessionView{}, err
 	}
+	mu.Unlock()
+	s.publishSessionDelta(sessionID, "", workflow.StateDeltaPendingChanged)
 	return SessionView{
 		Session:       rec,
 		Messages:      msgs,

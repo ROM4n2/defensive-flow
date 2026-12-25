@@ -103,6 +103,8 @@ func (s *Service) verifyTributaryAcceptance(ctx context.Context, mainRec Session
 	if ctx.Err() != nil {
 		return blockedView("cancelled")
 	}
+	s.setTributaryVerifying(mainRec.ID, trib.ID, true)
+	defer s.setTributaryVerifying(mainRec.ID, trib.ID, false)
 	worktreesRoot := filepath.Join(root, "wt")
 	tag := fmt.Sprintf("s%d-%s-%s", spec.SpecVersion, cand[:8], strconv.FormatInt(time.Now().UnixNano(), 36))
 	co, err := s.workspaces.CheckoutDetached(ctx, mainRec.Repo, worktreesRoot, tag, cand)
@@ -175,6 +177,7 @@ func (s *Service) verifyTributaryAcceptance(ctx context.Context, mainRec Session
 	if ctx.Err() != nil {
 		return blockedView("cancelled")
 	}
+	applyValidCheckpointApprovals(root, tribDir, *trib, spec, &table)
 	if saveErr := evidence.SaveAcceptanceTable(root, table); saveErr != nil {
 		return AcceptanceView{}, appErr("evidence", "保存验收证据表失败", saveErr.Error(), root, false)
 	}
@@ -338,5 +341,6 @@ func (s *Service) VerifyTributaryAcceptance(ctx context.Context, req VerifyTribu
 		return AcceptanceView{}, saveErr
 	}
 	s.syncConfluenceAcceptance(req.SessionID, fresh.ID, l0)
+	s.publishSessionDelta(req.SessionID, fresh.ID, workflow.StateDeltaTributaryChanged)
 	return view, nil
 }

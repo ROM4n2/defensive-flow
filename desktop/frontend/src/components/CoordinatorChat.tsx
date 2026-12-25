@@ -20,11 +20,13 @@ import type {
 } from "../types";
 import type { StreamingTurnState } from "../useCoordinatorSession";
 import { useRiverFlow } from "../useRiverFlow";
+import { useAuthoritativeSnapshot } from "../hooks/useAuthoritativeSnapshot";
 import { workbenchApi } from "../api";
 import { BranchProposalCards } from "./BranchProposalCards";
 import { ComposerWithCompletion } from "./ComposerWithCompletion";
 import { ConfluenceCardView } from "./ConfluenceCardView";
 import { ExecutionProcessBar } from "./ExecutionProcessBar";
+import { RecoveryActionBanner } from "./RecoveryActionBanner";
 import { LiveTributaryWaterCards, RiverStreamMap } from "./RiverStreamMap";
 import { VerifyResultCardView, WorkerResultCardView } from "./SessionResultCards";
 import { StreamingMarkdown } from "./StreamingMarkdown";
@@ -222,6 +224,7 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const river = useRiverFlow(session.id, onError, onMainViewUpdate, onRefreshSessions);
+  const authSnap = useAuthoritativeSnapshot(session.id, onError);
   const mergedTributaries = useMemo(
     () => river.mergeSummaries(sessionView.tributaries),
     [river, sessionView.tributaries]
@@ -232,6 +235,7 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
   const activeTribSummary = !isMainLane
     ? mergedTributaries.find((t) => t.id === river.activeLane)
     : undefined;
+  const activeTribSnapshot = !isMainLane ? authSnap.getTributarySnapshot(river.activeLane) : undefined;
   const activeStream = isMainLane
     ? streamingTurn
     : (streamingByLane[`${session.id}:${river.activeLane}`] ?? null);
@@ -525,6 +529,17 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
             </button>
           </div>
         </div>
+      )}
+
+      {!isMainLane && activeTribSnapshot && (
+        <RecoveryActionBanner
+          tributary={activeTribSnapshot}
+          busyKey={authSnap.busyKey}
+          onReconcile={authSnap.reconcile}
+          onClaimCandidate={authSnap.claimCandidate}
+          onAbandonAttempt={authSnap.abandonAttempt}
+          onOpenWorktree={onOpenWorktreeTerminal}
+        />
       )}
 
       <div className="chat-scroll" ref={scrollRef}>

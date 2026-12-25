@@ -13,7 +13,7 @@ import (
 	"github.com/ROM4n2/defensive-flow/internal/app"
 )
 
-const wbUsage = "wb <repo|agents|sessions|diff|acceptance> [flags]"
+const wbUsage = "wb <repo|agents|sessions|diff|acceptance|snapshot|checkpoint> [flags]"
 
 const repoQueryTimeout = 30 * time.Second
 
@@ -49,6 +49,10 @@ func runWorkbenchCLI(ctx context.Context, args []string, out io.Writer, svc *app
 		return wbDiff(ctx, args[1:], out, svc)
 	case "acceptance":
 		return wbAcceptance(ctx, args[1:], out, svc)
+	case "snapshot":
+		return wbSnapshot(ctx, args[1:], out, svc)
+	case "checkpoint":
+		return wbCheckpoint(ctx, args[1:], out, svc)
 	default:
 		return emitWorkbenchInputError(out, "wb", hasJSONFlag(args), errors.New("usage: dfs-flow "+wbUsage))
 	}

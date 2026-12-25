@@ -56,6 +56,7 @@ type gitSession struct {
 func (s *gitSession) Root() string       { return s.RootDir }
 func (s *gitSession) BuilderDir() string { return s.Builder }
 func (s *gitSession) Parent() string     { return s.parent }
+func (s *gitSession) BranchRef() string  { return s.branchRef() }
 func (s *gitSession) branchRef() string  { return "refs/heads/dfs/wb-" + s.RunID }
 
 func (m *GitManager) gitBytes(ctx context.Context, dir string, args ...string) ([]byte, error) {

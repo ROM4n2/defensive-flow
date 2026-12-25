@@ -37,9 +37,10 @@ type StreamEvent struct {
 	Title     string          `json:"title,omitempty"`
 	Summary   string          `json:"summary,omitempty"`
 	Detail    string          `json:"detail,omitempty"`
-	Path      string          `json:"path,omitempty"`
-	Status    string          `json:"status,omitempty"`
-	Timestamp time.Time       `json:"timestamp"`
+	Path      string                 `json:"path,omitempty"`
+	Status    string                 `json:"status,omitempty"`
+	Usage     *workflow.UsageSummary `json:"usage,omitempty"`
+	Timestamp time.Time              `json:"timestamp"`
 }
 
 // StreamHandler 接收单次执行过程中的结构化事件，可为 nil。
@@ -176,9 +177,10 @@ func newCodexStreamWriter(req InvokeRequest) *lineStreamWriter {
 	}
 	w.parseLine = func(line string) (bool, string) {
 		var env struct {
-			Type     string `json:"type"`
-			ThreadID string `json:"thread_id"`
-			Message  string `json:"message"`
+			Type     string           `json:"type"`
+			ThreadID string           `json:"thread_id"`
+			Message  string           `json:"message"`
+			Usage    *rawUsagePayload `json:"usage"`
 			Error    *struct {
 				Message string `json:"message"`
 			} `json:"error"`
@@ -206,7 +208,11 @@ func newCodexStreamWriter(req InvokeRequest) *lineStreamWriter {
 			emitter.emit(StreamEvent{Kind: StreamLifecycle, Title: env.Type, Status: "ok"})
 			return true, ""
 		case "turn.started", "turn.completed":
-			emitter.emit(StreamEvent{Kind: StreamLifecycle, Title: env.Type, Status: "ok"})
+			var usage *workflow.UsageSummary
+			if env.Type == "turn.completed" {
+				usage = buildUsageSummary(env.Usage, nil)
+			}
+			emitter.emit(StreamEvent{Kind: StreamLifecycle, Title: env.Type, Status: "ok", Usage: usage})
 			return true, ""
 		case "turn.failed", "error":
 			msg := env.Message
@@ -305,12 +311,14 @@ func newClaudeStreamWriter(req InvokeRequest) *lineStreamWriter {
 	var sawResult bool
 	w.parseLine = func(line string) (bool, string) {
 		var env struct {
-			Type      string `json:"type"`
-			Subtype   string `json:"subtype"`
-			SessionID string `json:"session_id"`
-			Result    string `json:"result"`
-			IsError   bool   `json:"is_error"`
-			Message *struct {
+			Type         string           `json:"type"`
+			Subtype      string           `json:"subtype"`
+			SessionID    string           `json:"session_id"`
+			Result       string           `json:"result"`
+			IsError      bool             `json:"is_error"`
+			Usage        *rawUsagePayload `json:"usage"`
+			TotalCostUSD *float64         `json:"total_cost_usd"`
+			Message      *struct {
 				Content []struct {
 					Type    string          `json:"type"`
 					Text    string          `json:"text"`
@@ -368,11 +376,12 @@ func newClaudeStreamWriter(req InvokeRequest) *lineStreamWriter {
 			return true, ""
 		case "result":
 			w.setSessionIDLocked(env.SessionID)
+			usage := buildUsageSummary(env.Usage, env.TotalCostUSD)
 			if env.IsError {
-				emitter.emit(StreamEvent{Kind: StreamError, Title: "执行失败", Summary: clipSummary(env.Result, 220), Detail: env.Result, Status: "error"})
+				emitter.emit(StreamEvent{Kind: StreamError, Title: "执行失败", Summary: clipSummary(env.Result, 220), Detail: env.Result, Status: "error", Usage: usage})
 				return true, ""
 			}
-			emitter.emit(StreamEvent{Kind: StreamLifecycle, Title: "result", Summary: clipSummary(env.Result, 220), Status: "completed"})
+			emitter.emit(StreamEvent{Kind: StreamLifecycle, Title: "result", Summary: clipSummary(env.Result, 220), Status: "completed", Usage: usage})
 			if env.Result != "" {
 				sawResult = true
 				w.extracted.Reset()
