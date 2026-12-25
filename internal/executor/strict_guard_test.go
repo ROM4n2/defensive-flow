@@ -82,6 +82,7 @@ func TestPreflightStrictGuard_RefusesUnsupportedWithoutSpawn(t *testing.T) {
 	}
 
 	// 3. 宿主 OPENCODE_CONFIG_CONTENT 覆盖、置空或 Profile 小写键覆盖只读策略时拒启。
+	t.Setenv("OPENCODE_CONFIG_CONTENT", "")
 	for _, tc := range []struct {
 		name    string
 		hostVal string
@@ -94,6 +95,7 @@ func TestPreflightStrictGuard_RefusesUnsupportedWithoutSpawn(t *testing.T) {
 		{"profile lowercase key", "", false, map[string]string{"opencode_config_content": `{"permission":{"edit":"allow"}}`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("OPENCODE_CONFIG_CONTENT", "")
 			_ = os.Unsetenv("OPENCODE_CONFIG_CONTENT")
 			if tc.setHost {
 				t.Setenv("OPENCODE_CONFIG_CONTENT", tc.hostVal)
@@ -589,6 +591,47 @@ func TestRequestPermission_RevocationCanonicalOpAndMultiLocation(t *testing.T) {
 	}
 	if okResp.Outcome.Selected == nil || okResp.Outcome.Selected.OptionId != "allow-once" {
 		t.Fatalf("expected allow-once for unrevoked location, got %+v", okResp.Outcome)
+	}
+
+	// 3. 撤销 read_file 必须阻断 ToolKindRead；撤销 execute 必须阻断 ToolKindExecute。
+	readRevCfg := *cfg
+	readRevCfg.RevocationCheck = func(capName, targetPath, polVer string) bool {
+		return workflow.IsCapabilityRevoked([]workflow.CapabilityRevocation{
+			{RevocationID: "r2", TributaryID: "trib-ml", Capability: "read_file", TargetPrefix: "revoked", PolicyVersion: "strict-v1", Active: true},
+			{RevocationID: "r3", TributaryID: "trib-ml", Capability: "execute", PolicyVersion: "strict-v1", Active: true},
+		}, "trib-ml", capName, targetPath, polVer)
+	}
+	readRevClient := &acpClient{req: req, proc: &noopActivityProcess{}, guard: NewStrictGuard(&readRevCfg), redactor: proc.NewSecretRedactor()}
+	for _, tc := range []struct {
+		name string
+		kind acp.ToolKind
+		locs []acp.ToolCallLocation
+	}{
+		{"read_file revoked", acp.ToolKindRead, []acp.ToolCallLocation{{Path: okFile}, {Path: revFile}}},
+		{"execute revoked", acp.ToolKindExecute, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			update := acp.ToolCallUpdate{
+				ToolCallId: acp.ToolCallId("tc-" + tc.name),
+				Kind:       acp.PatchSet(tc.kind),
+			}
+			if len(tc.locs) > 0 {
+				update.Locations = acp.PatchSet(tc.locs)
+			}
+			r, err := readRevClient.RequestPermission(context.Background(), acp.RequestPermissionRequest{
+				ToolCall: update,
+				Options: []acp.PermissionOption{
+					{OptionId: "allow-once", Kind: acp.PermissionOptionKindAllowOnce},
+					{OptionId: "reject-once", Kind: acp.PermissionOptionKindRejectOnce},
+				},
+			})
+			if err != nil {
+				t.Fatalf("RequestPermission(%s) error: %v", tc.name, err)
+			}
+			if r.Outcome.Selected == nil || r.Outcome.Selected.OptionId != "reject-once" {
+				t.Fatalf("%s: expected reject-once, got %+v", tc.name, r.Outcome)
+			}
+		})
 	}
 }
 

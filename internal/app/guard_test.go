@@ -225,6 +225,23 @@ func TestGuard_PauseStateAndSecretRedaction(t *testing.T) {
 	if err == nil || !errorsAsAppErr(err, &appE) || appE.Code != "incompatible_schema" {
 		t.Fatalf("expected incompatible_schema error, got %v", err)
 	}
+	// 快照同样必须暴露不兼容/损坏的守卫状态，禁止静默忽略。
+	badSnap, err := svc.GetSessionSnapshot(context.Background(), sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(badSnap.Tributaries) != 1 || badSnap.Tributaries[0].Phase != workflow.PhasePausedGuard {
+		t.Fatalf("expected PhasePausedGuard on incompatible guard schema, got %+v", badSnap.Tributaries)
+	}
+	foundGuardErr := false
+	for _, a := range badSnap.PendingActions {
+		if a.Kind == workflow.PendingConfirmRecovery && strings.HasPrefix(a.ActionID, "guard-err:") {
+			foundGuardErr = true
+		}
+	}
+	if !foundGuardErr {
+		t.Fatalf("expected guard-err pending action in snapshot, got %+v", badSnap.PendingActions)
+	}
 }
 
 func errorsAsAppErr(err error, target **AppError) bool {

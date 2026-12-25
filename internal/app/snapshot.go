@@ -239,6 +239,18 @@ func (s *Service) projectTributarySnapshot(ctx context.Context, mainRec SessionR
 				Reason:        p.Reason,
 			})
 		}
+	} else if !errors.Is(gErr, os.ErrNotExist) {
+		ts.Phase = workflow.PhasePausedGuard
+		ts.GuardState = workflow.GuardStatePausedFailure
+		actions = append(actions, workflow.PendingAction{
+			ActionID:      "guard-err:" + trib.ID,
+			Kind:          workflow.PendingConfirmRecovery,
+			TributaryID:   trib.ID,
+			AttemptID:     ts.AttemptID,
+			PolicyVersion: ts.PolicyVersion,
+			Title:         "守卫状态异常：" + trib.Title,
+			Reason:        gErr.Error(),
+		})
 	}
 	if obsPtr != nil && (obsPtr.Disposition == workflow.RecoveryNeedsConfirmation ||
 		obsPtr.Disposition == workflow.RecoveryIncompatibleSchema ||
