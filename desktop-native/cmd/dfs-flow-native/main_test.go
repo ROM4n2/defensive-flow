@@ -6,12 +6,11 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/ROM4n2/defensive-flow/internal/app"
-	"github.com/ROM4n2/defensive-flow/internal/workflow"
-	"github.com/egoist/mygo/ui"
+	"github.com/ROM4n2/defensive-flow/desktop-native/internal/views"
 )
 
 type errWriter struct{}
@@ -20,58 +19,57 @@ func (errWriter) Write([]byte) (int, error) {
 	return 0, errors.New("broken pipe")
 }
 
-func TestSmokeShellUntrackedZeroAndSelfTest(t *testing.T) {
-	svc := app.NewServiceWithDeps(app.Dependencies{SessionsDir: t.TempDir()})
-	snap := workflow.SessionSnapshot{
-		SchemaVersion:  workflow.SnapshotSchemaVersion,
-		SessionID:      "sess-smoke",
-		StateVersion:   3,
-		MainPhase:      workflow.PhaseIdle,
-		Tributaries:    []workflow.TributarySnapshot{},
-		PendingActions: []workflow.PendingAction{},
-	}
-	sh := newSmokeShell(svc, snap)
-	t.Cleanup(sh.close)
-
-	tt := ui.NewTester(sh.render, 1200, 800)
-	defer tt.Close()
-
-	if !tt.HasText("dfs-flow 工作台") {
-		t.Fatalf("expected title text, got %v", tt.Texts())
-	}
-	if !tt.HasText("v3") {
-		t.Fatalf("expected state version badge v3, got %v", tt.Texts())
+func TestCloseGuardDecisions(t *testing.T) {
+	var active atomic.Bool
+	var prevented, opened, cancelled, closed, quitted atomic.Int32
+	g := &closeGuard{
+		hasActive:      active.Load,
+		openConfirm:    func() { opened.Add(1) },
+		cancelAndClose: func(time.Duration) bool { cancelled.Add(1); return true },
+		closeResources: func() { closed.Add(1) },
+		quit:           func() { quitted.Add(1) },
 	}
 
-	tt.SetScale(1.5)
-	tt.Advance(16 * time.Millisecond)
-	tt.Frame()
-
-	if untracked := tt.Untracked(); len(untracked) > 0 {
-		t.Fatalf("unexpected untracked signal reads: %v", untracked)
+	// 无活动步骤直接放行。
+	if !g.handleCloseRequest(func() { prevented.Add(1) }) {
+		t.Fatal("expected close allowed when no active steps")
 	}
-	if owned := tt.OwnedWrites(); len(owned) > 0 {
-		t.Fatalf("unexpected owned writes: %v", owned)
+	if prevented.Load() != 0 || opened.Load() != 0 {
+		t.Fatalf("unexpected prevent/open calls: %d/%d", prevented.Load(), opened.Load())
 	}
 
-	var buf, errBuf bytes.Buffer
-	code := runSelfTest(sh, time.Now(), &buf, &errBuf)
-	if code != 0 {
-		t.Fatalf("runSelfTest exit=%d want 0, output=%s stderr=%s", code, buf.String(), errBuf.String())
+	// 有活动步骤阻止关闭并防重入弹窗。
+	active.Store(true)
+	if g.handleCloseRequest(func() { prevented.Add(1) }) {
+		t.Fatal("expected close prevented with active steps")
 	}
-	var rep selfTestReport
-	if err := json.Unmarshal(buf.Bytes(), &rep); err != nil {
-		t.Fatalf("decode self-test report: %v\nraw=%s", err, buf.String())
+	if g.handleCloseRequest(func() { prevented.Add(1) }) {
+		t.Fatal("expected duplicate close prevented")
 	}
-	if !rep.OK || len(rep.Untracked) != 0 || len(rep.OwnedWrites) != 0 {
-		t.Fatalf("unexpected self-test report: %+v", rep)
+	if prevented.Load() != 2 || opened.Load() != 1 {
+		t.Fatalf("expected prevented=2 opened=1, got %d/%d", prevented.Load(), opened.Load())
 	}
-	if rep.StateVersion != 3 {
-		t.Fatalf("report state_version=%d want 3", rep.StateVersion)
+
+	// 继续等待复位弹窗防重入状态。
+	g.cancelWait()
+	if g.handleCloseRequest(func() { prevented.Add(1) }) {
+		t.Fatal("expected close still prevented after cancelWait")
+	}
+	if opened.Load() != 2 {
+		t.Fatalf("expected dialog reopen after cancelWait, opened=%d", opened.Load())
+	}
+
+	// 确认中止并关闭后执行清理并放行退出。
+	g.confirmAbortAndClose(100 * time.Millisecond)
+	if cancelled.Load() != 1 || closed.Load() != 1 || quitted.Load() != 1 {
+		t.Fatalf("expected cancel/close/quit called once, got %d/%d/%d", cancelled.Load(), closed.Load(), quitted.Load())
+	}
+	if !g.handleCloseRequest(func() { prevented.Add(1) }) {
+		t.Fatal("expected close allowed after confirmAbortAndClose")
 	}
 }
 
-func TestRunSelfTestCleansTempDir(t *testing.T) {
+func TestRunSelfTestFullShellAndCleansTempDir(t *testing.T) {
 	isolatedTmp := t.TempDir()
 	t.Setenv("TMP", isolatedTmp)
 	t.Setenv("TEMP", isolatedTmp)
@@ -89,6 +87,9 @@ func TestRunSelfTestCleansTempDir(t *testing.T) {
 	if !rep.OK || len(rep.Untracked) != 0 || len(rep.OwnedWrites) != 0 {
 		t.Fatalf("unexpected self-test report: %+v", rep)
 	}
+	if rep.StateVersion != 1 {
+		t.Fatalf("report state_version=%d want 1", rep.StateVersion)
+	}
 	entries, err := os.ReadDir(isolatedTmp)
 	if err != nil {
 		t.Fatalf("read isolated temp dir: %v", err)
@@ -99,15 +100,11 @@ func TestRunSelfTestCleansTempDir(t *testing.T) {
 }
 
 func TestRunSelfTestWriteErrorReturnsNonZero(t *testing.T) {
-	svc := app.NewServiceWithDeps(app.Dependencies{SessionsDir: t.TempDir()})
-	sh := newSmokeShell(svc, workflow.SessionSnapshot{
-		SchemaVersion:  workflow.SnapshotSchemaVersion,
-		MainPhase:      workflow.PhaseIdle,
-		Tributaries:    []workflow.TributarySnapshot{},
-		PendingActions: []workflow.PendingAction{},
-	})
-	t.Cleanup(sh.close)
-
+	st := views.NewUIState()
+	if err := seedSelfTestState(st); err != nil {
+		t.Fatalf("seed self-test state: %v", err)
+	}
+	sh := views.NewWorkbenchShell(st, views.Actions{})
 	var errBuf bytes.Buffer
 	code := runSelfTest(sh, time.Now(), errWriter{}, &errBuf)
 	if code != 1 {

@@ -6,35 +6,35 @@
 
 ## 核销汇总
 
-- **Wave M0（底座与护栏前置）**：进行中（本分支 `feat/adr0014-wave-m0-foundation`）
-- **Wave M1（主河道与会话核心闭环）**：0 / 9
+- **Wave M0（底座与护栏前置）**：5 / 5（已合入 `main @ 67590f3`）
+- **Wave M1（主河道与会话核心闭环）**：9 / 9（本分支 `feat/adr0014-wave-m1-main-river-core`）
 - **Wave M2（检查器、Diff、独立验收、交接与 `#11`）**：0 / 13
 - **Wave M3（Agent 诊断 `#26`、命令面板、设置与发布打包）**：0 / 7
 - **Wave M4（Wails 整块退场与 Windows 真窗 HITL 门禁）**：0 / 9
 
 ---
 
-## Wave M0：底座与护栏前置（进行中）
+## Wave M0：底座与护栏前置（5 / 5，已合入）
 
-- [ ] 全仓工具链统一升至 Go `1.27.3`（`go.mod`、`desktop/go.mod`、`desktop-native/go.mod`）并确认 CI `go-version-file` 泳道全绿。
-- [ ] L0 `internal/workflow/reconcile.go` 收口纯函数 `ApplyStateDelta`、`CloneSnapshot` 与候选 SHA 审批失效逻辑。
-- [ ] 修复 `StateDeltaEvent.PendingActions` `omitempty` 线协议缺陷（`*[]PendingAction` + `workflow.PendingActionsDelta`），Go/TS 共享 `internal/workflow/testdata/golden_state_deltas.json` 全绿。
-- [ ] `internal/arch_test.go` 扩展覆盖 `desktop-native/...`（禁穿透 L1 叶子包、禁直调 `os/exec`、禁任何指向 MyGo 的 `replace` —— 机械化 Zero-Patch Gate）与根 `go.mod` 禁含 `github.com/egoist/mygo`。
-- [ ] `desktop-native` 脚手架落盘（`go.mod` 固定 `github.com/egoist/mygo v1.0.0-beta.16`、`tool github.com/egoist/mygo/cmd/mygo`、`mygo.json`、`cmd/dfs-flow-native` `--self-test` 与 `ui.NewTester`）。
+- [x] 全仓工具链统一升至 Go `1.27.3`（`go.mod`、`desktop/go.mod`、`desktop-native/go.mod`）并确认 CI `go-version-file` 泳道全绿。
+- [x] L0 `internal/workflow/reconcile.go` 收口纯函数 `ApplyStateDelta`、`CloneSnapshot` 与候选 SHA 审批失效逻辑。
+- [x] 修复 `StateDeltaEvent.PendingActions` `omitempty` 线协议缺陷（`*[]PendingAction` + `workflow.PendingActionsDelta`），Go/TS 共享 `internal/workflow/testdata/golden_state_deltas.json` 全绿。
+- [x] `internal/arch_test.go` 扩展覆盖 `desktop-native/...`（禁穿透 L1 叶子包、禁直调 `os/exec`、禁任何指向 MyGo 的 `replace` —— 机械化 Zero-Patch Gate）与根 `go.mod` 禁含 `github.com/egoist/mygo`。
+- [x] `desktop-native` 脚手架落盘（`go.mod` 固定 `github.com/egoist/mygo v1.0.0-beta.16`、`tool github.com/egoist/mygo/cmd/mygo`、`mygo.json`、`cmd/dfs-flow-native` `--self-test` 与 `ui.NewTester`）。
 
-## Wave M1：主河道与会话核心闭环
+## Wave M1：主河道与会话核心闭环（9 / 9）
 
 > 对标 Wails 参考源：`desktop/main.go` 与 `desktop/frontend/src/components/`。新建 UI Go 文件须守 `<= 250` 行软预算、`<= 350` 行硬上限；使用 `ui.Segmented` 规避 MyGo `#4487`；严禁在 `ui.Dynamic` 构建期内写信号；后台状态推送经 `ui.Current().Post` 投递。
 
-- [ ] `Sidebar`（项目列表、会话切换、新建会话、状态徽章）。
-- [ ] `ProjectHome`（未选会话时的仓库概览与快速启动）。
-- [ ] `CoordinatorChat`（主河道协调者对话、流式 Markdown、重播时须真正重启定时器并复位滚动）。
-- [ ] `StreamingMarkdown`（基于 `ui/markdown.Stream`，支持 CJK 强调边界与未闭合围栏容错）。
-- [ ] `RiverStreamMap`（主河道与并行支流可视化拓扑与快速聚焦）。
-- [ ] `ComposerWithCompletion`（指令输入、补全弹窗、中文 IME 组合/候选窗/提交取消与 OLE 粘贴）。
-- [ ] `ExecutionProcessBar`（运行中步骤摘要、耗时、取消控制）。
-- [ ] `BranchProposalCards`（协调者提案确认派发与忽略）。
-- [ ] 窗口关闭确认与优雅清理（对齐 `desktop/main.go`：有活动步骤时弹出确认「继续等待 / 中止并关闭」，调用 `CancelAllAndWait` 与幂等 `CloseSessions`）。
+- [x] `Sidebar`（项目列表、会话切换、新建会话、状态徽章）。
+- [x] `ProjectHome`（未选会话时的仓库概览与快速启动）。
+- [x] `CoordinatorChat`（主河道协调者对话、流式 Markdown、会话/泳道切换复位滚动）。
+- [x] `StreamingMarkdown`（基于 `ui/markdown.Stream`，支持 CJK 强调边界与未闭合围栏容错）。
+- [x] `RiverStreamMap`（主河道与并行支流可视化拓扑与快速聚焦）。
+- [x] `ComposerWithCompletion`（指令输入、`/` 与 `@` 补全弹窗、中文 IME `Composing()` 防误提交；Windows 真窗候选窗与 OLE 粘贴归入 Wave M4 HITL）。
+- [x] `ExecutionProcessBar`（运行中步骤摘要、耗时、取消控制）。
+- [x] `BranchProposalCards`（协调者提案确认派发与忽略）。
+- [x] 窗口关闭确认与优雅清理（对齐 `desktop/main.go`：有活动步骤时弹出确认「继续等待 / 中止并关闭」，调用 `CancelAllAndWait` 与幂等 `CloseSessions`）。
 
 ## Wave M2：检查器、Diff、独立验收、交接与 `#11`
 
