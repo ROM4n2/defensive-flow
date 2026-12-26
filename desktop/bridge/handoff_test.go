@@ -86,3 +86,31 @@ func TestHandoffBindings_MissingAndRoundTrip(t *testing.T) {
 		t.Fatalf("expected not_found on missing revoke, got %+v", rev.Error)
 	}
 }
+
+func TestPickFileBinding(t *testing.T) {
+	coreSvc := app.NewServiceWithDeps(app.Dependencies{SessionsDir: t.TempDir()})
+	wb := NewWorkbenchService(coreSvc)
+
+	if res := wb.PickFile("", "", ""); res.Error == nil || res.Error.Code != "input" {
+		t.Fatalf("expected input error when picker unset, got %+v", res.Error)
+	}
+
+	var gotTitle, gotName, gotPattern string
+	wb.SetPickers(nil, func(title, filterName, filterPattern string) (string, error) {
+		gotTitle, gotName, gotPattern = title, filterName, filterPattern
+		return `D:\tmp\handoff.json`, nil
+	})
+	res := wb.PickFile("导入交接信封", "JSON 文件", "*.json")
+	if res.Error != nil || res.Path != `D:\tmp\handoff.json` {
+		t.Fatalf("unexpected PickFile result: %+v", res)
+	}
+	if gotTitle != "导入交接信封" || gotName != "JSON 文件" || gotPattern != "*.json" {
+		t.Fatalf("picker args mismatch: title=%q name=%q pattern=%q", gotTitle, gotName, gotPattern)
+	}
+
+	// 空参数应回落默认值。
+	_ = wb.PickFile("", "", "")
+	if gotTitle != "选择文件" || gotName != "JSON 文件" || gotPattern != "*.json" {
+		t.Fatalf("default picker args mismatch: title=%q name=%q pattern=%q", gotTitle, gotName, gotPattern)
+	}
+}

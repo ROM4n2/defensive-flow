@@ -1,6 +1,6 @@
 # 演进路线图与发散点子沉淀（Roadmap & Backlog）
 
-> 基准日期：`2026-12-25` | 维护原则：对话中产生的后续演进思路、暂缓项与体系级建议统一沉淀于此，避免散落遗忘；已确认的架构决策沉淀至 `docs/adr/`，分层与模块化红线沉淀至 [docs/architecture.md](architecture.md)。
+> 基准日期：`2026-12-26` | 维护原则：对话中产生的后续演进思路、暂缓项与体系级建议统一沉淀于此，避免散落遗忘；已确认的架构决策沉淀至 `docs/adr/`，分层与模块化红线沉淀至 [docs/architecture.md](architecture.md)。
 
 ## 当前推进（M5）
 
@@ -22,8 +22,9 @@
 
 - **Wave 0（已完成）**：`FLOW-A0 / PR #13`（`63d92964`）与 `#22`（`41383f5`）、`#23`（`9eeae11`）已合并至 `main`；建立 `docs/architecture.md`、`docs/research/06` 与 `ADR-0013`。
 - **Wave 1（P0 · 已完成）**：`FLOW-A1 / #10` 逐条任务验收证据已随 PR `#24`（`ed84861`）与 PR `#25`（`0aec753`）合入 `main`，Issue `#10` 已关闭 — 见 [2026-12-22-flow-a1-acceptance-evidence-design.md](specs/2026-12-22-flow-a1-acceptance-evidence-design.md)。
-- **Wave 2A（P1 · 恢复核心与权威快照已完成）**：`FLOW-B1 / #14`（核心检查点恢复、`gofrs/flock`、`v1` 历史样本回归）+ `FLOW-B3 / #17`（权威快照、`state_version` 与生命周期事件归一化）+ 可选 `DFSCLIDetector` 已随 PR `#28`（`426c2ef`）合入 `main`，Issue `#17` 已关闭 — 见 [2026-12-25-wave2a-checkpoint-and-snapshot-design.md](specs/2026-12-25-wave2a-checkpoint-and-snapshot-design.md)；`#14` Phase 2（跨 Agent 可移植交接信封）已进入 SPEC。
+- **Wave 2A（P1 · 恢复核心与权威快照已完成）**：`FLOW-B1 / #14`（核心检查点恢复、`gofrs/flock`、`v1` 历史样本回归）+ `FLOW-B3 / #17`（权威快照、`state_version` 与生命周期事件归一化）+ 可选 `DFSCLIDetector` 已随 PR `#28`（`426c2ef`）合入 `main`，Issue `#17` 已关闭 — 见 [2026-12-25-wave2a-checkpoint-and-snapshot-design.md](specs/2026-12-25-wave2a-checkpoint-and-snapshot-design.md)。
 - **Wave 2B（P1 · 已完成）**：`FLOW-B2 / #18`（严格权限守卫、凭据隔离、撤权与 Reviewer 强制只读，遵循 `CLI #48` 隔离边界）已随 PR `#29`（`3e0bd6c`，0 新增依赖）合入 `main` — 见 [2026-12-25-wave2b-strict-guard-and-readonly-reviewer-design.md](specs/2026-12-25-wave2b-strict-guard-and-readonly-reviewer-design.md)（`#18` 暂留待选真实付费模型 `Prompt` 中途撤权实测）。
+- **Wave 2C（P1 · 已完成）**：`FLOW-B1 Phase 2 / #14`（单版本 `schema_version = 1` 跨 Agent 可移植交接信封、只读预览与可撤销绑定确认、Builder -> Reviewer 角色交接及守卫失效恢复闭环）已随 PR `#30`（`a9d0157`，0 新增依赖）合入 `main` — 见 [2026-12-25-flow-b1-phase2-portable-handoff-design.md](specs/2026-12-25-flow-b1-phase2-portable-handoff-design.md)（本轮补齐桌面端交接预览入口挂载与 4 条 Round-3 黄牌后即可关闭 `#14`）。
 - **Wave 3（P2 · 按需）**：`FLOW-C1 / #11`、`FLOW-C3 / #12`、`FLOW-C4 / #15`、`FLOW-C2 / #16`；另设 `#26`（Ekko Studio 对标：Agent 就绪状态/能力/配置来源可见化，B3 后按实测评估），`#27` 为外部工程实践借鉴索引（非派工）。
 - **Wave 4（P3 · 条件触发，暂不立项）**：`FLOW-D1 / #19`（MyGo 小样对比）、`FLOW-D2 / #20`（Android 伴侣只读/审批）。
 

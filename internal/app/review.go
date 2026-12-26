@@ -164,7 +164,7 @@ func (s *Service) runTributaryReviewWithHandoff(
 	}
 	reviewID := fmt.Sprintf("rev-%d", s.now().UnixNano())
 	// 同任务已授权角色交接（Builder -> Reviewer）：先于 EnsureGuardState 预检并幂等登记，避免被拒调用污染 guard/state.json。
-	hoEnv, hoAcc, hoReplayed, hoPreview, replayed, hoErr := s.prepareAndReserveRoleHandoff(
+	hoEnv, hoAcc, hoReplayed, hoPreview, replayed, freshGuard, hoErr := s.prepareAndReserveRoleHandoff(
 		ctx, mainRec, tribDir, trib, guardRec, profile, reviewID, req.HandoffID,
 		preloadedEnv, confirmedByUser, expectedContentSHA,
 	)
@@ -173,6 +173,16 @@ func (s *Service) runTributaryReviewWithHandoff(
 	}
 	if replayed != nil {
 		return *replayed, hoAcc, hoReplayed, hoPreview, nil
+	}
+	if freshGuard.PolicyVersion != "" && freshGuard.PolicyVersion != charter.PolicyVersion {
+		charter.PolicyVersion = freshGuard.PolicyVersion
+		charter.DeclaredAt = s.now()
+		guardCfg = s.NewStrictGuardConfig(ctx, req.SessionID, req.TributaryID, attemptID, freshGuard.PolicyVersion, req.Platform, &charter, []string{acceptanceRoot(tribDir)}, redactor)
+		preflightReq.Guard = guardCfg
+		if err := executor.PreflightStrictGuard(preflightReq); err != nil {
+			s.releaseUnstartedRoleHandoff(ctx, req.SessionID, req.TributaryID, tribDir, hoEnv.HandoffID, reviewID)
+			return RunTributaryReviewResult{}, hoAcc, false, hoPreview, guardErrToAppErr(err)
+		}
 	}
 	// 在启动 Reviewer 前确保 guard/state.json 已持久化，使运行中文件缺失触发 Fail-Closed。
 	if _, err := s.EnsureGuardState(req.SessionID, req.TributaryID, &charter); err != nil {

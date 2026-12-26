@@ -344,3 +344,79 @@ func (s *Service) releaseUnstartedRoleHandoff(ctx context.Context, sessionID, tr
 		s.RecordDiagEvent(DiagLogEntry{Source: "handoff", Level: "warn", Op: "release_role_handoff_save", OK: false, Code: "evidence", Message: "释放未启动角色交接预占写回账本失败", Detail: saveErr.Error()})
 	}
 }
+
+type handoffStartSnapshot struct {
+	hasPrevCP     bool
+	prevCP        workflow.AttemptCheckpoint
+	hadPrevLedger bool
+	prevLedger    workflow.HandoffLedger
+}
+
+func captureHandoffStartSnapshot(tribDir string, ledger workflow.HandoffLedger) handoffStartSnapshot {
+	snap := handoffStartSnapshot{
+		prevLedger: workflow.HandoffLedger{
+			SchemaVersion: ledger.SchemaVersion,
+			Acceptances:   slices.Clone(ledger.Acceptances),
+			UpdatedAt:     ledger.UpdatedAt,
+		},
+	}
+	if cp, err := evidence.LoadAttemptCheckpoint(tribDir); err == nil {
+		snap.hasPrevCP = true
+		snap.prevCP = cp
+	}
+	ledgerPath := filepath.Join(tribDir, evidence.HandoffsDirName, evidence.HandoffLedgerFileName)
+	if _, err := os.Stat(ledgerPath); err == nil {
+		snap.hadPrevLedger = true
+	}
+	return snap
+}
+
+func (s *Service) persistHandoffCheckpoint(tribDir string, cp workflow.AttemptCheckpoint) error {
+	if s.handoffSaveCheckpoint != nil {
+		return s.handoffSaveCheckpoint(tribDir, cp)
+	}
+	return evidence.SaveAttemptCheckpoint(tribDir, cp)
+}
+
+func (s *Service) persistHandoffLedger(tribDir string, ledger workflow.HandoffLedger) error {
+	if s.handoffSaveLedger != nil {
+		return s.handoffSaveLedger(tribDir, ledger)
+	}
+	return evidence.SaveHandoffLedger(tribDir, ledger)
+}
+
+func (s *Service) persistHandoffTributary(tribDir string, rec TributaryRecord) error {
+	if s.handoffSaveTributary != nil {
+		return s.handoffSaveTributary(tribDir, rec)
+	}
+	return saveTributaryRecord(tribDir, rec)
+}
+
+func (s *Service) rollbackHandoffStart(tribDir string, snap handoffStartSnapshot, rollbackLedger bool) {
+	if rollbackLedger {
+		var err error
+		if snap.hadPrevLedger {
+			err = evidence.SaveHandoffLedger(tribDir, snap.prevLedger)
+		} else {
+			err = os.Remove(filepath.Join(tribDir, evidence.HandoffsDirName, evidence.HandoffLedgerFileName))
+			if os.IsNotExist(err) {
+				err = nil
+			}
+		}
+		if err != nil {
+			s.RecordDiagEvent(DiagLogEntry{Source: "handoff", Level: "warn", Op: "rollback_ledger", OK: false, Code: "evidence", Message: "回滚交接接纳账本失败", Detail: err.Error()})
+		}
+	}
+	var err error
+	if snap.hasPrevCP {
+		err = evidence.SaveAttemptCheckpoint(tribDir, snap.prevCP)
+	} else {
+		err = os.Remove(filepath.Join(tribDir, evidence.CheckpointFileName))
+		if os.IsNotExist(err) {
+			err = nil
+		}
+	}
+	if err != nil {
+		s.RecordDiagEvent(DiagLogEntry{Source: "handoff", Level: "warn", Op: "rollback_checkpoint", OK: false, Code: "evidence", Message: "回滚尝试检查点失败", Detail: err.Error()})
+	}
+}

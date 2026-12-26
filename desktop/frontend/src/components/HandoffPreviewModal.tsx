@@ -55,7 +55,13 @@ export const HandoffPreviewModal: React.FC<HandoffPreviewModalProps> = ({
 
   const riskFlags = preview.risk_flags || [];
   const blocked = !preview.can_accept;
-  const canSubmit = !blocked && !busy && (!preview.requires_explicit_approval || confirmed);
+  const profileOverridden = Boolean(
+    targetProfile &&
+      envelope?.target.executor_profile &&
+      targetProfile !== envelope.target.executor_profile
+  );
+  const effectiveRequiresApproval = preview.requires_explicit_approval || profileOverridden;
+  const canSubmit = !blocked && !busy && (!effectiveRequiresApproval || confirmed);
   const digest = preview.content_sha256 || envelope?.content_sha256 || "";
 
   return (
@@ -70,7 +76,7 @@ export const HandoffPreviewModal: React.FC<HandoffPreviewModalProps> = ({
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             {blocked ? <ShieldAlert size={16} /> : <AlertTriangle size={16} />}
             <h3>交接信封只读预览</h3>
-            <span className={`pill${blocked ? " red" : preview.requires_explicit_approval ? " amber" : " jade"}`}>
+            <span className={`pill${blocked ? " red" : effectiveRequiresApproval ? " amber" : " jade"}`}>
               {preview.verdict}
             </span>
           </div>
@@ -143,8 +149,16 @@ export const HandoffPreviewModal: React.FC<HandoffPreviewModalProps> = ({
                 value={targetProfile}
                 disabled={busy}
                 onChange={(e) => {
-                  setTargetProfile(e.target.value);
-                  if (preview.requires_explicit_approval) setConfirmed(false);
+                  const next = e.target.value;
+                  setTargetProfile(next);
+                  const nextOverridden = Boolean(
+                    next &&
+                      envelope?.target.executor_profile &&
+                      next !== envelope.target.executor_profile
+                  );
+                  if (preview.requires_explicit_approval || nextOverridden) {
+                    setConfirmed(false);
+                  }
                 }}
               >
                 <option value="">保持信封默认</option>
@@ -155,7 +169,7 @@ export const HandoffPreviewModal: React.FC<HandoffPreviewModalProps> = ({
             </label>
           )}
 
-          {!blocked && preview.requires_explicit_approval && (
+          {!blocked && effectiveRequiresApproval && (
             <label style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "flex-start" }}>
               <input
                 type="checkbox"
@@ -181,7 +195,7 @@ export const HandoffPreviewModal: React.FC<HandoffPreviewModalProps> = ({
             onClick={() =>
               void onConfirm({
                 targetProfile: targetProfile || undefined,
-                confirmedByUser: preview.requires_explicit_approval ? confirmed : false,
+                confirmedByUser: effectiveRequiresApproval ? confirmed : false,
                 expectedContentSHA256: digest
               })
             }
