@@ -16,8 +16,9 @@ import (
 type runtimeWiring struct {
 	st     *views.UIState
 	ctrl   *controller.WorkbenchController
-	guard  *closeGuard
-	postFn atomic.Pointer[func(func())]
+	guard      *closeGuard
+	postFn     atomic.Pointer[func(func())]
+	copyTextFn func(string)
 
 	mu              sync.Mutex
 	targetSessionID string
@@ -26,7 +27,25 @@ type runtimeWiring struct {
 	closeOnce       sync.Once
 	wg              sync.WaitGroup
 
-	projectSeq atomic.Uint64
+	projectSeq      atomic.Uint64
+	graphSeq        atomic.Uint64
+	wtDiffSeq       atomic.Uint64
+	compareDiffSeq  atomic.Uint64
+	commitDetailSeq atomic.Uint64
+	searchSeq       atomic.Uint64
+	acceptSeq       atomic.Uint64
+	acceptLogSeq    atomic.Uint64
+	handoffListSeq  atomic.Uint64
+	handoffModalSeq atomic.Uint64
+}
+
+func (w *runtimeWiring) resetInspectorForRepo(repo string) {
+	w.graphSeq.Add(1)
+	w.wtDiffSeq.Add(1)
+	w.compareDiffSeq.Add(1)
+	w.commitDetailSeq.Add(1)
+	w.searchSeq.Add(1)
+	w.st.Inspector.ResetForRepo(repo)
 }
 
 func newRuntimeWiring(st *views.UIState, guard *closeGuard, initialPost func(func())) *runtimeWiring {
@@ -148,10 +167,15 @@ func (w *runtimeWiring) close() {
 	})
 }
 
-func (w *runtimeWiring) callbacks(pickDir func(title string) (string, error)) controller.ControllerCallbacks {
+func (w *runtimeWiring) callbacks(pickDir func(title string) (string, error), pickEnv ...func(title string) (string, error)) controller.ControllerCallbacks {
+	var pickEnvelope func(title string) (string, error)
+	if len(pickEnv) > 0 {
+		pickEnvelope = pickEnv[0]
+	}
 	return controller.ControllerCallbacks{
-		Post:          w.post,
-		PickDirectory: pickDir,
+		Post:             w.post,
+		PickDirectory:    pickDir,
+		PickEnvelopeFile: pickEnvelope,
 		OnProjects: func(res app.ListProjectsResult) {
 			w.st.LoadingProjects.Set(false)
 			w.st.Projects.Set(res.Projects)
@@ -171,7 +195,8 @@ func (w *runtimeWiring) callbacks(pickDir func(title string) (string, error)) co
 			}
 		},
 		OnSessionUpdated: func(v app.SessionView) {
-			if w.targetSession() != v.Session.ID {
+			target := w.targetSession()
+			if target == "" || v.Session.ID != target {
 				return
 			}
 			cur := w.st.ActiveSession.Peek()
@@ -196,7 +221,8 @@ func (w *runtimeWiring) callbacks(pickDir func(title string) (string, error)) co
 			w.st.SetLaneStream(laneKey, ls)
 		},
 		OnSnapshot: func(snap workflow.SessionSnapshot) {
-			if snap.SessionID != w.targetSession() {
+			target := w.targetSession()
+			if target == "" || snap.SessionID != target {
 				return
 			}
 			w.st.Snapshot.Set(snap)
@@ -222,7 +248,8 @@ func seedSelfTestState(st *views.UIState) error {
 		}],
 		"messages":[
 			{"id":"m1","sender":"user","content":"开始原生桌面自检"},
-			{"id":"m2","sender":"assistant","profile_id":"claude-code","content":"**自检正常**：主河道与流式 Markdown 已挂载。","thinking":"验证组件树","tools":[{"kind":"tool_call","title":"probe","status":"ok"}]}
+			{"id":"m2","sender":"assistant","profile_id":"claude-code","content":"**自检正常**：主河道与流式 Markdown 已挂载。","thinking":"验证组件树","tools":[{"kind":"tool_call","title":"probe","status":"ok"}]},
+			{"id":"m3","sender":"assistant","profile_id":"claude-code","confluence":{"tributary_id":"t-1","title":"检查器自检","worker_profile":"codex-cli","tier":"L2","commit_sha":"abcdef1234567890","acceptance":{"has_spec":true,"has_evidence":true,"label":"规约 v1 · 2/2 通过","all_required_passed":true}}}
 		]
 	}`
 	if err := json.Unmarshal([]byte(raw), &sv); err != nil {
@@ -249,6 +276,14 @@ func seedSelfTestState(st *views.UIState) error {
 	st.SetLaneStream("sess-selftest:main", controller.LaneStreamState{
 		SessionID: sv.Session.ID, LaneID: "main", MessageID: "live-st", ProfileID: "claude-code",
 		Text: "流式 **中文** 自检\n```go\npackage main",
+	})
+	st.Inspector.Collapsed.Set(false)
+	st.Inspector.SetTabID("diff")
+	st.Inspector.DiffSourceMode.Set("working")
+	st.Inspector.WTDiff.Set(&app.WorkingTreeDiffResult{
+		Repo:  sv.Session.Repo,
+		Files: []app.WorkingTreeFile{{Path: "main.go", Status: "M", Additions: 1}},
+		Patch: "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1 +1,2 @@\n package main\n+// self-test\n",
 	})
 	return nil
 }

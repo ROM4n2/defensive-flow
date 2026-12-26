@@ -1,0 +1,78 @@
+package controller
+
+import (
+	"context"
+
+	"github.com/ROM4n2/defensive-flow/internal/app"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
+)
+
+// ProjectSessionBackend 收窄项目、会话、支流与权威快照相关 L2 端口。
+type ProjectSessionBackend interface {
+	ListProjects(ctx context.Context, repoFilter string) (app.ListProjectsResult, error)
+	AddProject(ctx context.Context, repoPath string) (app.ProjectInfo, error)
+	RemoveProject(repoPath string) (app.WorkbenchSettings, error)
+	InspectProject(ctx context.Context, repoPath string) (app.ProjectInfo, error)
+	GetSettings() (app.WorkbenchSettings, error)
+	ProbeAgents(ctx context.Context) []app.AgentAvailability
+	CreateSession(ctx context.Context, req app.CreateSessionRequest) (app.SessionView, error)
+	ListSessions(repoFilter string) (app.ListSessionsResult, error)
+	InspectSession(sessionID string) (app.SessionView, error)
+	SendSessionMessage(ctx context.Context, req app.SendSessionMessageRequest) (app.SendSessionMessageResult, error)
+	CancelSessionTurn(sessionID string) bool
+	DeleteSession(ctx context.Context, sessionID string) error
+	CloseSessions(ctx context.Context)
+	StartTributary(ctx context.Context, req app.StartTributaryRequest) (app.StartTributaryResult, error)
+	InspectTributary(sessionID, tribID string) (app.TributaryView, error)
+	SendTributaryMessage(ctx context.Context, req app.SendTributaryMessageRequest) (app.SendTributaryMessageResult, error)
+	CancelTributaryTurn(sessionID, tribID string) bool
+	RunTributaryVerify(ctx context.Context, req app.RunTributaryVerifyRequest) (app.RunTributaryVerifyResult, error)
+	AbsorbTributaryToMain(sessionID, tribID string) (app.AbsorbTributaryResult, error)
+	UpdateBranchProposalStatus(sessionID, messageID, proposalID, status, tribID string) (app.SessionView, error)
+	GetSessionSnapshot(ctx context.Context, sessionID string) (workflow.SessionSnapshot, error)
+	SubscribeStateEvents(sessionID string) (<-chan workflow.StateDeltaEvent, func())
+	OpenWorktreeTerminal(ctx context.Context, req app.OpenTerminalRequest) (app.TerminalLaunchResult, error)
+}
+
+// InspectorBackend 收窄右栏检查器（Diff、Git Graph、文件与扩展目录）相关 L2 端口。
+type InspectorBackend interface {
+	ReadWorkingTreeDiff(ctx context.Context, req app.WorkingTreeDiffRequest) (app.WorkingTreeDiffResult, error)
+	DiscardWorkingTreeFile(ctx context.Context, req app.DiscardWorkingTreeFileRequest) error
+	ReadRepoDiff(ctx context.Context, req app.RepoDiffRequest) (app.DiffView, error)
+	ReadRepoGitGraph(ctx context.Context, repo string, limit int) (app.GitGraphView, error)
+	ReadCommitDetail(ctx context.Context, repo, sha string) (app.CommitDetail, error)
+	ListWorkspaceFiles(req app.WorkspaceFilesRequest) (app.WorkspaceFilesResult, error)
+	ReadWorkspaceFile(req app.ReadFileRequest) (app.FileContentView, error)
+	WriteWorkspaceFile(req app.WriteFileRequest) (app.FileContentView, error)
+	ListExtensions() app.ExtensionCatalog
+}
+
+// DeliveryBackend 收窄独立验收、守卫审批、只读评审、异常恢复与跨 Agent 交接相关 L2 端口。
+type DeliveryBackend interface {
+	InspectAcceptance(req app.InspectAcceptanceRequest) (app.AcceptanceView, error)
+	ConfirmAcceptanceSpec(req app.ConfirmAcceptanceSpecRequest) (app.AcceptanceView, error)
+	ConfirmManualCriterion(req app.ConfirmManualCriterionRequest) (app.AcceptanceView, error)
+	ReadAcceptanceCriterionLog(req app.ReadAcceptanceCriterionLogRequest) (app.AcceptanceCriterionLogView, error)
+	VerifyTributaryAcceptance(ctx context.Context, req app.VerifyTributaryAcceptanceRequest) (app.AcceptanceView, error)
+	InspectGuardState(sessionID, tribID string) (app.GuardStateView, error)
+	RevokeCapability(ctx context.Context, req app.RevokeCapabilityRequest) (app.GuardStateView, error)
+	ResolveGuardApproval(ctx context.Context, req app.ResolveGuardApprovalRequest) (app.GuardStateView, error)
+	RunTributaryReview(ctx context.Context, req app.RunTributaryReviewRequest) (app.RunTributaryReviewResult, error)
+	ExportHandoffEnvelope(ctx context.Context, req app.ExportHandoffRequest) (app.ExportHandoffResult, error)
+	PreviewHandoffEnvelope(ctx context.Context, req app.PreviewHandoffRequest) (app.PreviewHandoffResult, error)
+	ListHandoffEnvelopes(sessionID, tribID string) (app.ListHandoffsResult, error)
+	RevokeHandoffAcceptance(ctx context.Context, req app.RevokeHandoffRequest) (workflow.HandoffLedger, error)
+	AcceptHandoffEnvelope(ctx context.Context, req app.AcceptHandoffRequest) (app.AcceptHandoffResult, error)
+	ReconcileTributaryAttempt(ctx context.Context, sessionID, tribID string) (app.ReconcileTributaryResult, error)
+	ClaimRecoveredCandidate(ctx context.Context, req app.ClaimRecoveredCandidateRequest) (app.ReconcileTributaryResult, error)
+	AbandonUnconfirmedAttempt(ctx context.Context, req app.AbandonUnconfirmedAttemptRequest) (app.ReconcileTributaryResult, error)
+}
+
+// Backend 组合控制器依赖的全部 L2 app.Service 端口，严禁穿透 L1 叶子包。
+type Backend interface {
+	ProjectSessionBackend
+	InspectorBackend
+	DeliveryBackend
+}
+
+var _ Backend = (*app.Service)(nil)

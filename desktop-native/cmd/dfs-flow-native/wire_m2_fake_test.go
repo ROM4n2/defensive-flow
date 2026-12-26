@@ -1,0 +1,110 @@
+package main
+
+import (
+	"context"
+
+	"github.com/ROM4n2/defensive-flow/internal/app"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
+)
+
+func (f *wireFakeBackend) ReadWorkingTreeDiff(_ context.Context, req app.WorkingTreeDiffRequest) (app.WorkingTreeDiffResult, error) {
+	return app.WorkingTreeDiffResult{Repo: req.Repo}, nil
+}
+
+func (f *wireFakeBackend) DiscardWorkingTreeFile(context.Context, app.DiscardWorkingTreeFileRequest) error {
+	return nil
+}
+
+func (f *wireFakeBackend) ReadRepoDiff(context.Context, app.RepoDiffRequest) (app.DiffView, error) {
+	return app.DiffView{}, nil
+}
+
+func (f *wireFakeBackend) ReadRepoGitGraph(_ context.Context, repo string, _ int) (app.GitGraphView, error) {
+	return app.GitGraphView{Repo: repo}, nil
+}
+
+func (f *wireFakeBackend) ReadCommitDetail(context.Context, string, string) (app.CommitDetail, error) {
+	return app.CommitDetail{}, nil
+}
+
+func (f *wireFakeBackend) ListWorkspaceFiles(app.WorkspaceFilesRequest) (app.WorkspaceFilesResult, error) {
+	return app.WorkspaceFilesResult{}, nil
+}
+
+func (f *wireFakeBackend) ReadWorkspaceFile(app.ReadFileRequest) (app.FileContentView, error) {
+	return app.FileContentView{}, nil
+}
+
+func (f *wireFakeBackend) WriteWorkspaceFile(app.WriteFileRequest) (app.FileContentView, error) {
+	return app.FileContentView{}, nil
+}
+
+func (f *wireFakeBackend) ListExtensions() app.ExtensionCatalog { return app.ExtensionCatalog{} }
+
+func (f *wireFakeBackend) InspectAcceptance(app.InspectAcceptanceRequest) (app.AcceptanceView, error) {
+	return app.AcceptanceView{}, nil
+}
+
+func (f *wireFakeBackend) ConfirmAcceptanceSpec(app.ConfirmAcceptanceSpecRequest) (app.AcceptanceView, error) {
+	return app.AcceptanceView{}, nil
+}
+
+func (f *wireFakeBackend) ConfirmManualCriterion(app.ConfirmManualCriterionRequest) (app.AcceptanceView, error) {
+	return app.AcceptanceView{}, nil
+}
+
+func (f *wireFakeBackend) ReadAcceptanceCriterionLog(app.ReadAcceptanceCriterionLogRequest) (app.AcceptanceCriterionLogView, error) {
+	return app.AcceptanceCriterionLogView{}, nil
+}
+
+func (f *wireFakeBackend) VerifyTributaryAcceptance(context.Context, app.VerifyTributaryAcceptanceRequest) (app.AcceptanceView, error) {
+	return app.AcceptanceView{}, nil
+}
+
+func (f *wireFakeBackend) InspectGuardState(string, string) (app.GuardStateView, error) {
+	return app.GuardStateView{}, nil
+}
+
+func (f *wireFakeBackend) RevokeCapability(context.Context, app.RevokeCapabilityRequest) (app.GuardStateView, error) {
+	return app.GuardStateView{}, nil
+}
+
+func (f *wireFakeBackend) ResolveGuardApproval(context.Context, app.ResolveGuardApprovalRequest) (app.GuardStateView, error) {
+	return app.GuardStateView{}, nil
+}
+
+func (f *wireFakeBackend) RunTributaryReview(context.Context, app.RunTributaryReviewRequest) (app.RunTributaryReviewResult, error) {
+	return app.RunTributaryReviewResult{}, nil
+}
+
+func (f *wireFakeBackend) ExportHandoffEnvelope(context.Context, app.ExportHandoffRequest) (app.ExportHandoffResult, error) {
+	return app.ExportHandoffResult{}, nil
+}
+
+func (f *wireFakeBackend) PreviewHandoffEnvelope(context.Context, app.PreviewHandoffRequest) (app.PreviewHandoffResult, error) {
+	return app.PreviewHandoffResult{}, nil
+}
+
+func (f *wireFakeBackend) ListHandoffEnvelopes(string, string) (app.ListHandoffsResult, error) {
+	return app.ListHandoffsResult{}, nil
+}
+
+func (f *wireFakeBackend) RevokeHandoffAcceptance(context.Context, app.RevokeHandoffRequest) (workflow.HandoffLedger, error) {
+	return workflow.HandoffLedger{}, nil
+}
+
+func (f *wireFakeBackend) AcceptHandoffEnvelope(context.Context, app.AcceptHandoffRequest) (app.AcceptHandoffResult, error) {
+	return app.AcceptHandoffResult{}, nil
+}
+
+func (f *wireFakeBackend) ReconcileTributaryAttempt(context.Context, string, string) (app.ReconcileTributaryResult, error) {
+	return app.ReconcileTributaryResult{}, nil
+}
+
+func (f *wireFakeBackend) ClaimRecoveredCandidate(context.Context, app.ClaimRecoveredCandidateRequest) (app.ReconcileTributaryResult, error) {
+	return app.ReconcileTributaryResult{}, nil
+}
+
+func (f *wireFakeBackend) AbandonUnconfirmedAttempt(context.Context, app.AbandonUnconfirmedAttemptRequest) (app.ReconcileTributaryResult, error) {
+	return app.ReconcileTributaryResult{}, nil
+}

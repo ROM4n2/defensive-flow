@@ -76,6 +76,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 			return
 		}
 		draftSig.Set("")
+		sh.state.Delivery.ClearQuotes(laneKey)
 		if isMain {
 			override := ""
 			sessionProfile := ""
@@ -106,6 +107,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 		if isMain {
 			sh.renderBranchDrawerSlot(sessionID)
 		}
+		sh.renderQuoteChips(sessionID, activeLane)
 
 		// / 与 @ 补全弹层（窄作用域 Dynamic）。
 		ui.Dynamic(func() {

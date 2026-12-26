@@ -1,0 +1,128 @@
+package views
+
+import (
+	"fmt"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func (sh *WorkbenchShell) renderRightInspector() {
+	insp := sh.state.Inspector
+
+	ui.Column().Style(
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.Background(s.Palette.Surface),
+		s.BorderWidth(0, 0, 0, 1),
+		s.BorderColor(s.Palette.Border),
+	).Children(func() {
+		// 顶部标签与工具栏：统一使用 ui.Segmented 规避 MyGo #4487。
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Padding(6, 10),
+			s.Justify(s.SpaceBetween),
+			s.Align(s.Center),
+			s.Gap(8),
+			s.Background(s.Palette.Surface),
+			s.BorderWidth(0, 0, 1, 0),
+			s.BorderColor(s.Palette.Border),
+		).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Segmented(insp.ActiveTab, "Git Graph", "改动 Diff", "项目文件").Label("检查器标签")
+				ui.Dynamic(func() {
+					if wt := insp.WTDiff.Get(); wt != nil && len(wt.Files) > 0 {
+						ui.Badge(fmt.Sprintf("%d", len(wt.Files))).Style(s.Background(amberBgSoft))
+					}
+				})
+			})
+			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+				ui.Dynamic(func() {
+					refreshing := insp.GraphLoading.Get() || insp.DiffLoading.Get() || insp.WTLoading.Get()
+					stamp := insp.LastRefreshedAt.Get()
+					if refreshing {
+						ui.Text("刷新中…").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					} else if stamp != "" {
+						ui.Text("同步 "+stamp).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					}
+					ui.Button("↻").
+						Label("刷新当前面板").
+						Disabled(refreshing).
+						OnClick(func() {
+							if sh.actions.OnRefreshInspector != nil {
+								sh.actions.OnRefreshInspector()
+							}
+						}).Style(s.Padding(2, 6), s.FontSize(12))
+				})
+				ui.Dynamic(func() {
+					maxed := insp.Maximized.Get()
+					lbl := "放大右侧面板"
+					txt := "⤢"
+					if maxed {
+						lbl = "恢复分屏"
+						txt = "⤡"
+					}
+					ui.Button(txt).
+						Label(lbl).
+						Tooltip(lbl).
+						OnClick(func() { insp.Maximized.Set(!insp.Maximized.Peek()) }).
+						Style(s.Padding(2, 6), s.FontSize(12))
+				})
+				ui.Button("×").
+					Label("收起右侧面板").
+					Tooltip("收起右侧面板").
+					OnClick(func() {
+						insp.Maximized.Set(false)
+						insp.Collapsed.Set(true)
+					}).Style(s.Padding(2, 6), s.FontSize(12))
+			})
+		})
+
+		// 主体区按 ActiveTab 重建，内部保持各标签独立状态与滚动位置。
+		ui.DynamicOn(insp.ActiveTab.Get, func(tab int) {
+			switch tab {
+			case 1:
+				sh.renderDiffTab()
+			case 2:
+				sh.renderFilesTab()
+			default:
+				sh.renderGitGraphTab()
+			}
+		})
+	})
+
+	tabWatchInit := false
+	ui.Watch(insp.ActiveTab.Get, func(idx, prev int) {
+		if !tabWatchInit {
+			tabWatchInit = true
+			return
+		}
+		if idx == prev || sh.actions.OnChangeInspectorTab == nil {
+			return
+		}
+		sh.actions.OnChangeInspectorTab(insp.TabID())
+	})
+}
+
+func (sh *WorkbenchShell) inspectorToggleButton() {
+	insp := sh.state.Inspector
+	ui.Dynamic(func() {
+		open := !insp.Collapsed.Get()
+		label := "检查器"
+		bg := s.Palette.Background
+		if open {
+			label = "收起检查器"
+			bg = jadeBgSoft
+		}
+		ui.Button(label).
+			Label("切换右侧检查器").
+			OnClick(func() {
+				next := !insp.Collapsed.Peek()
+				if next {
+					insp.Maximized.Set(false)
+				}
+				insp.Collapsed.Set(next)
+			}).
+			Style(s.Padding(4, 10), s.FontSize(12), s.Background(bg))
+	})
+}

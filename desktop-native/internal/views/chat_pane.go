@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/ROM4n2/defensive-flow/internal/app"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -45,6 +46,12 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 			tv, hasView := tribViews[activeLane]
 			summary := findTributarySummary(sv.Tributaries, activeLane)
 			sh.renderTributaryBanner(sessionID, activeLane, tv, summary, hasView)
+
+			snap := sh.state.Snapshot.Get()
+			if tribSnap, ok := findTributarySnapshot(snap, sessionID, activeLane); ok {
+				sh.renderRecoveryActionBanner(tribSnap)
+				sh.renderGuardApprovalBanner(tribSnap, filterGuardApprovals(snap, tribSnap))
+			}
 		})
 
 		ui.ScrollView().TrackScroll(sh.state.ChatScroll).Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
@@ -78,7 +85,7 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 							if !isMain && hasTribView && activeTribView.Tributary.WorkerProfile != "" {
 								fb = activeTribView.Tributary.WorkerProfile
 							}
-							sh.renderHistoryMessage(m, fb, builderIDs, defaultWorker)
+							sh.renderHistoryMessage(sessionID, activeLane, m, fb, builderIDs, defaultWorker)
 						}
 					}
 					if isMain {
@@ -144,11 +151,14 @@ func (sh *WorkbenchShell) renderChatHeader(sv *app.SessionView) {
 				ui.Badge(label)
 			}
 		})
-		ui.Button("终端打开仓库").OnClick(func() {
-			if sh.actions.OnOpenTerminal != nil {
-				sh.actions.OnOpenTerminal(sv.Session.Repo)
-			}
-		}).Style(s.Padding(4, 10), s.FontSize(12))
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Button("终端打开仓库").OnClick(func() {
+				if sh.actions.OnOpenTerminal != nil {
+					sh.actions.OnOpenTerminal(sv.Session.Repo)
+				}
+			}).Style(s.Padding(4, 10), s.FontSize(12))
+			sh.inspectorToggleButton()
+		})
 	})
 }
 
@@ -162,16 +172,19 @@ func (sh *WorkbenchShell) renderTributaryBanner(
 	title := tribID
 	wtPath := ""
 	absorbed := false
+	curWorker := ""
 	if hasView && tv.Tributary.Title != "" {
 		title = tv.Tributary.Title
 		wtPath = tv.Tributary.WorktreePath
 		absorbed = tv.Tributary.Absorbed
+		curWorker = tv.Tributary.WorkerProfile
 	} else if summary != nil {
 		if summary.Title != "" {
 			title = summary.Title
 		}
 		wtPath = summary.WorktreePath
 		absorbed = summary.Absorbed
+		curWorker = summary.WorkerProfile
 	}
 	verifyBusyKey := sessionID + ":" + tribID + ":verify"
 	absorbBusyKey := sessionID + ":" + tribID + ":absorb"
@@ -193,6 +206,12 @@ func (sh *WorkbenchShell) renderTributaryBanner(
 			ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
 		})
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			sh.renderTributaryHandoffButton(sessionID, tribID, curWorker)
+			if sh.actions.OnOpenAcceptance != nil {
+				ui.Button("验收详情").OnClick(func() {
+					sh.actions.OnOpenAcceptance(sessionID, tribID, title)
+				}).Style(s.Padding(3, 8), s.FontSize(11))
+			}
 			vLabel := "运行测试"
 			if verifying {
 				vLabel = "测试中…"
@@ -275,6 +294,18 @@ func splitAgentRoleIDs(agents []app.AgentAvailability) (coordIDs, builderIDs []s
 		}
 	}
 	return coordIDs, builderIDs
+}
+
+func findTributarySnapshot(snap workflow.SessionSnapshot, sessionID, tribID string) (workflow.TributarySnapshot, bool) {
+	if snap.SessionID != sessionID {
+		return workflow.TributarySnapshot{}, false
+	}
+	for _, t := range snap.Tributaries {
+		if t.TributaryID == tribID {
+			return t, true
+		}
+	}
+	return workflow.TributarySnapshot{}, false
 }
 
 func findLastCoordinatorReply(messages []app.SessionMessage) string {
