@@ -37,7 +37,7 @@
 - **持续跟踪的上游 Beta 风险（未阻断 `#19` 选型，升级/迁移期持续回归）**：`#4234`（跨不同缩放比显示器坐标映射）、`#4132`（托盘隐藏时不释放 D3D11 SwapChain/Device）、`#4580`（Windows UIA 角色词硬编码英文）、`#4487`（继续使用 `ui.Segmented` 规避 `TabPanel` + `ui.Row` 闪退），以及 `#2863`/`#3260` 文档与 Issue 状态漂移。
 
 ## 5. Architectural Implication
-**决策门裁定：Go（全部满足 [Spec §5.2](../specs/2026-12-26-flow-d1-mygo-prototype-and-wails-baseline-design.md) 5 条条件）。** 已起草 **[ADR-0014](../adr/0014-mygo-native-desktop-migration.md)**（`proposed`，Wave M0–M4），前置落实以下 4 项护栏：
+**决策门裁定：Go（全部满足 [Spec §5.2](../specs/2026-12-26-flow-d1-mygo-prototype-and-wails-baseline-design.md) 5 条条件）。** 已批准 **[ADR-0014](../adr/0014-mygo-native-desktop-migration.md)**（`accepted`，Wave M0–M4），前置落实以下 4 项护栏：
 
 1. **Zero-Patch Gate + Beta 升级隔离**：继续严禁 fork 或给 `egoist/mygo` 打源码补丁；固定版本号，每次升级必须先通过 `ui.NewTester`（`len(tt.Untracked()) == 0`）与 Windows IME/Diff/Markdown 回归套件。
 2. **全仓最低 Go 版本统一升至 `1.27`**：用户已于 `2026-12-26` 预批准；立项 `ADR-0014` 时同步更新根 `go.mod`、`desktop/go.mod`（直至退场）及依赖 `go-version-file` 的 CI 配置。

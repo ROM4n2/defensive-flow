@@ -1,7 +1,7 @@
 ---
 title: "ADR-0014: 迁往纯 Go MyGo 原生桌面工作台、Go 1.27 升级与 Wails 退场门禁"
 date: 2026-12-26
-status: proposed
+status: accepted
 decision-makers: ROM4n2
 ---
 
