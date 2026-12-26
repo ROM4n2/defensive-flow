@@ -18,6 +18,7 @@ func (f *fakeDetachedLauncher) LaunchDetached(spec proc.DetachedSpec) error {
 }
 
 func TestExternalTerminalWindowsArgsAndRepoValidation(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	fakeLaunch := &fakeDetachedLauncher{}
 	ext := &ExternalTerminal{
@@ -30,7 +31,7 @@ func TestExternalTerminalWindowsArgsAndRepoValidation(t *testing.T) {
 			return "", errors.New("not found")
 		},
 	}
-	svc := NewServiceWithDeps(Dependencies{Terminal: ext})
+	svc := newIsolatedTestService(t, Dependencies{Terminal: ext})
 
 	caps := svc.GetTerminalCapabilities()
 	if caps.Mode != "external" || !caps.Available || caps.SupportsInteractiveAttach {

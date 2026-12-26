@@ -7,6 +7,7 @@ import (
 )
 
 func TestFileRunIndexStoreRoundTripAndLegacyTolerance(t *testing.T) {
+	runParallel(t)
 	cfgDir := t.TempDir()
 	path := filepath.Join(cfgDir, "workbench-index.json")
 	store := NewFileRunIndexStore(path)
@@ -50,6 +51,7 @@ func TestFileRunIndexStoreRoundTripAndLegacyTolerance(t *testing.T) {
 }
 
 func TestFileRunIndexStoreRejectsCorruptAndBadSchema(t *testing.T) {
+	runParallel(t)
 	cfgDir := t.TempDir()
 	path := filepath.Join(cfgDir, "workbench-index.json")
 	store := NewFileRunIndexStore(path)

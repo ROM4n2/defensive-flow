@@ -10,6 +10,7 @@ import (
 )
 
 func TestDFSCLIDetectorOptionalAndReceiptDoesNotBypassA1(t *testing.T) {
+	runParallel(t)
 	found := func(name string) (string, error) {
 		if name == "dfs-cli" {
 			return "/usr/local/bin/dfs-cli", nil
@@ -42,7 +43,7 @@ func TestDFSCLIDetectorOptionalAndReceiptDoesNotBypassA1(t *testing.T) {
 	if _, ok := detMissing.Detect(dfsRepo); ok {
 		t.Fatal("DFSCLIDetector must not match when dfs-cli binary is unavailable")
 	}
-	svcFallback := NewServiceWithDeps(Dependencies{
+	svcFallback := newIsolatedTestService(t, Dependencies{
 		RepoDetectors: []RepoDetector{detMissing, GoDetector{}},
 	})
 	if got := svcFallback.DetectRepoProfile(dfsRepo); got.Stack != "go" {
@@ -60,6 +61,7 @@ func TestDFSCLIDetectorOptionalAndReceiptDoesNotBypassA1(t *testing.T) {
 }
 
 func TestDFSCLIReceiptNeverSubstitutesForA1Gate(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	// 在 .git/dfs-state.json 放入伪造本地“全绿回执”，绝不得替代 Flow A1 独立验收。
 	if err := os.WriteFile(filepath.Join(repo, ".git", "dfs-state.json"), []byte(`{"status":"pass","verified":true}`), 0o600); err != nil {

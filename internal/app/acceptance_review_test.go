@@ -20,24 +20,20 @@ func waitReviewSignal(t *testing.T, ch <-chan struct{}, what string) {
 	t.Helper()
 	select {
 	case <-ch:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatalf("timed out waiting for %s", what)
 	}
 }
 
 func newReviewAcceptanceService(t *testing.T, rt executor.SessionRuntime, runner proc.Runner) *Service {
 	t.Helper()
-	base := t.TempDir()
-	t.Setenv("DFS_FLOW_CONFIG_DIR", filepath.Join(base, "config"))
-	t.Setenv("DFS_FLOW_RUNS_DIR", filepath.Join(base, "runs"))
 	deps := Dependencies{
-		Sessions:    rt,
-		SessionsDir: filepath.Join(base, "sessions"),
+		Sessions: rt,
 	}
 	if runner != nil {
 		deps.Proc = runner
 	}
-	return NewServiceWithDeps(deps)
+	return newIsolatedTestService(t, deps)
 }
 
 func startReviewTributary(t *testing.T, svc *Service, repo, title string) (string, string, string, TributaryRecord) {
@@ -74,6 +70,7 @@ func requireReviewAppError(t *testing.T, err error) *AppError {
 }
 
 func TestAbsorbGateFailClosedWhenEvidenceDamaged(t *testing.T) {
+	runParallel(t)
 	writeRuntime := func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if err := os.WriteFile(filepath.Join(req.WorkDir, "out.txt"), []byte("ok\n"), 0o600); err != nil {
 			return executor.InvokeResult{}, err
@@ -241,6 +238,7 @@ func newGatedAcceptanceService(t *testing.T, rt executor.SessionRuntime) (*Servi
 }
 
 func TestVerifyAcceptanceDoesNotOverwriteNewTurn(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	bStarted := make(chan struct{})
 	releaseB := make(chan struct{})
@@ -330,6 +328,7 @@ func TestVerifyAcceptanceDoesNotOverwriteNewTurn(t *testing.T) {
 }
 
 func TestVerifyAcceptanceStaleWhenSpecUpgraded(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if err := os.WriteFile(filepath.Join(req.WorkDir, "out.txt"), []byte("ok\n"), 0o600); err != nil {
@@ -386,6 +385,7 @@ func TestVerifyAcceptanceStaleWhenSpecUpgraded(t *testing.T) {
 }
 
 func TestVerifyAcceptanceSerializesWithManualConfirmAndSecondVerify(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if err := os.WriteFile(filepath.Join(req.WorkDir, "out.txt"), []byte("ok\n"), 0o600); err != nil {
@@ -473,6 +473,7 @@ func (r *failWorktreeRemoveRunner) Run(ctx context.Context, spec proc.Spec) (pro
 }
 
 func TestAcceptanceCleanupFailureInvalidatesAndCanRecover(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if err := os.WriteFile(filepath.Join(req.WorkDir, "out.txt"), []byte("ok\n"), 0o600); err != nil {
@@ -531,6 +532,7 @@ func TestAcceptanceCleanupFailureInvalidatesAndCanRecover(t *testing.T) {
 }
 
 func TestAcceptanceTamperedCommandEvidenceBlocksInspectAndAbsorb(t *testing.T) {
+	runParallel(t)
 	cases := []struct {
 		name   string
 		mutate func(t *testing.T, root, cand, ref string)

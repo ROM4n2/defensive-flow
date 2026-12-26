@@ -13,6 +13,7 @@ import (
 
 // 回归：Builder 的忽略文件可令候选原本失败的命令通过，但不应进入独立验收。
 func TestTributaryAutoVerifyUsesOnlyCommittedCandidate(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		for path, content := range map[string]string{
@@ -68,6 +69,7 @@ func TestTributaryAutoVerifyUsesOnlyCommittedCandidate(t *testing.T) {
 
 // 回归：手动重复验收仍以同一提交为准，不能读 Builder 未提交的修改；命令造成漂移时也不能通过。
 func TestTributaryManualVerifyDoesNotUseDirtyBuilder(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		err := os.WriteFile(filepath.Join(req.WorkDir, "hello.txt"), []byte("committed-candidate\n"), 0o600)

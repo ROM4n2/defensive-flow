@@ -13,6 +13,7 @@ import (
 )
 
 func TestTributaryParallelNonBlockingWithMainStemAndTwoWorktrees(t *testing.T) {
+	runParallel(t)
 	repo, _, task := makeRepoFixture(t)
 	baseSHA := task.BaseSHA
 
@@ -129,6 +130,7 @@ func TestTributaryParallelNonBlockingWithMainStemAndTwoWorktrees(t *testing.T) {
 }
 
 func TestTributarySilentVerifyAndTieredConfluenceL0L1L2(t *testing.T) {
+	runParallel(t)
 	repo, _, _ := makeRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		switch {
@@ -209,6 +211,7 @@ func TestTributarySilentVerifyAndTieredConfluenceL0L1L2(t *testing.T) {
 }
 
 func TestTributaryDirectFollowUpChatAndOriginalBriefVisible(t *testing.T) {
+	runParallel(t)
 	repo, _, _ := makeRepoFixture(t)
 	var seenPrompts []string
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
@@ -252,6 +255,7 @@ func TestTributaryDirectFollowUpChatAndOriginalBriefVisible(t *testing.T) {
 }
 
 func TestTributaryAbsorbAndAtMentionZeroHookContextHandoff(t *testing.T) {
+	runParallel(t)
 	repo, _, _ := makeRepoFixture(t)
 	var coordPrompt string
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
@@ -299,6 +303,7 @@ func TestTributaryAbsorbAndAtMentionZeroHookContextHandoff(t *testing.T) {
 }
 
 func TestTributaryOnStartedFiresBeforeWorkerFinishes(t *testing.T) {
+	runParallel(t)
 	repo, _, _ := makeRepoFixture(t)
 	workerStarted := make(chan struct{})
 	releaseWorker := make(chan struct{})
@@ -365,6 +370,7 @@ func TestTributaryOnStartedFiresBeforeWorkerFinishes(t *testing.T) {
 }
 
 func TestTributaryStartsAndCommitsWhenSourceRepoHasUntrackedFiles(t *testing.T) {
+	runParallel(t)
 	repo, _, _ := makeRepoFixture(t)
 	untracked := filepath.Join(repo, "untracked.tmp")
 	if err := os.WriteFile(untracked, []byte("wip\n"), 0o600); err != nil {

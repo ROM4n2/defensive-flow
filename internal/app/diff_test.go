@@ -9,6 +9,7 @@ import (
 )
 
 func TestReadWorkingTreeDiffDiscardAndRepoDiff(t *testing.T) {
+	runParallel(t)
 	repo, baseSHA := makeGitRepoFixture(t)
 	svc, _, _ := newIsolatedCatalogService(t)
 	ctx := t.Context()

@@ -17,6 +17,7 @@ import (
 )
 
 func TestAcceptHandoffExecutorSwitchDedupAndRejectsDrift(t *testing.T) {
+	runParallel(t)
 	var (
 		mu       sync.Mutex
 		callsA   int
@@ -207,6 +208,7 @@ func TestAcceptHandoffExecutorSwitchDedupAndRejectsDrift(t *testing.T) {
 }
 
 func TestRoleHandoffBuilderToReviewerAndReplayDedup(t *testing.T) {
+	runParallel(t)
 	var revCalls atomic.Int32
 	inv := &fakeReviewInvoker{
 		fn: func(_ context.Context, _ executor.InvokeRequest) (executor.InvokeResult, error) {
@@ -282,6 +284,7 @@ func TestRoleHandoffBuilderToReviewerAndReplayDedup(t *testing.T) {
 }
 
 func TestGuardPauseBlocksHandoffsAndRestartRecoveryReverifies(t *testing.T) {
+	runParallel(t)
 	start := time.Now()
 	var builderCalls atomic.Int32
 	var revCalls atomic.Int32
@@ -315,7 +318,7 @@ func TestGuardPauseBlocksHandoffsAndRestartRecoveryReverifies(t *testing.T) {
 	}
 
 	// 模拟进程重启。
-	restarted := NewServiceWithDeps(Dependencies{
+	restarted := newIsolatedTestService(t, Dependencies{
 		Sessions:    rt,
 		SessionsDir: svc.sessionsDir,
 		Profiles:    svc.profiles,
@@ -394,6 +397,7 @@ func TestGuardPauseBlocksHandoffsAndRestartRecoveryReverifies(t *testing.T) {
 }
 
 func TestHandoffPromptInjectionCannotBypassStrictGuard(t *testing.T) {
+	runParallel(t)
 	var strictChecked atomic.Bool
 	rt := newFakeSessionRuntime(func(ctx context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if req.Profile.ID == "fake-b" {
@@ -468,6 +472,7 @@ func TestHandoffPromptInjectionCannotBypassStrictGuard(t *testing.T) {
 }
 
 func TestHandoffRedCardRegressions(t *testing.T) {
+	runParallel(t)
 	t.Run("non-reviewer-role-handoff-and-accepted-scope-widening-blocked", func(t *testing.T) {
 		var callsB atomic.Int32
 		rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {

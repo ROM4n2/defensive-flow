@@ -55,7 +55,7 @@ func setupHandoffTestTributary(t *testing.T, rt executor.SessionRuntime, inv exe
 		executor.AgentProfile{ID: "fake-b", Label: "Fake B", Protocol: executor.ProtocolACP, Driver: "acp", Command: "fake-b", Roles: []workflow.Role{workflow.RoleBuilder, workflow.RolePlanner, workflow.RoleReviewer}},
 		executor.AgentProfile{ID: "opencode-acp", Label: "OpenCode ACP", Protocol: executor.ProtocolACP, Driver: "acp", Command: "opencode", Roles: []workflow.Role{workflow.RoleReviewer}},
 	)
-	svc := NewServiceWithDeps(Dependencies{
+	svc := newIsolatedTestService(t, Dependencies{
 		Sessions:    rt,
 		SessionsDir: t.TempDir(),
 		Profiles:    profiles,
@@ -90,6 +90,7 @@ func setupHandoffTestTributary(t *testing.T, rt executor.SessionRuntime, inv exe
 }
 
 func TestExportHandoffEnvelopeScrubsSecretsAndExcludesRawChat(t *testing.T) {
+	runParallel(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if err := os.WriteFile(filepath.Join(req.WorkDir, "work.txt"), []byte("done\n"), 0o600); err != nil {
 			return executor.InvokeResult{}, err
@@ -142,6 +143,7 @@ func TestExportHandoffEnvelopeScrubsSecretsAndExcludesRawChat(t *testing.T) {
 }
 
 func TestPreviewHandoffEnvelopeIsStrictlyReadOnlyAcrossMatrix(t *testing.T) {
+	runParallel(t)
 	var calls atomic.Int32
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		calls.Add(1)
@@ -258,6 +260,7 @@ func TestPreviewHandoffEnvelopeIsStrictlyReadOnlyAcrossMatrix(t *testing.T) {
 }
 
 func TestRevokeHandoffAndCapabilitySyncPersistsAcrossRestart(t *testing.T) {
+	runParallel(t)
 	var calls atomic.Int32
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		calls.Add(1)
@@ -323,7 +326,7 @@ func TestRevokeHandoffAndCapabilitySyncPersistsAcrossRestart(t *testing.T) {
 	}
 
 	// 新 Service 模拟重启，撤权必须持久化且不复活。
-	restarted := NewServiceWithDeps(Dependencies{Sessions: rt, SessionsDir: svc.sessionsDir})
+	restarted := newIsolatedTestService(t, Dependencies{Sessions: rt, SessionsDir: svc.sessionsDir})
 	listed, err := restarted.ListHandoffEnvelopes(sid, tid)
 	if err != nil {
 		t.Fatalf("ListHandoffEnvelopes failed: %v", err)

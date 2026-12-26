@@ -9,6 +9,7 @@ import (
 )
 
 func TestParseBranchProposalsSingleMultipleArrayAndMalformed(t *testing.T) {
+	runParallel(t)
 	raw := "先分析一下。\n\n" +
 		"```dfs-branch\n" +
 		`{"title":"支流A","worker":"codex-cli","brief":"完成模块A重构"}` + "\n" +
@@ -39,6 +40,7 @@ func TestParseBranchProposalsSingleMultipleArrayAndMalformed(t *testing.T) {
 }
 
 func TestSendSessionMessageParsesProposalsAndUpdatesStatus(t *testing.T) {
+	runParallel(t)
 	repo, _, _ := makeRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, _ executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		return executor.InvokeResult{
@@ -78,6 +80,7 @@ func TestSendSessionMessageParsesProposalsAndUpdatesStatus(t *testing.T) {
 }
 
 func TestSettingsBranchDispatchModeDefaultAndValidation(t *testing.T) {
+	runParallel(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, _ executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		return executor.InvokeResult{}, nil
 	})

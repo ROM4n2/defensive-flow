@@ -29,6 +29,7 @@ func (b bearerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 }
 
 func TestCoordinatorMCPEndpointAuthToolsAndShutdown(t *testing.T) {
+	runParallel(t)
 	repo, _, _ := makeRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, _ executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		return executor.InvokeResult{Text: "ok"}, nil
@@ -124,6 +125,7 @@ func TestCoordinatorMCPEndpointAuthToolsAndShutdown(t *testing.T) {
 }
 
 func TestSendSessionMessagePassesMCPAndDetectsUnexpectedDirtyFiles(t *testing.T) {
+	runParallel(t)
 	repo, _, _ := makeRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if len(req.MCPServers) != 1 || !strings.HasPrefix(req.MCPServers[0].URL, "http://127.0.0.1:") {
@@ -155,6 +157,7 @@ func TestSendSessionMessagePassesMCPAndDetectsUnexpectedDirtyFiles(t *testing.T)
 }
 
 func TestMergeBranchProposalsDeduplicates(t *testing.T) {
+	runParallel(t)
 	p1 := []BranchProposal{{ID: "1", Title: "补齐单测", Brief: "add unit tests"}}
 	p2 := []BranchProposal{
 		{ID: "2", Title: "补齐单测", Brief: "add  unit  tests"},

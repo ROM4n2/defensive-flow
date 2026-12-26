@@ -33,6 +33,7 @@ func runGitInDir(t *testing.T, dir string, args ...string) string {
 }
 
 func TestCheckpointBranchRefMatchesAuthoritativeWorkspaceRef(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if err := os.WriteFile(filepath.Join(req.WorkDir, "out.txt"), []byte("ok\n"), 0o600); err != nil {
@@ -63,6 +64,7 @@ func TestCheckpointBranchRefMatchesAuthoritativeWorkspaceRef(t *testing.T) {
 }
 
 func TestReconcileRecoversTrailerCommitIntoA1WithoutRerunningBuilderAndIsIdempotent(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	var builderCalls atomic.Int32
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
@@ -108,7 +110,7 @@ func TestReconcileRecoversTrailerCommitIntoA1WithoutRerunningBuilderAndIsIdempot
 	}
 
 	// 新建 Service 实例模拟进程重启。
-	restarted := NewServiceWithDeps(Dependencies{Sessions: rt, SessionsDir: svc.sessionsDir})
+	restarted := newIsolatedTestService(t, Dependencies{Sessions: rt, SessionsDir: svc.sessionsDir})
 	res, err := restarted.ReconcileTributaryAttempt(t.Context(), sessionID, tribID)
 	if err != nil {
 		t.Fatalf("ReconcileTributaryAttempt failed: %v", err)
@@ -137,6 +139,7 @@ func TestReconcileRecoversTrailerCommitIntoA1WithoutRerunningBuilderAndIsIdempot
 }
 
 func TestDirtyAndTrailerlessWorktreeStopAtNeedsConfirmationWithManualRecovery(t *testing.T) {
+	runParallel(t)
 	t.Run("dirty-blocks-claim-until-abandoned", func(t *testing.T) {
 		repo, _ := makeGitRepoFixture(t)
 		rt := newFakeSessionRuntime(func(_ context.Context, _ executor.SessionTurnRequest) (executor.InvokeResult, error) {
@@ -255,6 +258,7 @@ func TestDirtyAndTrailerlessWorktreeStopAtNeedsConfirmationWithManualRecovery(t 
 }
 
 func TestUnknownSchemaAndCorruptRecordsRefusedWithoutMutation(t *testing.T) {
+	runParallel(t)
 	t.Run("future-tributary-schema", func(t *testing.T) {
 		dir := t.TempDir()
 		raw := []byte("{\n  \"schema_version\": 99,\n  \"id\": \"trib-future\"\n}\n")
@@ -314,6 +318,7 @@ func TestUnknownSchemaAndCorruptRecordsRefusedWithoutMutation(t *testing.T) {
 }
 
 func TestPersistedApprovalBindingSurvivesRestartAndInvalidatesOnChange(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	turnNum := 0
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
@@ -356,7 +361,7 @@ func TestPersistedApprovalBindingSurvivesRestartAndInvalidatesOnChange(t *testin
 	}
 
 	// 重启并重新运行独立验收（同一候选与规约 v1）：有效绑定自动复用，不再重复要求人工确认。
-	restarted := NewServiceWithDeps(Dependencies{Sessions: rt, SessionsDir: svc.sessionsDir})
+	restarted := newIsolatedTestService(t, Dependencies{Sessions: rt, SessionsDir: svc.sessionsDir})
 	vAgain, err := restarted.VerifyTributaryAcceptance(t.Context(), VerifyTributaryAcceptanceRequest{SessionID: sessionID, TributaryID: tribID})
 	if err != nil || !vAgain.AllRequiredPassed || vAgain.Counts.PendingManual != 0 {
 		t.Fatalf("expected valid approval binding to persist across restart/reverify, got %+v err=%v", vAgain, err)
@@ -390,6 +395,7 @@ func TestPersistedApprovalBindingSurvivesRestartAndInvalidatesOnChange(t *testin
 }
 
 func TestFlockFileNotUnlinkedAndCancelledTurnWritesCheckpoint(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	var cancelNext atomic.Bool
 	rt := newFakeSessionRuntime(func(_ context.Context, _ executor.SessionTurnRequest) (executor.InvokeResult, error) {
@@ -430,6 +436,7 @@ func TestFlockFileNotUnlinkedAndCancelledTurnWritesCheckpoint(t *testing.T) {
 }
 
 func TestSplitBrainCrashReconcilesWhenCheckpointCompletedButTributaryRunning(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	var builderCalls atomic.Int32
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
@@ -465,7 +472,7 @@ func TestSplitBrainCrashReconcilesWhenCheckpointCompletedButTributaryRunning(t *
 		t.Fatal(err)
 	}
 
-	restarted := NewServiceWithDeps(Dependencies{Sessions: rt, SessionsDir: svc.sessionsDir})
+	restarted := newIsolatedTestService(t, Dependencies{Sessions: rt, SessionsDir: svc.sessionsDir})
 	res, err := restarted.ReconcileTributaryAttempt(t.Context(), sessionID, tribID)
 	if err != nil {
 		t.Fatalf("ReconcileTributaryAttempt failed: %v", err)
@@ -482,6 +489,7 @@ func TestSplitBrainCrashReconcilesWhenCheckpointCompletedButTributaryRunning(t *
 }
 
 func TestAbsorbBlockedByCheckpointRecoveryOrSchemaError(t *testing.T) {
+	runParallel(t)
 	t.Run("needs-confirmation-blocks-fast-path-absorb", func(t *testing.T) {
 		repo, _ := makeGitRepoFixture(t)
 		rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
@@ -540,6 +548,7 @@ func TestAbsorbBlockedByCheckpointRecoveryOrSchemaError(t *testing.T) {
 }
 
 func TestUnknownSchemaHeaderFirstAndPreservesDiskVersion(t *testing.T) {
+	runParallel(t)
 	t.Run("future-tributary-with-incompatible-field-type", func(t *testing.T) {
 		svc, _, _ := newIsolatedCatalogService(t)
 		repo, _ := makeGitRepoFixture(t)

@@ -9,6 +9,7 @@ import (
 )
 
 func TestDiagLogRecordReadTailTruncateAndIsolation(t *testing.T) {
+	runParallel(t)
 	svc, cfgDir, _ := newIsolatedCatalogService(t)
 
 	empty, err := svc.ReadDiagLog(DiagLogReadRequest{})
@@ -84,13 +85,14 @@ func TestDiagLogRecordReadTailTruncateAndIsolation(t *testing.T) {
 }
 
 func TestDiagLogRotationAndExport(t *testing.T) {
+	runParallel(t)
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "logs", diagLogFileName)
 	store := &FileDiagLogStore{
 		path:     logPath,
 		maxBytes: 220,
 	}
-	svc := NewServiceWithDeps(Dependencies{DiagLog: store})
+	svc := newIsolatedTestService(t, Dependencies{DiagLog: store})
 
 	for i := 0; i < 6; i++ {
 		svc.RecordDiagEvent(DiagLogEntry{

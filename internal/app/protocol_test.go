@@ -10,6 +10,7 @@ type sampleProtocolData struct {
 }
 
 func TestEnvelopeSerializationAndConstructors(t *testing.T) {
+	runParallel(t)
 	success := NewSuccessEnvelope("wb inspect", sampleProtocolData{Value: "ok"})
 	if success.ProtocolVersion != 1 {
 		t.Fatalf("unexpected protocol version: %+v", success)
@@ -93,6 +94,7 @@ func TestEnvelopeSerializationAndConstructors(t *testing.T) {
 }
 
 func TestNormalizeAppError(t *testing.T) {
+	runParallel(t)
 	if got := NormalizeAppError(nil); got != nil {
 		t.Fatalf("nil error should stay nil, got %+v", got)
 	}
@@ -114,6 +116,7 @@ func TestNormalizeAppError(t *testing.T) {
 }
 
 func TestDefaultSuggestedActionMappingTable(t *testing.T) {
+	runParallel(t)
 	actionValues := map[SuggestedAction]string{
 		ActionNone:        "none",
 		ActionRefresh:     "refresh",

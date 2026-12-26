@@ -8,6 +8,7 @@ import (
 )
 
 func TestWorkspaceFilesReadWriteAndContainment(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	svc, _, _ := newIsolatedCatalogService(t)
 
