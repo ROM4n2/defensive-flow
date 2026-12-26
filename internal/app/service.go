@@ -35,9 +35,13 @@ type Service struct {
 	detectors      []RepoDetector
 	extensions     *WorkbenchExtensionRegistry
 	hooks          []LifecycleHook
-	stateBus       *stateEventBus
-	now            func() time.Time
-	diffTimeout    time.Duration
+	stateBus              *stateEventBus
+	now                   func() time.Time
+	diffTimeout           time.Duration
+	handoffSaveCheckpoint func(tribDir string, cp workflow.AttemptCheckpoint) error
+	handoffSaveLedger     func(tribDir string, ledger workflow.HandoffLedger) error
+	handoffSaveTributary  func(tribDir string, rec TributaryRecord) error
+	beforeRoleHandoffLock func()
 }
 
 // NewService 使用默认生产适配器创建共享应用服务。

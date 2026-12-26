@@ -31,6 +31,7 @@ import { RecoveryActionBanner } from "./RecoveryActionBanner";
 import { LiveTributaryWaterCards, RiverStreamMap } from "./RiverStreamMap";
 import { VerifyResultCardView, WorkerResultCardView } from "./SessionResultCards";
 import { StreamingMarkdown } from "./StreamingMarkdown";
+import { TributaryHandoffAction } from "./TributaryHandoffAction";
 
 interface CoordinatorChatProps {
   sessionView: SessionView;
@@ -518,6 +519,21 @@ export const CoordinatorChat: React.FC<CoordinatorChatProps> = ({
                 <span>{tribBusyKey === "term" ? "打开中…" : "打开 Worktree"}</span>
               </button>
             )}
+            <TributaryHandoffAction
+              sessionId={session.id}
+              tribId={river.activeLane}
+              currentWorkerProfile={
+                activeTribView?.tributary.worker_profile || activeTribSummary?.worker_profile || ""
+              }
+              builderProfiles={builderOptions.map((a) => a.profile.id)}
+              disabled={activeSending || Boolean(tribBusyKey)}
+              onError={onError}
+              onAccepted={async () => {
+                await river.openTributary(river.activeLane);
+                await authSnap.resync();
+                onRefreshSessions();
+              }}
+            />
             <button
               className="btn sm jade"
               type="button"

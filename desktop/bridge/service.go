@@ -217,6 +217,36 @@ func (s *WorkbenchService) PickDirectory(title string) PathResponse {
 	return PathResponse{Path: path}
 }
 
+// PickFile 调起原生文件选择对话框。
+func (s *WorkbenchService) PickFile(title, filterName, filterPattern string) PathResponse {
+	start := time.Now()
+	s.mu.Lock()
+	fn := s.pickFile
+	s.mu.Unlock()
+	if fn == nil {
+		ae := newBridgeError("input", "当前环境不支持原生文件选择器", "", false)
+		s.traceCall("PickFile", start, map[string]string{"title": title}, ae)
+		return PathResponse{Error: ae}
+	}
+	if strings.TrimSpace(title) == "" {
+		title = "选择文件"
+	}
+	if strings.TrimSpace(filterName) == "" {
+		filterName = "JSON 文件"
+	}
+	if strings.TrimSpace(filterPattern) == "" {
+		filterPattern = "*.json"
+	}
+	path, err := fn(title, filterName, filterPattern)
+	if err != nil {
+		ae := toAppError("input", err)
+		s.traceCall("PickFile", start, map[string]string{"title": title}, ae)
+		return PathResponse{Error: ae}
+	}
+	s.traceCall("PickFile", start, map[string]string{"title": title, "picked": path}, nil)
+	return PathResponse{Path: path}
+}
+
 func newBridgeError(code, message, detail string, retryable bool) *app.AppError {
 	return app.NormalizeAppError(&app.AppError{
 		Code:      code,

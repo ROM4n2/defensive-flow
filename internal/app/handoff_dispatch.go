@@ -164,6 +164,7 @@ func (s *Service) AcceptHandoffEnvelope(ctx context.Context, req AcceptHandoffRe
 		return AcceptHandoffResult{Preview: preview}, appErr("git", "打开支流隔离 Worktree 失败", err.Error(), wtOutDir, false)
 	}
 	prevProfile := trib.WorkerProfile
+	snap := captureHandoffStartSnapshot(tribDir, ledger)
 	cp, cpErr := s.beginTributaryAttempt(tribDir, mainRec, &trib, wsSess, parentSHA)
 	if cpErr != nil {
 		release()
@@ -178,7 +179,8 @@ func (s *Service) AcceptHandoffEnvelope(ctx context.Context, req AcceptHandoffRe
 		HandoffID: env.HandoffID, Kind: env.Kind, ContentSHA256: env.ContentSHA256,
 		Goal: scrubAndBoundText(env.Goal, 200, nil), Scope: slices.Clone(acceptedScope), NextStep: scrubAndBoundText(nextStep, 200, nil),
 	}
-	if err := evidence.SaveAttemptCheckpoint(tribDir, cp); err != nil {
+	if err := s.persistHandoffCheckpoint(tribDir, cp); err != nil {
+		s.rollbackHandoffStart(tribDir, snap, false)
 		release()
 		return AcceptHandoffResult{Preview: preview}, checkpointErrToAppErr(err, filepath.Join(tribDir, evidence.CheckpointFileName))
 	}
@@ -192,14 +194,16 @@ func (s *Service) AcceptHandoffEnvelope(ctx context.Context, req AcceptHandoffRe
 	ledger.SchemaVersion = workflow.HandoffSchemaVersion
 	ledger.Acceptances = append(ledger.Acceptances, acceptance)
 	ledger.UpdatedAt = acceptance.AcceptedAt
-	if err := evidence.SaveHandoffLedger(tribDir, ledger); err != nil {
+	if err := s.persistHandoffLedger(tribDir, ledger); err != nil {
+		s.rollbackHandoffStart(tribDir, snap, false)
 		release()
 		return AcceptHandoffResult{Preview: preview}, appErr("evidence", "写入交接接纳账本失败", err.Error(), tribDir, false)
 	}
 	trib.WorkerProfile = prof.ID
 	trib.Status = "running"
 	trib.UpdatedAt = s.now()
-	if err := saveTributaryRecord(tribDir, trib); err != nil {
+	if err := s.persistHandoffTributary(tribDir, trib); err != nil {
+		s.rollbackHandoffStart(tribDir, snap, true)
 		release()
 		return AcceptHandoffResult{Preview: preview}, err
 	}
@@ -264,7 +268,30 @@ func (s *Service) runHandoffAttemptTurn(
 		candSrc workflow.CandidateSource
 		outErr  error
 	)
-	if invErr != nil {
+	if env.Target.Role != workflow.RoleBuilder {
+		checkCtx, cancelCheck := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		driftErr := wsSess.CheckBuilder(checkCtx, parentSHA)
+		cancelCheck()
+		switch {
+		case driftErr != nil:
+			trib.Status = "error"
+			finalAttemptStatus = workflow.AttemptStatusFailed
+			outErr = appErr("drift", "只读交接角色执行后检测到工作树被修改", driftErr.Error(), "", false)
+		case invErr != nil:
+			if ctx.Err() != nil {
+				trib.Status = "cancelled"
+				finalAttemptStatus = workflow.AttemptStatusCancelled
+			} else {
+				trib.Status = "error"
+				finalAttemptStatus = workflow.AttemptStatusFailed
+				outErr = appErr(classifyStepErr(ctx, invErr, "executor"), "交接接续执行失败", redactor.Redact(invErr.Error()), "", true)
+			}
+		default:
+			trib.NoEdit = true
+			trib.Status = "completed"
+			trib.Summary = truncateUTF8(redactor.Redact(res.Text), 400)
+		}
+	} else if invErr != nil {
 		if ctx.Err() != nil {
 			trib.Status = "cancelled"
 			finalAttemptStatus = workflow.AttemptStatusCancelled
@@ -330,7 +357,10 @@ func (s *Service) prepareAndReserveRoleHandoff(
 	preloadedEnv *workflow.HandoffEnvelope,
 	confirmedByUser bool,
 	expectedContentSHA string,
-) (workflow.HandoffEnvelope, workflow.HandoffAcceptance, bool, workflow.HandoffPreview, *RunTributaryReviewResult, error) {
+) (workflow.HandoffEnvelope, workflow.HandoffAcceptance, bool, workflow.HandoffPreview, *RunTributaryReviewResult, GuardStateRecord, error) {
+	if s.beforeRoleHandoffLock != nil {
+		s.beforeRoleHandoffLock()
+	}
 	var env workflow.HandoffEnvelope
 	switch {
 	case preloadedEnv != nil:
@@ -339,9 +369,9 @@ func (s *Service) prepareAndReserveRoleHandoff(
 		loaded, err := evidence.LoadHandoffEnvelope(tribDir, strings.TrimSpace(reqHandoffID))
 		if err != nil {
 			if p := previewFromLoadErr(err); p != nil {
-				return env, workflow.HandoffAcceptance{}, false, *p, nil, rejectPreviewAppErr(*p)
+				return env, workflow.HandoffAcceptance{}, false, *p, nil, guardRec, rejectPreviewAppErr(*p)
 			}
-			return env, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, nil, appErr("not_found", "未找到指定的 role_handoff 信封", err.Error(), reqHandoffID, false)
+			return env, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, nil, guardRec, appErr("not_found", "未找到指定的 role_handoff 信封", err.Error(), reqHandoffID, false)
 		}
 		env = loaded
 	default:
@@ -350,56 +380,56 @@ func (s *Service) prepareAndReserveRoleHandoff(
 			TargetRole: workflow.RoleReviewer, TargetProfile: profile.ID, Goal: trib.Title,
 		})
 		if err != nil {
-			return env, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, nil, err
+			return env, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, nil, guardRec, err
 		}
 		env = exp.Envelope
 	}
 	rtKey := tributaryRuntimeKey(mainRec.ID, trib.ID)
 	release, _, lockErr := s.acquireFileLock(ctx, rtKey+":handoff", handoffLockPath(tribDir), "block")
 	if lockErr != nil {
-		return env, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, nil, lockErr
+		return env, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, nil, guardRec, lockErr
 	}
 	defer release()
 
 	freshTrib, tErr := loadTributaryRecord(tribDir)
 	if tErr != nil {
-		return env, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, nil, tErr
+		return env, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, nil, guardRec, tErr
 	}
 	freshGuard, gErr := s.loadOrInitGuardState(tribDir, mainRec.ID, trib.ID)
 	if gErr != nil {
-		return env, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, nil, gErr
+		return env, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, nil, guardRec, gErr
 	}
 	trib, guardRec = freshTrib, freshGuard
 
 	ledger, err := evidence.LoadHandoffLedger(tribDir)
 	if err != nil {
-		return env, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, nil, checkpointErrToAppErr(err, filepath.Join(tribDir, evidence.HandoffsDirName, evidence.HandoffLedgerFileName))
+		return env, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, nil, guardRec, checkpointErrToAppErr(err, filepath.Join(tribDir, evidence.HandoffsDirName, evidence.HandoffLedgerFileName))
 	}
 	override := isTargetProfileOverridden(profile.ID, env) && (preloadedEnv != nil || strings.TrimSpace(reqHandoffID) != "")
 	preview := s.evaluateHandoffPreviewWithFacts(ctx, mainRec, tribDir, trib, guardRec, ledger, env, override)
 	// 先阻断无效/篡改/守卫暂停/撤权，再允许幂等重放返回历史评审结果。
 	if preview.Verdict == workflow.HandoffVerdictBlockedInvalid || preview.Verdict == workflow.HandoffVerdictBlockedGuard {
-		return env, workflow.HandoffAcceptance{}, false, preview, nil, rejectPreviewAppErr(preview)
+		return env, workflow.HandoffAcceptance{}, false, preview, nil, guardRec, rejectPreviewAppErr(preview)
 	}
 	if existing, found := findAcceptanceByID(ledger, env.HandoffID); found {
 		if existing.Revoked {
-			return env, existing, false, preview, nil, appErr("capability_revoked", "该角色交接绑定已被撤销", env.HandoffID, "", false)
+			return env, existing, false, preview, nil, guardRec, appErr("capability_revoked", "该角色交接绑定已被撤销", env.HandoffID, "", false)
 		}
 		if existing.ContentSHA256 != env.ContentSHA256 {
-			return env, existing, false, preview, nil, appErr("handoff_content_mismatch", "重复 role_handoff 的内容摘要与已接纳记录不一致", env.HandoffID, "", false)
+			return env, existing, false, preview, nil, guardRec, appErr("handoff_content_mismatch", "重复 role_handoff 的内容摘要与已接纳记录不一致", env.HandoffID, "", false)
 		}
 		if prev := loadCompletedReviewResult(tribDir, existing.NewAttemptID); prev != nil {
-			return env, existing, true, preview, prev, nil
+			return env, existing, true, preview, prev, guardRec, nil
 		}
 		if sum, ok := loadSavedReviewSummary(tribDir, existing.NewAttemptID); ok {
-			return env, existing, false, preview, nil, appErr("review_failed", "相同 role_handoff 评审未成功完成（"+sum.Status+"）", sum.Summary, filepath.Join(tribDir, reviewsDirName, existing.NewAttemptID), false)
+			return env, existing, false, preview, nil, guardRec, appErr("review_failed", "相同 role_handoff 评审未成功完成（"+sum.Status+"）", sum.Summary, filepath.Join(tribDir, reviewsDirName, existing.NewAttemptID), false)
 		}
-		return env, existing, false, preview, nil, appErr("duplicate_handoff", "相同 role_handoff 已处理，禁止重复评审", env.HandoffID, "", false)
+		return env, existing, false, preview, nil, guardRec, appErr("duplicate_handoff", "相同 role_handoff 已处理，禁止重复评审", env.HandoffID, "", false)
 	}
 	if err := validateAcceptPreviewAndBinding(preview, env, AcceptHandoffRequest{
 		ConfirmedByUser: confirmedByUser, ExpectedContentSHA256: expectedContentSHA,
 	}); err != nil {
-		return env, workflow.HandoffAcceptance{}, false, preview, nil, err
+		return env, workflow.HandoffAcceptance{}, false, preview, nil, guardRec, err
 	}
 	acc := workflow.HandoffAcceptance{
 		HandoffID: env.HandoffID, ContentSHA256: env.ContentSHA256, Kind: env.Kind,
@@ -412,7 +442,7 @@ func (s *Service) prepareAndReserveRoleHandoff(
 	ledger.Acceptances = append(ledger.Acceptances, acc)
 	ledger.UpdatedAt = acc.AcceptedAt
 	if err := evidence.SaveHandoffLedger(tribDir, ledger); err != nil {
-		return env, acc, false, preview, nil, appErr("evidence", "写入角色交接账本失败", err.Error(), tribDir, false)
+		return env, acc, false, preview, nil, guardRec, appErr("evidence", "写入角色交接账本失败", err.Error(), tribDir, false)
 	}
-	return env, acc, false, preview, nil, nil
+	return env, acc, false, preview, nil, guardRec, nil
 }

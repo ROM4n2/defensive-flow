@@ -127,6 +127,8 @@ export const workbenchApi = {
     invoke<SettingsResponse>("UpdateSettings", req),
   listExtensions: () => invoke<ExtensionsResponse>("ListExtensions"),
   pickDirectory: (title: string) => invoke<PathResponse>("PickDirectory", title),
+  pickFile: (title: string, filterName = "JSON 文件", filterPattern = "*.json") =>
+    invoke<PathResponse>("PickFile", title, filterName, filterPattern),
   getTerminalCapabilities: () =>
     invoke<TerminalCapabilitiesResponse>("GetTerminalCapabilities"),
   openWorktreeTerminal: (req: OpenTerminalRequest) =>
