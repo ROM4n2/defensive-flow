@@ -24,9 +24,13 @@
 - **Wave 1（P0 · 已完成）**：`FLOW-A1 / #10` 逐条任务验收证据已随 PR `#24`（`ed84861`）与 PR `#25`（`0aec753`）合入 `main`，Issue `#10` 已关闭 — 见 [2026-12-22-flow-a1-acceptance-evidence-design.md](specs/2026-12-22-flow-a1-acceptance-evidence-design.md)。
 - **Wave 2A（P1 · 恢复核心与权威快照已完成）**：`FLOW-B1 / #14`（核心检查点恢复、`gofrs/flock`、`v1` 历史样本回归）+ `FLOW-B3 / #17`（权威快照、`state_version` 与生命周期事件归一化）+ 可选 `DFSCLIDetector` 已随 PR `#28`（`426c2ef`）合入 `main`，Issue `#17` 已关闭 — 见 [2026-12-25-wave2a-checkpoint-and-snapshot-design.md](specs/2026-12-25-wave2a-checkpoint-and-snapshot-design.md)。
 - **Wave 2B（P1 · 已完成）**：`FLOW-B2 / #18`（严格权限守卫、凭据隔离、撤权与 Reviewer 强制只读，遵循 `CLI #48` 隔离边界）已随 PR `#29`（`3e0bd6c`，0 新增依赖）合入 `main` — 见 [2026-12-25-wave2b-strict-guard-and-readonly-reviewer-design.md](specs/2026-12-25-wave2b-strict-guard-and-readonly-reviewer-design.md)（`#18` 暂留待选真实付费模型 `Prompt` 中途撤权实测）。
-- **Wave 2C（P1 · 已完成）**：`FLOW-B1 Phase 2 / #14`（单版本 `schema_version = 1` 跨 Agent 可移植交接信封、只读预览与可撤销绑定确认、Builder -> Reviewer 角色交接及守卫失效恢复闭环）已随 PR `#30`（`a9d0157`，0 新增依赖）合入 `main` — 见 [2026-12-25-flow-b1-phase2-portable-handoff-design.md](specs/2026-12-25-flow-b1-phase2-portable-handoff-design.md)（本轮补齐桌面端交接预览入口挂载与 4 条 Round-3 黄牌后即可关闭 `#14`）。
-- **Wave 3（P2 · 按需）**：`FLOW-C1 / #11`、`FLOW-C3 / #12`、`FLOW-C4 / #15`、`FLOW-C2 / #16`；另设 `#26`（Ekko Studio 对标：Agent 就绪状态/能力/配置来源可见化，B3 后按实测评估），`#27` 为外部工程实践借鉴索引（非派工）。
-- **Wave 4（P3 · 条件触发，暂不立项）**：`FLOW-D1 / #19`（MyGo 小样对比）、`FLOW-D2 / #20`（Android 伴侣只读/审批）。
+- **Wave 2C（P1 · 已完成）**：`FLOW-B1 Phase 2 / #14`（单版本 `schema_version = 1` 跨 Agent 可移植交接信封、只读预览与可撤销绑定确认、Builder -> Reviewer 角色交接及守卫失效恢复闭环）已随 PR `#30`（`a9d0157`，0 新增依赖）与 PR `#32`（`0a02282`，补齐桌面端交接预览入口挂载与 4 条 Round-3 黄牌）合入 `main`，Issue `#14` 与 `#18` 已关闭 — 见 [2026-12-25-flow-b1-phase2-portable-handoff-design.md](specs/2026-12-25-flow-b1-phase2-portable-handoff-design.md)。
+- **测试基础设施（已完成）**：PR `#31`（`dd7d69e`，仅测试代码、0 新增依赖）引入 `TestMain` 单模板 Git 仓库、HOME/配置目录隔离与有界并行，`internal/app` 全包测试耗时由 `565s -> 218s`（`-race` 零竞争）。
+- **Wave 3（P2 · 前置选型 + 解耦并行）**：
+  - **`FLOW-D1 / #19`（选型已通过 `Go` 门禁，`2026-12-26`）**：M1–M4 同机 `N=5` 基准、Wails 闭环基线与 Windows 真窗 HITL 实测已全部完成（零补丁 `egoist/mygo@v1.0.0-beta.16` 达标，冷启动 `93.83 ms` vs `773.55 ms`、总工作集 `105.90 MB` vs `404.15 MB`、`0` WebView2 / `0` npm），满足 **Go** 决策门 — 见 [research/07](research/07-mygo-native-ui-feasibility.md) 与 [2026-12-26-flow-d1-mygo-prototype-and-wails-baseline-design.md](specs/2026-12-26-flow-d1-mygo-prototype-and-wails-baseline-design.md)；已起草 [ADR 0014](adr/0014-mygo-native-desktop-migration.md)（`proposed`，Wave M0–M4 分波次迁移、全仓 Go `1.27.3`、L0 `ApplyStateDelta` 收口与 Wave M4 Wails 退场门禁），当前主线尚未修改代码或删除 Wails（`exp/mygo-proto` worktree 暂留作参照）。
+  - **UI 门控项**：`FLOW-C1 / #11` 与 `#26`（Ekko Studio 对标：Agent 就绪状态/能力/配置来源可见化）的桌面 UI 将随 [ADR 0014](adr/0014-mygo-native-desktop-migration.md) 直接落地于 MyGo 原生工作台（分别位于 Wave M2 与 Wave M3），避免在即将退场的 Wails 前端重复开发。
+  - **独立并行项**：`FLOW-C3 / #12` 与 `FLOW-C4 / #15` 与桌面框架解耦，可独立并行推进；`FLOW-C2 / #16` 仅在有真实交互终端卡点时触发；`#27` 维持外部工程实践借鉴索引（非派工）。
+- **Wave 4（P3 · 条件触发，暂不立项）**：`FLOW-D2 / #20`（Windows 主机 + Android 伴侣只读/审批；D1 不是 D2 的硬依赖，且 `#20` 不纳入 `#19` 迁移范围）。
 
 ## 后续演进项（Backlog / Emergent Ideas）
 

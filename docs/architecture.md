@@ -44,6 +44,7 @@ flowchart TD
 > **静态机械护栏**：
 > - `internal/arch_test.go`：禁止 `cmd/dfs-flow` 与 `desktop/bridge` 导入任何 L1 叶子包；禁止 L1 叶子包反向导入 `internal/app`；禁止 `internal/workflow` 引入 I/O 包；业务包仅 `internal/proc` 可导入 `os/exec`；禁止未审视的根 `go.mod` `replace` 与 M6 退场文件回归。
 > - `internal/frontend_css_test.go`：守护 `app-root` / `shell` / `shell-group` / `panel-sep` 根视口锁与 JSX `className` ↔ CSS `.class` 一致性。
+> - **演进预告（[ADR-0014](adr/0014-mygo-native-desktop-migration.md)，`proposed`）**：计划在 Wave M0 新增隔离 L3 子模块 `desktop-native`（MyGo，禁穿透 L1 叶子包、禁 `os/exec`、禁指向 MyGo 的 `replace`）并将 `ApplyStateDelta` 收口至 L0 `internal/workflow`；Wave M4 验收前 Wails 维持唯一生产入口。
 
 ## 2. 核心 Struct 与接口 Port 归属矩阵（SSOT）
 

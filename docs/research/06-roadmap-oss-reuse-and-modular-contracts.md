@@ -12,8 +12,8 @@
 | **Wave 1（P0）** | **FLOW-A1 / [#10](https://github.com/ROM4n2/defensive-flow/issues/10)** | 版本化验收规约 + 独立 Checkout 逐条证据表 + 同 `(SHA, SpecVersion)` 复用 + 人工闸门 | `AcceptanceSpec`、`AcceptanceEvidenceTable` |
 | **Wave 2A（P1）** | **FLOW-B1 / [#14](https://github.com/ROM4n2/defensive-flow/issues/14)** + **FLOW-B3 / [#17](https://github.com/ROM4n2/defensive-flow/issues/17)** | 版本化检查点与中断后只读归属核对（历史样本 CI 回归后再做跨 Agent 摘要交接）；权威快照 + `state_version` + 生命周期事件归一化 + 重开恢复 | `SchemaVersion`（严拒未知版本）、`AttemptID`、`StateVersion` |
 | **Wave 2B（P1，可并行）** | **FLOW-B2 / [#18](https://github.com/ROM4n2/defensive-flow/issues/18)** | 单平台单执行器严格权限守卫、守卫未知拒启、凭据隔离、Reviewer 强制只读 | 独立 Worktree，遵守 CLI #48 隔离诚实边界 |
-| **Wave 3（P2，按需）** | **C1 [#11](https://github.com/ROM4n2/defensive-flow/issues/11)** → **C3 [#12](https://github.com/ROM4n2/defensive-flow/issues/12)** → **C4 [#15](https://github.com/ROM4n2/defensive-flow/issues/15)** / **C2 [#16](https://github.com/ROM4n2/defensive-flow/issues/16)** | 右栏 Diff/日志引用到草稿；单执行器耗时与重试等待观测；跨模块单题只读复审 A/B；Windows 交互终端（有真实卡点才做） | 复用 A1/B3（C4 另需 B2）契约 |
-| **Wave 4（P3，条件触发）** | **D1 [#19](https://github.com/ROM4n2/defensive-flow/issues/19)**、**D2 [#20](https://github.com/ROM4n2/defensive-flow/issues/20)** | MyGo Windows 独立小样对比；Android 伴侣只读/审批 | 暂不立项，待业务闭环稳定后按条件触发 |
+| **Wave 3（P2 · 2026-12-26 调整）** | **D1 [#19](https://github.com/ROM4n2/defensive-flow/issues/19)（前置）**；C1 [#11](https://github.com/ROM4n2/defensive-flow/issues/11) / [#26]（UI 待 #19）；C3 [#12](https://github.com/ROM4n2/defensive-flow/issues/12) / C4 [#15](https://github.com/ROM4n2/defensive-flow/issues/15)（可独立并行）；C2 [#16](https://github.com/ROM4n2/defensive-flow/issues/16)（有真实卡点才做） | Wails 真任务闭环基线 + 独立 worktree MyGo 原生原型选型（见 [07-mygo-native-ui-feasibility.md](07-mygo-native-ui-feasibility.md)）；其余项复用 A1/B3（C4 另需 B2）契约 | 独立选型分支不改主线；`#11/#26` UI 实现待 `#19` 结论 |
+| **Wave 4（P3，条件触发）** | **D2 [#20](https://github.com/ROM4n2/defensive-flow/issues/20)** | Android 伴侣只读/审批（D1 非 D2 硬依赖，暂不立项） | 待业务闭环稳定后按条件触发 |
 
 ## 2. 仓内可复用资产清单（Tier A，`2026-12-22` 源码核验）
 
