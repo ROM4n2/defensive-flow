@@ -267,7 +267,7 @@ func (s *Service) publishSessionDelta(sessionID, tribID string, kind workflow.St
 		Timestamp:    s.now(),
 	}
 	if snap, err := s.GetSessionSnapshot(context.Background(), sessionID); err == nil {
-		ev.PendingActions = snap.PendingActions
+		ev.PendingActions = workflow.PendingActionsDelta(snap.PendingActions)
 		for i := range snap.Tributaries {
 			if snap.Tributaries[i].TributaryID == tribID {
 				cp := snap.Tributaries[i]

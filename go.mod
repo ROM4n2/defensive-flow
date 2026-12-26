@@ -1,6 +1,6 @@
 module github.com/ROM4n2/defensive-flow
 
-go 1.26.0
+go 1.27.3
 
 require golang.org/x/sys v0.51.0
 

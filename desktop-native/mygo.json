@@ -1,0 +1,8 @@
+{
+  "name": "dfs-flow 工作台",
+  "slug": "dfs-flow-native",
+  "identifier": "com.rom4n2.dfsflow.native",
+  "version": "0.1.0",
+  "main": "./cmd/dfs-flow-native",
+  "out": "dist"
+}

@@ -1,0 +1,77 @@
+# `desktop-native` 功能对等核销清单（PARITY）
+
+> 依据：[ADR-0014](../docs/adr/0014-mygo-native-desktop-migration.md)（`accepted`）｜目标：以 **100% 核销** 作为 Wave M4 整块退场 Wails v3 + React 19（`desktop/frontend/`）的唯一硬退出条件。
+>
+> **冻结纪律**：迁移期（Wave M1–M3）Wails 仅修阻断性 Bug，新 UI 需求（`FLOW-C1 / #11`、`#26`）直接在 `desktop-native` 落地，严禁长期维护双正式 GUI。
+
+## 核销汇总
+
+- **Wave M0（底座与护栏前置）**：进行中（本分支 `feat/adr0014-wave-m0-foundation`）
+- **Wave M1（主河道与会话核心闭环）**：0 / 9
+- **Wave M2（检查器、Diff、独立验收、交接与 `#11`）**：0 / 13
+- **Wave M3（Agent 诊断 `#26`、命令面板、设置与发布打包）**：0 / 7
+- **Wave M4（Wails 整块退场与 Windows 真窗 HITL 门禁）**：0 / 9
+
+---
+
+## Wave M0：底座与护栏前置（进行中）
+
+- [ ] 全仓工具链统一升至 Go `1.27.3`（`go.mod`、`desktop/go.mod`、`desktop-native/go.mod`）并确认 CI `go-version-file` 泳道全绿。
+- [ ] L0 `internal/workflow/reconcile.go` 收口纯函数 `ApplyStateDelta`、`CloneSnapshot` 与候选 SHA 审批失效逻辑。
+- [ ] 修复 `StateDeltaEvent.PendingActions` `omitempty` 线协议缺陷（`*[]PendingAction` + `workflow.PendingActionsDelta`），Go/TS 共享 `internal/workflow/testdata/golden_state_deltas.json` 全绿。
+- [ ] `internal/arch_test.go` 扩展覆盖 `desktop-native/...`（禁穿透 L1 叶子包、禁直调 `os/exec`、禁任何指向 MyGo 的 `replace` —— 机械化 Zero-Patch Gate）与根 `go.mod` 禁含 `github.com/egoist/mygo`。
+- [ ] `desktop-native` 脚手架落盘（`go.mod` 固定 `github.com/egoist/mygo v1.0.0-beta.16`、`tool github.com/egoist/mygo/cmd/mygo`、`mygo.json`、`cmd/dfs-flow-native` `--self-test` 与 `ui.NewTester`）。
+
+## Wave M1：主河道与会话核心闭环
+
+> 对标 Wails 参考源：`desktop/main.go` 与 `desktop/frontend/src/components/`。新建 UI Go 文件须守 `<= 250` 行软预算、`<= 350` 行硬上限；使用 `ui.Segmented` 规避 MyGo `#4487`；严禁在 `ui.Dynamic` 构建期内写信号；后台状态推送经 `ui.Current().Post` 投递。
+
+- [ ] `Sidebar`（项目列表、会话切换、新建会话、状态徽章）。
+- [ ] `ProjectHome`（未选会话时的仓库概览与快速启动）。
+- [ ] `CoordinatorChat`（主河道协调者对话、流式 Markdown、重播时须真正重启定时器并复位滚动）。
+- [ ] `StreamingMarkdown`（基于 `ui/markdown.Stream`，支持 CJK 强调边界与未闭合围栏容错）。
+- [ ] `RiverStreamMap`（主河道与并行支流可视化拓扑与快速聚焦）。
+- [ ] `ComposerWithCompletion`（指令输入、补全弹窗、中文 IME 组合/候选窗/提交取消与 OLE 粘贴）。
+- [ ] `ExecutionProcessBar`（运行中步骤摘要、耗时、取消控制）。
+- [ ] `BranchProposalCards`（协调者提案确认派发与忽略）。
+- [ ] 窗口关闭确认与优雅清理（对齐 `desktop/main.go`：有活动步骤时弹出确认「继续等待 / 中止并关闭」，调用 `CancelAllAndWait` 与幂等 `CloseSessions`）。
+
+## Wave M2：检查器、Diff、独立验收、交接与 `#11`
+
+- [ ] `RightInspector`（可拖拽分栏与 `ui.Segmented` 标签切换）。
+- [ ] `DiffViewerTab`（`editor.DiffView` `Split`⇄`Unified`、PR 式对比、单文件安全回滚）。
+- [ ] `GitGraphTab`（提交图浏览与基线/候选 SHA 对照）。
+- [ ] `FilesSummaryTab`（改动文件列表、统计与跳转）。
+- [ ] `MarkdownViewerEditor`（文档只读预览与基础编辑）。
+- [ ] `ConfluenceCardView` / `SessionResultCards`（L0/L1/L2 分级汇流卡、验证结果卡、派工结果卡，严守 `ExecutorExited != AcceptancePassed`）。
+- [ ] `AcceptanceSpecCard`（规约确认与版本化展示）。
+- [ ] `AcceptanceEvidenceDrawer`（L1 逐条证据清单与 L2 有界命令日志/产物深钻；**含万行日志组件最终选型**：只读 `editor` 多行拖选 vs 可选虚拟列表）。
+- [ ] `HandoffPreviewModal` / `TributaryHandoffAction`（跨 Agent 可移植交接预览、风险标与人工确认接收）。
+- [ ] `GuardApprovalBanner`（严格守卫审批放行/拒绝，绑定 `attempt_id` 与 `policy_version`）。
+- [ ] `RecoveryActionBanner`（异常恢复现场确认认领/放弃，不兼容 `schema_version` 只读告警）。
+- [ ] 权威快照调和接线（直连 L0 `workflow.ApplyStateDelta`、缺口自动只读重同步、候选 SHA 变动作废旧审批、零自动合并）。
+- [ ] **`FLOW-C1 / #11`**：Diff / 证据引用到协调者草稿（直接在原生 UI 落地，不在 Wails 上返工）。
+
+## Wave M3：Agent 诊断 `#26`、命令面板、设置与发布打包
+
+- [ ] `AgentsView`（Agent 探测列表、启用/默认配置）。
+- [ ] **`#26` Agent 就绪 / 能力 / 配置来源诊断**（直接在原生 UI 落地）。
+- [ ] `SettingsModal`（工作台配置、扩展插槽只读查看与目录选择原生对话框）。
+- [ ] `CommandPalette`（键盘快捷唤起与命令派发）。
+- [ ] `TopBanners` / `AppOverlays` / `ErrorBoundary`（全局告警、状态提示与错误分类边界）。
+- [ ] `CGO_ENABLED=0 go tool mygo build -skip-installer` 与 `--self-test` 打包流水线打通。
+- [ ] `.github/workflows/ci.yml` 增补 `desktop-native` `windows-latest` CI 泳道（须在对应波次单独评审授权）。
+
+## Wave M4：Wails 整块退场与 Windows 真窗 HITL 门禁
+
+> 以下门禁**全部满足**后，才允许以单个 PR 移除 Wails/React（`desktop/frontend/`、Wails 入口、`internal/frontend_css_test.go` 与对应 CI 步骤）并在 `internal/arch_test.go` 增补退场防回归护栏。
+
+- [ ] 上述 Wave M1–M3 项 **100% 勾选**（无遗留未豁免项）。
+- [ ] **Windows 真窗 HITL — IME**：中文输入法组合态、候选窗跟随、提交与取消无丢字或错位。
+- [ ] **Windows 真窗 HITL — OLE 粘贴**：多行文本、中文与代码剪贴板粘贴无乱码或吞换行。
+- [ ] **Windows 真窗 HITL — DPI**：`100%` / `150%` 清晰度与跨屏切换核对（留意上游 `#4234`）。
+- [ ] **Windows 真窗 HITL — 关闭取消**：存在活动步骤时关闭窗口触发确认，「中止并关闭」正确回收子进程树并释放目录锁。
+- [ ] **Windows 真窗 HITL — 断线重同步**：模拟 `state_version` 缺口后仅执行只读全量重同步，零重复派工。
+- [ ] **Windows 真窗 HITL — 安全不变量**：候选 SHA 变动作废旧审批、`ExecutorExited != AcceptancePassed`、零自动合并。
+- [ ] 自动化护栏：`go test -C desktop-native -race ./...`（`len(tt.Untracked()) == 0`、`len(tt.OwnedWrites()) == 0`）与 `dfs-cli run` 全绿。
+- [ ] Zero-Patch Gate 复核：`desktop-native/go.mod` 无任何指向 MyGo 的 `replace`，且 CI 全泳道在待合并 SHA 上全绿。
