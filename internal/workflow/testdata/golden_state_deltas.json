@@ -55,7 +55,8 @@
     "want_state_version": 10,
     "want_stale_dropped": false,
     "want_invalidated_actions": 0,
-    "want_pending_count": 1
+    "want_pending_count": 1,
+    "want_pending_action_ids": ["manual:trib-1:m1:aaaa"]
   },
   {
     "name": "drop_zero_version",
@@ -89,7 +90,8 @@
     "want_state_version": 10,
     "want_stale_dropped": false,
     "want_invalidated_actions": 0,
-    "want_pending_count": 1
+    "want_pending_count": 1,
+    "want_pending_action_ids": ["manual:trib-1:m1:aaaa"]
   },
   {
     "name": "drop_duplicate_version",
@@ -123,7 +125,8 @@
     "want_state_version": 10,
     "want_stale_dropped": false,
     "want_invalidated_actions": 0,
-    "want_pending_count": 1
+    "want_pending_count": 1,
+    "want_pending_action_ids": ["manual:trib-1:m1:aaaa"]
   },
   {
     "name": "drop_older_version",
@@ -157,7 +160,8 @@
     "want_state_version": 10,
     "want_stale_dropped": false,
     "want_invalidated_actions": 0,
-    "want_pending_count": 1
+    "want_pending_count": 1,
+    "want_pending_action_ids": ["manual:trib-1:m1:aaaa"]
   },
   {
     "name": "resync_on_version_gap",
@@ -190,7 +194,8 @@
     "want_state_version": 10,
     "want_stale_dropped": false,
     "want_invalidated_actions": 0,
-    "want_pending_count": 1
+    "want_pending_count": 1,
+    "want_pending_action_ids": ["manual:trib-1:m1:aaaa"]
   },
   {
     "name": "apply_next_version_clears_pending_actions",
@@ -224,7 +229,8 @@
     "want_state_version": 11,
     "want_stale_dropped": false,
     "want_invalidated_actions": 0,
-    "want_pending_count": 0
+    "want_pending_count": 0,
+    "want_pending_action_ids": []
   },
   {
     "name": "apply_omitted_pending_keeps_local",
@@ -257,7 +263,8 @@
     "want_state_version": 11,
     "want_stale_dropped": false,
     "want_invalidated_actions": 0,
-    "want_pending_count": 1
+    "want_pending_count": 1,
+    "want_pending_action_ids": ["manual:trib-1:m1:aaaa"]
   },
   {
     "name": "drop_stale_attempt_lifecycle",
@@ -314,7 +321,8 @@
     "want_state_version": 11,
     "want_stale_dropped": true,
     "want_invalidated_actions": 0,
-    "want_pending_count": 1
+    "want_pending_count": 1,
+    "want_pending_action_ids": ["manual:trib-1:m1:aaaa"]
   },
   {
     "name": "drop_regressive_attempt_seq",
@@ -374,7 +382,8 @@
     "want_state_version": 11,
     "want_stale_dropped": true,
     "want_invalidated_actions": 0,
-    "want_pending_count": 1
+    "want_pending_count": 1,
+    "want_pending_action_ids": ["manual:trib-1:m1:aaaa"]
   },
   {
     "name": "invalidate_approval_on_candidate_sha_change",
@@ -463,7 +472,8 @@
     "want_state_version": 11,
     "want_stale_dropped": false,
     "want_invalidated_actions": 1,
-    "want_pending_count": 1
+    "want_pending_count": 1,
+    "want_pending_action_ids": ["manual:trib-2:m2:cccc"]
   },
   {
     "name": "exited_never_marks_acceptance_passed",
@@ -532,6 +542,7 @@
     "want_stale_dropped": false,
     "want_invalidated_actions": 0,
     "want_pending_count": 1,
+    "want_pending_action_ids": ["manual:trib-1:m1:aaaa"],
     "want_executor_exited": true,
     "check_acceptance_not_passed": true,
     "want_last_lifecycle_attempt": "att-0002"

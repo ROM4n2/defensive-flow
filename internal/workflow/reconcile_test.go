@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ type goldenDeltaVector struct {
 	WantStaleDropped         bool                     `json:"want_stale_dropped"`
 	WantInvalidatedActions   int                      `json:"want_invalidated_actions"`
 	WantPendingCount         int                      `json:"want_pending_count"`
+	WantPendingActionIDs     []string                 `json:"want_pending_action_ids"`
 	WantExecutorExited       bool                     `json:"want_executor_exited"`
 	CheckAcceptanceNotPassed bool                     `json:"check_acceptance_not_passed"`
 	WantLastLifecycleAttempt string                   `json:"want_last_lifecycle_attempt"`
@@ -73,6 +75,16 @@ func TestGoldenStateDeltaVectors(t *testing.T) {
 			if len(out.Snapshot.PendingActions) != v.WantPendingCount {
 				t.Fatalf("pending_actions=%d want %d (%+v)", len(out.Snapshot.PendingActions), v.WantPendingCount, out.Snapshot.PendingActions)
 			}
+			if v.WantPendingActionIDs == nil {
+				t.Fatalf("golden vector %q must declare want_pending_action_ids", v.Name)
+			}
+			gotIDs := make([]string, len(out.Snapshot.PendingActions))
+			for i, pa := range out.Snapshot.PendingActions {
+				gotIDs[i] = pa.ActionID
+			}
+			if !slices.Equal(gotIDs, v.WantPendingActionIDs) {
+				t.Fatalf("pending_action_ids=%v want %v", gotIDs, v.WantPendingActionIDs)
+			}
 			if v.WantExecutorExited {
 				var found bool
 				for _, tr := range out.Snapshot.Tributaries {
@@ -85,12 +97,21 @@ func TestGoldenStateDeltaVectors(t *testing.T) {
 				}
 			}
 			if v.CheckAcceptanceNotPassed {
+				var found bool
 				for _, tr := range out.Snapshot.Tributaries {
-					if tr.TributaryID == v.Event.TributaryID && tr.Acceptance != nil {
-						if tr.Acceptance.AllRequiredPassed || tr.Acceptance.GateEligible {
-							t.Fatalf("exited lifecycle must never mark acceptance passed/gate_eligible: %+v", tr.Acceptance)
-						}
+					if tr.TributaryID != v.Event.TributaryID {
+						continue
 					}
+					found = true
+					if tr.Acceptance == nil {
+						t.Fatalf("expected tributary %q acceptance summary preserved", v.Event.TributaryID)
+					}
+					if tr.Acceptance.AllRequiredPassed || tr.Acceptance.GateEligible {
+						t.Fatalf("exited lifecycle must never mark acceptance passed/gate_eligible: %+v", tr.Acceptance)
+					}
+				}
+				if !found {
+					t.Fatalf("expected tributary %q present for acceptance check", v.Event.TributaryID)
 				}
 			}
 			if v.WantLastLifecycleAttempt != "" {
@@ -176,5 +197,34 @@ func TestStateDeltaPendingActionsJSONRoundTrip(t *testing.T) {
 	nilSlicePtr := workflow.PendingActionsDelta(nil)
 	if nilSlicePtr == nil || *nilSlicePtr == nil || len(*nilSlicePtr) != 0 {
 		t.Fatalf("PendingActionsDelta(nil) must return pointer to non-nil empty slice, got %+v", nilSlicePtr)
+	}
+
+	// 绕过 PendingActionsDelta 直接传入 &rawNil 时，内存态与 JSON "pending_actions":null 语义一致（均保留本地待办）。
+	var rawNil []workflow.PendingAction
+	evRawNil := workflow.StateDeltaEvent{
+		SessionID:      "sess-json",
+		StateVersion:   5,
+		Kind:           workflow.StateDeltaPendingChanged,
+		PendingActions: &rawNil,
+		Timestamp:      ts,
+	}
+	outRawNilMem := workflow.ApplyStateDelta(cur, evRawNil)
+	if outRawNilMem.Action != workflow.DeltaApply || len(outRawNilMem.Snapshot.PendingActions) != 1 {
+		t.Fatalf("in-memory pointer to nil slice must keep local pending actions: %+v", outRawNilMem)
+	}
+	rawNilJSON, err := json.Marshal(evRawNil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawNilJSON), `"pending_actions":null`) {
+		t.Fatalf("pointer to nil slice must serialize as null, got %s", rawNilJSON)
+	}
+	var evRawNilRT workflow.StateDeltaEvent
+	if err := json.Unmarshal(rawNilJSON, &evRawNilRT); err != nil {
+		t.Fatal(err)
+	}
+	outRawNilRT := workflow.ApplyStateDelta(cur, evRawNilRT)
+	if outRawNilRT.Action != workflow.DeltaApply || len(outRawNilRT.Snapshot.PendingActions) != 1 {
+		t.Fatalf("JSON null pending_actions must keep local pending actions: %+v", outRawNilRT)
 	}
 }

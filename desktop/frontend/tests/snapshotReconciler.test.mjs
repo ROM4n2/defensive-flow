@@ -55,17 +55,21 @@ test("matches shared golden state delta vectors", () => {
     assert.equal(out.needsResync, v.want_needs_resync, `${v.name}: needsResync mismatch`);
     assert.equal(out.snapshot.state_version, v.want_state_version, `${v.name}: state_version mismatch`);
     assert.equal(out.snapshot.pending_actions.length, v.want_pending_count, `${v.name}: pending_actions mismatch`);
+    assert.ok(Array.isArray(v.want_pending_action_ids), `${v.name}: must declare want_pending_action_ids`);
+    assert.deepEqual(
+      out.snapshot.pending_actions.map((pa) => pa.action_id),
+      v.want_pending_action_ids,
+      `${v.name}: pending_action_ids mismatch`
+    );
     if (v.want_executor_exited) {
       const trib = out.snapshot.tributaries.find((t) => t.tributary_id === v.event.tributary_id);
       assert.ok(trib && trib.executor_exited, `${v.name}: expected executor_exited=true`);
     }
     if (v.check_acceptance_not_passed) {
       const trib = out.snapshot.tributaries.find((t) => t.tributary_id === v.event.tributary_id);
-      assert.ok(trib, `${v.name}: expected tributary present`);
-      if (trib.acceptance) {
-        assert.equal(trib.acceptance.all_required_passed, false, `${v.name}: must not mark acceptance passed`);
-        assert.equal(trib.acceptance.gate_eligible, false, `${v.name}: must not mark gate_eligible`);
-      }
+      assert.ok(trib?.acceptance, `${v.name}: expected tributary acceptance summary preserved`);
+      assert.equal(trib.acceptance.all_required_passed, false, `${v.name}: must not mark acceptance passed`);
+      assert.equal(trib.acceptance.gate_eligible, false, `${v.name}: must not mark gate_eligible`);
     }
     if (v.want_last_lifecycle_attempt) {
       const trib = out.snapshot.tributaries.find((t) => t.tributary_id === v.event.tributary_id);

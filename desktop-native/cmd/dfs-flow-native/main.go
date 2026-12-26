@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -75,7 +76,7 @@ func (sh *smokeShell) close() {
 	})
 }
 
-func runSelfTest(sh *smokeShell, started time.Time, out io.Writer) int {
+func runSelfTest(sh *smokeShell, started time.Time, out, errOut io.Writer) int {
 	tt := ui.NewTester(sh.render, 1200, 800)
 	defer tt.Close()
 
@@ -98,17 +99,27 @@ func runSelfTest(sh *smokeShell, started time.Time, out io.Writer) int {
 	}
 	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")
-	_ = enc.Encode(rep)
+	if err := enc.Encode(rep); err != nil {
+		fmt.Fprintf(errOut, "encode self-test report failed: %v\n", err)
+		return 1
+	}
 	if !ok {
 		return 1
 	}
 	return 0
 }
 
-func main() {
+func run(args []string, stdout, stderr io.Writer) int {
 	started := time.Now()
-	selfTest := flag.Bool("self-test", false, "无窗口运行基础 UI 与信号追踪自检后退出")
-	flag.Parse()
+	fs := flag.NewFlagSet("dfs-flow-native", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	selfTest := fs.Bool("self-test", false, "无窗口运行基础 UI 与信号追踪自检后退出")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
 
 	initial := workflow.SessionSnapshot{
 		SchemaVersion:  workflow.SnapshotSchemaVersion,
@@ -120,14 +131,14 @@ func main() {
 	if *selfTest {
 		tmpDir, err := os.MkdirTemp("", "dfs-flow-native-selftest-*")
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "create self-test dir failed: %v\n", err)
-			os.Exit(1)
+			fmt.Fprintf(stderr, "create self-test dir failed: %v\n", err)
+			return 1
 		}
 		defer os.RemoveAll(tmpDir)
 		svc := app.NewServiceWithDeps(app.Dependencies{SessionsDir: tmpDir})
 		sh := newSmokeShell(svc, initial)
 		defer sh.close()
-		os.Exit(runSelfTest(sh, started, os.Stdout))
+		return runSelfTest(sh, started, stdout, stderr)
 	}
 
 	svc := app.NewService()
@@ -146,7 +157,12 @@ func main() {
 		win.OnClosed(sh.close)
 	})
 	if err := mygo.App.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "mygo run failed: %v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(stderr, "mygo run failed: %v\n", err)
+		return 1
 	}
+	return 0
+}
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }

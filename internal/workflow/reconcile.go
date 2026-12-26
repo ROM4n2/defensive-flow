@@ -199,7 +199,7 @@ func ApplyStateDelta(cur SessionSnapshot, ev StateDeltaEvent) ReconcileOutcome {
 	}
 
 	pending := next.PendingActions
-	if ev.PendingActions != nil {
+	if ev.PendingActions != nil && *ev.PendingActions != nil {
 		if len(*ev.PendingActions) == 0 {
 			pending = []PendingAction{}
 		} else {

@@ -348,7 +348,7 @@ func TestPublishSessionDeltaClearsLastPendingActionOnWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	if evRT.StateVersion != preSnap.StateVersion+1 {
-		preSnap.StateVersion = evRT.StateVersion - 1
+		t.Fatalf("expected state_version %d -> %d, got %d (events=%d)", preSnap.StateVersion, preSnap.StateVersion+1, evRT.StateVersion, len(events))
 	}
 	out := workflow.ApplyStateDelta(preSnap, evRT)
 	if out.Action != workflow.DeltaApply {
