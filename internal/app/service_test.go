@@ -5,6 +5,7 @@ import (
 )
 
 func TestServiceInspectRepoAndProbeAgents(t *testing.T) {
+	runParallel(t)
 	repo, headSHA := makeGitRepoFixture(t)
 	svc, _, _ := newIsolatedCatalogService(t)
 

@@ -15,7 +15,7 @@ import (
 func setupGuardTestService(t *testing.T) (*Service, string, string, string) {
 	t.Helper()
 	sessionsDir := t.TempDir()
-	svc := NewServiceWithDeps(Dependencies{
+	svc := newIsolatedTestService(t, Dependencies{
 		SessionsDir: sessionsDir,
 		DiagLog:     NewFileDiagLogStore(filepath.Join(t.TempDir(), "workbench-diag.jsonl")),
 	})
@@ -80,6 +80,7 @@ func setupGuardTestService(t *testing.T) (*Service, string, string, string) {
 }
 
 func TestGuard_RevocationPersistsAcrossRestartAndReauthorizeBumpsPolicy(t *testing.T) {
+	runParallel(t)
 	svc, sid, tid, tribDir := setupGuardTestService(t)
 	ctx := context.Background()
 
@@ -124,7 +125,7 @@ func TestGuard_RevocationPersistsAcrossRestartAndReauthorizeBumpsPolicy(t *testi
 	}
 
 	// 模拟重启：用全新 Service 实例读取同一磁盘目录。
-	restarted := NewServiceWithDeps(Dependencies{SessionsDir: svc.sessionsDir})
+	restarted := newIsolatedTestService(t, Dependencies{SessionsDir: svc.sessionsDir})
 	if restarted.CheckCapabilityAllowed(sid, tid, "write_file", "internal/app/foo.go", workflow.DefaultPolicyVersion) {
 		t.Fatal("revoked capability must NOT revive after service restart")
 	}
@@ -253,6 +254,7 @@ func errorsAsAppErr(err error, target **AppError) bool {
 }
 
 func TestGuard_ResolveApprovalStalenessSingleUseAndFailClosedMissingState(t *testing.T) {
+	runParallel(t)
 	svc, sid, tid, tribDir := setupGuardTestService(t)
 	ctx := context.Background()
 

@@ -53,6 +53,7 @@ func startVerifiedCandidate(t *testing.T, svc *Service, sessionID string) Tribut
 }
 
 func TestTributaryNewCandidateInvalidatesPreviousVerification(t *testing.T) {
+	runParallel(t)
 	for _, tc := range []struct {
 		name string
 		skip bool
@@ -98,6 +99,7 @@ func TestTributaryNewCandidateInvalidatesPreviousVerification(t *testing.T) {
 }
 
 func TestTributaryLateManualVerificationDoesNotOverwriteNewCandidate(t *testing.T) {
+	runParallel(t)
 	svc, sessionID, _ := newCandidateVerifyFixture(t)
 	a := startVerifiedCandidate(t, svc, sessionID)
 	started := make(chan struct{})
@@ -111,7 +113,7 @@ func TestTributaryLateManualVerificationDoesNotOverwriteNewCandidate(t *testing.
 			return proc.Result{}, ctx.Err()
 		}
 	})
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	type outcome struct {
 		res RunTributaryVerifyResult
@@ -181,6 +183,7 @@ func TestTributaryLateManualVerificationDoesNotOverwriteNewCandidate(t *testing.
 }
 
 func TestTributaryLegacyVerificationWithoutCandidateBindingIsNotCurrent(t *testing.T) {
+	runParallel(t)
 	svc, sessionID, _ := newCandidateVerifyFixture(t)
 	a := startVerifiedCandidate(t, svc, sessionID)
 	tribDir, err := svc.tributaryDirPath(sessionID, a.ID)

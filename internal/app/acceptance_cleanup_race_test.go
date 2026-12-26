@@ -39,6 +39,7 @@ func (r *gatedAcceptanceCleanupRunner) Run(ctx context.Context, spec proc.Spec) 
 }
 
 func TestAbsorbRejectsWhileAcceptanceCleanupIsPending(t *testing.T) {
+	runParallel(t)
 	for _, tc := range []struct {
 		name         string
 		previousPass bool
@@ -76,7 +77,7 @@ func TestAbsorbRejectsWhileAcceptanceCleanupIsPending(t *testing.T) {
 				base: proc.NewOSRunner(), started: make(chan struct{}),
 				release: make(chan struct{}), fail: tc.cleanupFails,
 			}
-			verifySvc := NewServiceWithDeps(Dependencies{Sessions: rt, SessionsDir: svc.sessionsDir, Proc: runner})
+			verifySvc := newIsolatedTestService(t, Dependencies{Sessions: rt, SessionsDir: svc.sessionsDir, Proc: runner})
 			result, done := make(chan error, 1), make(chan struct{})
 			var releaseOnce sync.Once
 			release := func() { releaseOnce.Do(func() { close(runner.release) }) }
@@ -84,7 +85,7 @@ func TestAbsorbRejectsWhileAcceptanceCleanupIsPending(t *testing.T) {
 				release()
 				select {
 				case <-done:
-				case <-time.After(10 * time.Second):
+				case <-time.After(30 * time.Second):
 					t.Error("verification did not finish after cleanup released")
 				}
 			})
@@ -113,7 +114,7 @@ func TestAbsorbRejectsWhileAcceptanceCleanupIsPending(t *testing.T) {
 				if (err != nil) != tc.cleanupFails {
 					t.Fatalf("verification cleanup outcome: %v; want failure=%v", err, tc.cleanupFails)
 				}
-			case <-time.After(10 * time.Second):
+			case <-time.After(30 * time.Second):
 				t.Fatal("verification did not finish after cleanup released")
 			}
 			_, err = svc.AbsorbTributaryToMain(sessionID, tribID)

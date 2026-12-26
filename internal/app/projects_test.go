@@ -7,6 +7,7 @@ import (
 )
 
 func TestProjectRegistryAddEmptyInspectListAndRemove(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	svc, _, _ := newIsolatedCatalogService(t)
 	ctx := t.Context()

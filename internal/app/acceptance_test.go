@@ -48,12 +48,8 @@ func acceptanceManualCriterion(id string) workflow.CriterionSpec {
 
 func newAcceptanceService(t *testing.T, rt executor.SessionRuntime, eval *verifier.SuiteEvaluator) *Service {
 	t.Helper()
-	base := t.TempDir()
-	t.Setenv("DFS_FLOW_CONFIG_DIR", filepath.Join(base, "config"))
-	t.Setenv("DFS_FLOW_RUNS_DIR", filepath.Join(base, "runs"))
-	return NewServiceWithDeps(Dependencies{
+	return newIsolatedTestService(t, Dependencies{
 		Sessions:            rt,
-		SessionsDir:         filepath.Join(base, "sessions"),
 		AcceptanceEvaluator: eval,
 	})
 }
@@ -107,6 +103,7 @@ func runGitOutput(t *testing.T, repo string, args ...string) string {
 }
 
 func TestAcceptanceEvidenceNotCarriedAcrossCandidateSHA(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		content := "first\n"
@@ -203,6 +200,7 @@ func TestAcceptanceEvidenceNotCarriedAcrossCandidateSHA(t *testing.T) {
 }
 
 func TestAcceptanceSpecBumpKeepsHistoryButCurrentNotPassed(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if err := os.WriteFile(filepath.Join(req.WorkDir, "out.txt"), []byte("ok\n"), 0o600); err != nil {
@@ -275,6 +273,7 @@ func TestAcceptanceSpecBumpKeepsHistoryButCurrentNotPassed(t *testing.T) {
 }
 
 func TestAcceptanceManualConfirmRejectsStaleCandidateAndSpecVersion(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if err := os.WriteFile(filepath.Join(req.WorkDir, "out.txt"), []byte("ok\n"), 0o600); err != nil {
@@ -383,6 +382,7 @@ func TestAcceptanceManualConfirmRejectsStaleCandidateAndSpecVersion(t *testing.T
 }
 
 func TestHistoricalTributaryWithoutAcceptanceNeverShowsPassed(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if err := os.WriteFile(filepath.Join(req.WorkDir, "out.txt"), []byte("ok\n"), 0o600); err != nil {
@@ -483,6 +483,7 @@ func (b *blockingCriterionChecker) Check(ctx context.Context, criterion workflow
 }
 
 func TestCancelledAcceptanceVerifyCleansCheckoutAndRecordsBlocked(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if err := os.WriteFile(filepath.Join(req.WorkDir, "out.txt"), []byte("ok\n"), 0o600); err != nil {
@@ -579,6 +580,7 @@ func TestCancelledAcceptanceVerifyCleansCheckoutAndRecordsBlocked(t *testing.T) 
 }
 
 func TestFastPathTributaryWithoutSpecPreservesRiverFlow(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if err := os.WriteFile(filepath.Join(req.WorkDir, "out.txt"), []byte("ok\n"), 0o600); err != nil {
@@ -617,6 +619,7 @@ func TestFastPathTributaryWithoutSpecPreservesRiverFlow(t *testing.T) {
 }
 
 func TestAcceptanceAutoVerifyDelegatesWhenSpecConfirmed(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		content := "first\n"

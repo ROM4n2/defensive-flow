@@ -7,11 +7,12 @@ import (
 )
 
 func TestNewServiceWithDepsUsesInjectedPorts(t *testing.T) {
+	runParallel(t)
 	reg := executor.NewProfileRegistry()
 	ext := NewWorkbenchExtensionRegistry()
 	ext.Register(ExtensionManifest{ID: "custom.ext", Name: "Custom", Version: "1.0.0"})
 
-	svc := NewServiceWithDeps(Dependencies{
+	svc := newIsolatedTestService(t, Dependencies{
 		Profiles:   reg,
 		Extensions: ext,
 	})

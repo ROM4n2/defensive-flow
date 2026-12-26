@@ -3,6 +3,7 @@ package app
 import "testing"
 
 func TestWorkbenchExtensionRegistryAndOrdering(t *testing.T) {
+	runParallel(t)
 	reg := DefaultWorkbenchExtensionRegistry()
 	reg.Register(ExtensionManifest{
 		ID:      "plugin.terminal-pty",
@@ -16,7 +17,7 @@ func TestWorkbenchExtensionRegistryAndOrdering(t *testing.T) {
 		},
 	})
 
-	svc := NewServiceWithDeps(Dependencies{Extensions: reg})
+	svc := newIsolatedTestService(t, Dependencies{Extensions: reg})
 	cat := svc.ListExtensions()
 	if len(cat.Manifests) != 2 {
 		t.Fatalf("expected 2 manifests, got %d", len(cat.Manifests))

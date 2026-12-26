@@ -29,6 +29,7 @@ func drainDeltaVersions(ch <-chan workflow.StateDeltaEvent, count int, timeout t
 }
 
 func TestSnapshotIsStrictlyReadOnly(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	var builderCalls atomic.Int32
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
@@ -77,6 +78,7 @@ func TestSnapshotIsStrictlyReadOnly(t *testing.T) {
 }
 
 func TestStateVersionMonotonicAcrossMutationsAndRestart(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if err := os.WriteFile(filepath.Join(req.WorkDir, "out.txt"), []byte("ok\n"), 0o600); err != nil {
@@ -127,7 +129,7 @@ func TestStateVersionMonotonicAcrossMutationsAndRestart(t *testing.T) {
 	prevMax := events[len(events)-1].StateVersion
 
 	// 模拟进程重启：新建 Service 实例必须延续持久化 last_state_version 楼层。
-	restarted := NewServiceWithDeps(Dependencies{Sessions: rt, SessionsDir: svc.sessionsDir})
+	restarted := newIsolatedTestService(t, Dependencies{Sessions: rt, SessionsDir: svc.sessionsDir})
 	snapAfterRestart, err := restarted.GetSessionSnapshot(t.Context(), sessionID)
 	if err != nil {
 		t.Fatal(err)
@@ -150,6 +152,7 @@ func TestStateVersionMonotonicAcrossMutationsAndRestart(t *testing.T) {
 }
 
 func TestExecutorExitedSeparateFromAcceptancePassAndStaleAttemptDropped(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if req.OnLifecycle != nil {
@@ -242,6 +245,7 @@ func TestExecutorExitedSeparateFromAcceptancePassAndStaleAttemptDropped(t *testi
 }
 
 func TestSnapshotIncludesIncompatibleSchemaTributary(t *testing.T) {
+	runParallel(t)
 	repo, _ := makeGitRepoFixture(t)
 	svc, _, _ := newIsolatedCatalogService(t)
 	sess, err := svc.CreateSession(t.Context(), CreateSessionRequest{Repo: repo, ProfileID: "opencode-acp"})

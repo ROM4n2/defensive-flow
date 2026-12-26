@@ -28,7 +28,7 @@ func setupReviewFixture(t *testing.T, inv executor.Invoker) (*Service, string, s
 		executor.AgentProfile{ID: "opencode-acp", Label: "OpenCode ACP", Protocol: executor.ProtocolACP, Driver: "acp", Command: "opencode", Roles: []workflow.Role{workflow.RoleReviewer}},
 		executor.AgentProfile{ID: "codex-cli", Label: "Codex CLI", Protocol: executor.ProtocolCLI, Driver: "codex", Command: "codex", Roles: []workflow.Role{workflow.RoleReviewer}},
 	)
-	svc := NewServiceWithDeps(Dependencies{
+	svc := newIsolatedTestService(t, Dependencies{
 		SessionsDir: sessionsDir,
 		Profiles:    profiles,
 		Invoker:     inv,
@@ -60,6 +60,7 @@ func setupReviewFixture(t *testing.T, inv executor.Invoker) (*Service, string, s
 }
 
 func TestRunTributaryReview_StrictReadOnlyIsolatedLogs(t *testing.T) {
+	runParallel(t)
 	var seenWorkDir string
 	inv := &fakeReviewInvoker{
 		fn: func(ctx context.Context, req executor.InvokeRequest) (executor.InvokeResult, error) {
@@ -126,6 +127,7 @@ func TestRunTributaryReview_StrictReadOnlyIsolatedLogs(t *testing.T) {
 }
 
 func TestRunTributaryReview_RefusesUnsupportedCLIDriver(t *testing.T) {
+	runParallel(t)
 	called := false
 	inv := &fakeReviewInvoker{
 		fn: func(context.Context, executor.InvokeRequest) (executor.InvokeResult, error) {
@@ -151,6 +153,7 @@ func TestRunTributaryReview_RefusesUnsupportedCLIDriver(t *testing.T) {
 }
 
 func TestRunTributaryReview_CancelledCleansDetachedCheckout(t *testing.T) {
+	runParallel(t)
 	var seenWorkDir string
 	inv := &fakeReviewInvoker{}
 	svc, sid, tid, headSHA := setupReviewFixture(t, inv)
@@ -182,6 +185,7 @@ func TestRunTributaryReview_CancelledCleansDetachedCheckout(t *testing.T) {
 }
 
 func TestRunTributaryReview_DriftNotMaskedByCancel(t *testing.T) {
+	runParallel(t)
 	inv := &fakeReviewInvoker{}
 	svc, sid, tid, headSHA := setupReviewFixture(t, inv)
 	ctx, cancel := context.WithCancel(context.Background())

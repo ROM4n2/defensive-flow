@@ -8,7 +8,8 @@ import (
 )
 
 func TestRepoDetectorsBuiltInAndCustom(t *testing.T) {
-	svc := NewService()
+	runParallel(t)
+	svc := newIsolatedTestService(t, Dependencies{})
 
 	// Go
 	goDir := t.TempDir()

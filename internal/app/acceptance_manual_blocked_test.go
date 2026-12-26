@@ -13,6 +13,7 @@ import (
 
 // 人工项只能确认完成独立核验后待人工确认的证据，不能解除取消或清理失败的阻断。
 func TestManualConfirmRejectsBlockedAcceptance(t *testing.T) {
+	runParallel(t)
 	for _, scenario := range []string{"cancelled", "cleanup-failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			repo, _ := makeGitRepoFixture(t)
@@ -38,7 +39,7 @@ func TestManualConfirmRejectsBlockedAcceptance(t *testing.T) {
 					t.Fatalf("cancelled verification should record blocked evidence: %v", err)
 				}
 			} else {
-				broken := NewServiceWithDeps(Dependencies{
+				broken := newIsolatedTestService(t, Dependencies{
 					Sessions: rt, SessionsDir: svc.sessionsDir,
 					Proc: &failWorktreeRemoveRunner{base: proc.NewOSRunner()},
 				})

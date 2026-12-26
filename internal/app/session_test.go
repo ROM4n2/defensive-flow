@@ -82,11 +82,8 @@ func (f *fakeSessionRuntime) Status(key string) executor.SessionStatus {
 
 func newSessionTestService(t *testing.T, rt executor.SessionRuntime) (*Service, string) {
 	t.Helper()
-	base := t.TempDir()
-	t.Setenv("DFS_FLOW_CONFIG_DIR", filepath.Join(base, "config"))
-	t.Setenv("DFS_FLOW_RUNS_DIR", filepath.Join(base, "runs"))
-	sessDir := filepath.Join(base, "sessions")
-	svc := NewServiceWithDeps(Dependencies{
+	sessDir := filepath.Join(t.TempDir(), "sessions")
+	svc := newIsolatedTestService(t, Dependencies{
 		Sessions:    rt,
 		SessionsDir: sessDir,
 	})
@@ -94,6 +91,7 @@ func newSessionTestService(t *testing.T, rt executor.SessionRuntime) (*Service, 
 }
 
 func TestSessionCreateMultiTurnPersistAndReload(t *testing.T) {
+	runParallel(t)
 	repo, _, _ := makeRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if req.OnEvent != nil {
@@ -153,6 +151,7 @@ func TestSessionCreateMultiTurnPersistAndReload(t *testing.T) {
 }
 
 func TestSessionProfileSwitchPreservesHistory(t *testing.T) {
+	runParallel(t)
 	repo, _, _ := makeRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		return executor.InvokeResult{Text: "reply-from-" + req.Profile.ID, SessionID: "sid-" + req.Profile.ID}, nil
@@ -189,6 +188,7 @@ func TestSessionProfileSwitchPreservesHistory(t *testing.T) {
 }
 
 func TestSessionCancelledTurnPersistsPartialAndStaysValid(t *testing.T) {
+	runParallel(t)
 	repo, _, _ := makeRepoFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	rt := newFakeSessionRuntime(func(turnCtx context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
@@ -221,6 +221,7 @@ func TestSessionCancelledTurnPersistsPartialAndStaysValid(t *testing.T) {
 }
 
 func TestSessionDeleteClosesRuntimeAndRemovesDir(t *testing.T) {
+	runParallel(t)
 	repo, _, _ := makeRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, _ executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		return executor.InvokeResult{Text: "ok"}, nil
