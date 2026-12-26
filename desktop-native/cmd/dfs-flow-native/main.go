@@ -28,7 +28,15 @@ type selfTestReport struct {
 }
 
 func runSelfTest(sh *views.WorkbenchShell, started time.Time, out, errOut io.Writer) int {
-	tt := ui.NewTester(sh.Render, 1280, 860)
+	return runSelfTestWithPost(sh, nil, started, out, errOut)
+}
+
+func runSelfTestWithPost(sh *views.WorkbenchShell, wrap func(func()), started time.Time, out, errOut io.Writer) int {
+	render := sh.Render
+	if wrap != nil {
+		render = func() { wrap(sh.Render) }
+	}
+	tt := ui.NewTester(render, 1280, 860)
 	defer tt.Close()
 
 	tt.SetScale(1.5)
@@ -37,7 +45,9 @@ func runSelfTest(sh *views.WorkbenchShell, started time.Time, out, errOut io.Wri
 
 	untracked := tt.Untracked()
 	owned := tt.OwnedWrites()
-	ok := len(untracked) == 0 && len(owned) == 0 && tt.HasText("dfs-flow") && tt.HasText("运行中支流")
+	ok := len(untracked) == 0 && len(owned) == 0 &&
+		tt.HasText("dfs-flow") && tt.HasText("运行中支流") &&
+		tt.HasText("改动 Diff") && tt.HasText("L2 · 需主河道共议")
 	rep := selfTestReport{
 		OK:           ok,
 		StateVersion: sh.State().Snapshot.Peek().StateVersion,
@@ -85,12 +95,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "seed self-test state failed: %v\n", err)
 			return 1
 		}
-		w := newRuntimeWiring(st, &closeGuard{}, func(fn func()) { fn() })
+		w := newRuntimeWiring(st, &closeGuard{}, func(fn func()) {})
 		w.setTargetSession("sess-selftest")
 		w.ctrl = controller.NewWorkbenchController(svc, w.callbacks(nil))
 		defer w.close()
 		sh := views.NewWorkbenchShell(st, w.actions())
-		return runSelfTest(sh, started, stdout, stderr)
+		var postOnce sync.Once
+		return runSelfTestWithPost(sh, func(fn func()) {
+			postOnce.Do(func() {
+				if ctx := ui.Current(); ctx != nil {
+					w.setPost(ctx.Post)
+				}
+			})
+			fn()
+		}, started, stdout, stderr)
 	}
 
 	svc := app.NewService()
@@ -98,12 +116,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var winRef atomic.Pointer[mygo.Window]
 	guard := &closeGuard{}
 	w := newRuntimeWiring(st, guard, nil)
+	w.copyTextFn = mygo.Clipboard.WriteText
 
 	w.ctrl = controller.NewWorkbenchController(svc, w.callbacks(func(title string) (string, error) {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:    winRef.Load(),
 			Title:     title,
 			Directory: true,
+		})
+		if err != nil || len(paths) == 0 {
+			return "", err
+		}
+		return paths[0], nil
+	}, func(title string) (string, error) {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent: winRef.Load(),
+			Title:  title,
+			Filters: []mygo.FileFilter{
+				{Name: "JSON 交接信封", Extensions: []string{"json"}},
+			},
 		})
 		if err != nil || len(paths) == 0 {
 			return "", err
@@ -131,6 +162,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 				_, _ = w.ctrl.RefreshProjects("")
 				_, _ = w.ctrl.RefreshSessions("")
 				_ = w.ctrl.ProbeAgents()
+				cat := w.ctrl.ListExtensions()
+				w.post(func() { st.Inspector.Panels.Set(cat.Panels) })
 			})
 		})
 		sh.Render()

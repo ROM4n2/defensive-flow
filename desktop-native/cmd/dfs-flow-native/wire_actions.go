@@ -7,45 +7,7 @@ import (
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/views"
 	"github.com/ROM4n2/defensive-flow/internal/app"
-	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
-
-func (w *runtimeWiring) emptySnapshot() workflow.SessionSnapshot {
-	return workflow.SessionSnapshot{
-		SchemaVersion:  workflow.SnapshotSchemaVersion,
-		MainPhase:      workflow.PhaseIdle,
-		Tributaries:    []workflow.TributarySnapshot{},
-		PendingActions: []workflow.PendingAction{},
-	}
-}
-
-func (w *runtimeWiring) resetPerSessionUI(lane string) {
-	w.st.ActiveLane.Set(lane)
-	w.st.TributaryViews.Set(map[string]app.TributaryView{})
-	w.st.DraftTrib.Set("")
-	w.st.DraftByTrib.Set(map[string]string{})
-	w.st.CompletionDismissed.Set(false)
-	w.st.CompletionIdx.Set(0)
-	w.st.Snapshot.Set(w.emptySnapshot())
-	w.st.ResetChatScroll()
-}
-
-func (w *runtimeWiring) sendMainAsync(sessionID, msg, override string) {
-	w.st.SetMainSending(sessionID, true)
-	w.st.SetOptimisticMain(sessionID, msg)
-	w.runAsync(func() {
-		defer w.post(func() {
-			w.st.SetMainSending(sessionID, false)
-			w.st.SetOptimisticMain(sessionID, "")
-		})
-		_, err := w.ctrl.SendSessionMessage(app.SendSessionMessageRequest{
-			SessionID: sessionID, Message: msg, OverrideProfile: override,
-		})
-		if err == nil {
-			_, _ = w.ctrl.RefreshSessions("")
-		}
-	})
-}
 
 func (w *runtimeWiring) actions() views.Actions {
 	return views.Actions{
@@ -62,10 +24,15 @@ func (w *runtimeWiring) actions() views.Actions {
 					if !w.isCurrentSeq(seq) || w.projectSeq.Load() != pSeq {
 						return
 					}
+					if !strings.EqualFold(w.st.SelectedRepo.Peek(), cp.Repo) || !strings.EqualFold(w.st.Inspector.FilesRepo.Peek(), cp.Repo) {
+						w.resetInspectorForRepo(cp.Repo)
+					}
 					w.st.SelectedRepo.Set(cp.Repo)
 					w.st.ProjectInfo.Set(&cp)
 					w.st.ActiveSession.Set(nil)
 					w.resetPerSessionUI("main")
+					w.loadGraphAsync(cp.Repo)
+					w.loadWTDiffAsync(cp.Repo)
 				})
 			})
 		},
@@ -84,6 +51,9 @@ func (w *runtimeWiring) actions() views.Actions {
 			w.st.ProjectInfo.Set(nil)
 			w.st.ActiveSession.Set(nil)
 			w.resetPerSessionUI("main")
+			w.resetInspectorForRepo(repo)
+			w.loadGraphAsync(repo)
+			w.loadWTDiffAsync(repo)
 			w.runAsync(func() {
 				info, err := w.ctrl.InspectProject(repo)
 				if err != nil || w.projectSeq.Load() != pSeq {
@@ -107,6 +77,7 @@ func (w *runtimeWiring) actions() views.Actions {
 						w.projectSeq.Add(1)
 						w.st.SelectedRepo.Set("")
 						w.st.ProjectInfo.Set(nil)
+						w.resetInspectorForRepo("")
 					}
 				})
 			})
@@ -127,10 +98,17 @@ func (w *runtimeWiring) actions() views.Actions {
 						if !w.isCurrentSeq(seq) {
 							return
 						}
+						if !strings.EqualFold(w.st.SelectedRepo.Peek(), cp.Session.Repo) || !strings.EqualFold(w.st.Inspector.FilesRepo.Peek(), cp.Session.Repo) {
+							w.projectSeq.Add(1)
+							w.st.ProjectInfo.Set(nil)
+							w.resetInspectorForRepo(cp.Session.Repo)
+						}
 						w.st.SelectedRepo.Set(cp.Session.Repo)
 						w.st.SelectedProfile.Set(cp.Session.ProfileID)
 						w.st.ActiveSession.Set(&cp)
 						w.resetPerSessionUI("main")
+						w.loadGraphAsync(cp.Session.Repo)
+						w.loadWTDiffAsync(cp.Session.Repo)
 					})
 				}
 				_, _ = w.ctrl.RefreshSessions("")
@@ -159,9 +137,16 @@ func (w *runtimeWiring) actions() views.Actions {
 					if !w.isCurrentSeq(seq) {
 						return
 					}
+					if !strings.EqualFold(w.st.SelectedRepo.Peek(), cp.Session.Repo) || !strings.EqualFold(w.st.Inspector.FilesRepo.Peek(), cp.Session.Repo) {
+						w.projectSeq.Add(1)
+						w.st.ProjectInfo.Set(nil)
+						w.resetInspectorForRepo(cp.Session.Repo)
+					}
 					w.st.SelectedRepo.Set(cp.Session.Repo)
 					w.st.SelectedProfile.Set(cp.Session.ProfileID)
 					w.st.ActiveSession.Set(&cp)
+					w.loadGraphAsync(cp.Session.Repo)
+					w.loadWTDiffAsync(cp.Session.Repo)
 				})
 				if w.isCurrentSeq(seq) {
 					_, _ = w.ctrl.LoadSessionSnapshot(sessionID)
@@ -173,6 +158,7 @@ func (w *runtimeWiring) actions() views.Actions {
 				if err := w.ctrl.DeleteSession(sessionID); err != nil {
 					return
 				}
+				w.post(func() { w.st.Delivery.PruneSessionQuotes(sessionID) })
 				if seq, cleared := w.clearTargetIfMatch(sessionID); cleared {
 					w.post(func() {
 						if w.isCurrentSeq(seq) {
@@ -215,6 +201,9 @@ func (w *runtimeWiring) actions() views.Actions {
 				})
 				if err != nil {
 					w.post(func() {
+						if w.targetSession() != sid {
+							return
+						}
 						w.st.BranchTitle.Set(title)
 						w.st.BranchBrief.Set(brief)
 						w.st.ShowBranchDrawer.Set(true)
@@ -230,7 +219,13 @@ func (w *runtimeWiring) actions() views.Actions {
 				return
 			}
 			sid := cur.Session.ID
-			w.runAsync(func() { _, _ = w.ctrl.InspectTributary(sid, laneID) })
+			repo := cur.Session.Repo
+			w.runAsync(func() {
+				tv, err := w.ctrl.InspectTributary(sid, laneID)
+				if err == nil && tv.Tributary.BaseSHA != "" && tv.Tributary.LatestCommitSHA != "" {
+					w.syncCompareDiffSilently(repo, tv.Tributary.BaseSHA, tv.Tributary.LatestCommitSHA)
+				}
+			})
 		},
 		OnSendTrib: func(tribID, msg string) {
 			cur := w.st.ActiveSession.Peek()
@@ -321,5 +316,7 @@ func (w *runtimeWiring) actions() views.Actions {
 		OnCancelClose: func() {
 			w.guard.cancelWait()
 		},
+		InspectorActions: w.inspectorActions(),
+		DeliveryActions:  w.deliveryActions(),
 	}
 }

@@ -25,10 +25,19 @@ type fakeBackend struct {
 	resyncGate   chan struct{}
 	resyncFn     func(ctx context.Context, sessionID string) (workflow.SessionSnapshot, error)
 	sendMsgFn    func(ctx context.Context, req app.SendSessionMessageRequest) (app.SendSessionMessageResult, error)
-	startTribFn  func(ctx context.Context, req app.StartTributaryRequest) (app.StartTributaryResult, error)
-	startTribHit atomic.Int32
-	updatePropFn func(sessionID, messageID, proposalID, status, tribID string) (app.SessionView, error)
-	closed       atomic.Int32
+	startTribFn     func(ctx context.Context, req app.StartTributaryRequest) (app.StartTributaryResult, error)
+	startTribHit    atomic.Int32
+	updatePropFn    func(sessionID, messageID, proposalID, status, tribID string) (app.SessionView, error)
+	wtDiffFn        func(ctx context.Context, req app.WorkingTreeDiffRequest) (app.WorkingTreeDiffResult, error)
+	discardFn       func(ctx context.Context, req app.DiscardWorkingTreeFileRequest) error
+	extFn           func() app.ExtensionCatalog
+	verifyTribFn    func(ctx context.Context, req app.RunTributaryVerifyRequest) (app.RunTributaryVerifyResult, error)
+	verifyAcceptFn  func(ctx context.Context, req app.VerifyTributaryAcceptanceRequest) (app.AcceptanceView, error)
+	resolveGuardFn  func(ctx context.Context, req app.ResolveGuardApprovalRequest) (app.GuardStateView, error)
+	claimFn         func(ctx context.Context, req app.ClaimRecoveredCandidateRequest) (app.ReconcileTributaryResult, error)
+	abandonFn       func(ctx context.Context, req app.AbandonUnconfirmedAttemptRequest) (app.ReconcileTributaryResult, error)
+	acceptHandoffFn func(ctx context.Context, req app.AcceptHandoffRequest) (app.AcceptHandoffResult, error)
+	closed          atomic.Int32
 }
 
 func newFakeBackend() *fakeBackend {
@@ -123,7 +132,10 @@ func (f *fakeBackend) SendTributaryMessage(context.Context, app.SendTributaryMes
 
 func (f *fakeBackend) CancelTributaryTurn(string, string) bool { return false }
 
-func (f *fakeBackend) RunTributaryVerify(context.Context, app.RunTributaryVerifyRequest) (app.RunTributaryVerifyResult, error) {
+func (f *fakeBackend) RunTributaryVerify(ctx context.Context, req app.RunTributaryVerifyRequest) (app.RunTributaryVerifyResult, error) {
+	if f.verifyTribFn != nil {
+		return f.verifyTribFn(ctx, req)
+	}
 	return app.RunTributaryVerifyResult{}, nil
 }
 

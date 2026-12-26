@@ -1,7 +1,6 @@
 package views
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
@@ -11,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-func (sh *WorkbenchShell) renderHistoryMessage(m app.SessionMessage, fallbackProfile string, builderIDs []string, defaultWorker string) {
+func (sh *WorkbenchShell) renderHistoryMessage(sessionID, laneID string, m app.SessionMessage, fallbackProfile string, builderIDs []string, defaultWorker string) {
 	isUser := m.Sender == "user"
 	who := fallbackProfile
 	if isUser {
@@ -64,17 +63,18 @@ func (sh *WorkbenchShell) renderHistoryMessage(m app.SessionMessage, fallbackPro
 				sh.renderBranchProposalCards(m.ID, m.BranchProposals, builderIDs, defaultWorker)
 			}
 			if m.Confluence != nil {
-				ui.Badge(fmt.Sprintf("汇流卡 · %s · %s（详情在 Wave M2 开放）", m.Confluence.Tier, m.Confluence.Title))
+				sh.renderConfluenceCard(sessionID, *m.Confluence)
 			}
 			if m.WorkerResult != nil {
-				ui.Badge(fmt.Sprintf("Worker 结果 · %s（%d 文件）", m.WorkerResult.ProfileID, len(m.WorkerResult.Files)))
+				tribID := ""
+				if laneID != "main" {
+					tribID = laneID
+				}
+				sh.renderWorkerResultCard(tribID, *m.WorkerResult)
 			}
 			if m.VerifyResult != nil {
-				lbl := "验证未通过"
-				if m.VerifyResult.Passed {
-					lbl = "验证通过"
-				}
-				ui.Badge(lbl)
+				curSHA := currentCandidateSHAForLane(sh.state, sessionID, laneID)
+				sh.renderVerifyResultCard(m.ID, *m.VerifyResult, curSHA)
 			}
 		})
 	})

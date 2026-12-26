@@ -114,11 +114,14 @@ func (sh *WorkbenchShell) renderProjectHomeHeader(repo string) {
 					}
 				}
 			})
-			ui.Button("终端").Tooltip("在外部终端打开仓库").OnClick(func() {
-				if sh.actions.OnOpenTerminal != nil {
-					sh.actions.OnOpenTerminal(repo)
-				}
-			}).Style(s.Padding(4, 10))
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Button("终端").Tooltip("在外部终端打开仓库").OnClick(func() {
+					if sh.actions.OnOpenTerminal != nil {
+						sh.actions.OnOpenTerminal(repo)
+					}
+				}).Style(s.Padding(4, 10))
+				sh.inspectorToggleButton()
+			})
 		})
 	})
 }

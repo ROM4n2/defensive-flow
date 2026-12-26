@@ -46,9 +46,11 @@ type Actions struct {
 	OnConfirmClose    func()
 	OnCancelClose     func()
 	OnPlaceholder     func(feature string)
+	InspectorActions
+	DeliveryActions
 }
 
-// UIState 集中持有 Wave M1 原生桌面视图的全部响应式信号与滚动/Markdown 状态。
+// UIState 集中持有 Wave M1/M2 原生桌面视图的全部响应式信号与滚动/Markdown 状态。
 type UIState struct {
 	Projects         *ui.Signal[[]app.ProjectGroup]
 	Sessions         *ui.Signal[[]app.SessionSummary]
@@ -96,6 +98,8 @@ type UIState struct {
 
 	MDOptions  markdown.Options
 	ChatScroll *ui.ScrollState
+	Inspector  *InspectorState
+	Delivery   *DeliveryState
 }
 
 // NewUIState 创建初始化完备的 UIState 实例。
@@ -146,6 +150,8 @@ func NewUIState() *UIState {
 			PendingActions: []workflow.PendingAction{},
 		}, nil),
 		ChatScroll: ui.NewScrollState(),
+		Inspector:  NewInspectorState(),
+		Delivery:   NewDeliveryState(),
 	}
 }
 

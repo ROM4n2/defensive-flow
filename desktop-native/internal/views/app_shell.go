@@ -38,6 +38,10 @@ func (sh *WorkbenchShell) Render() {
 			Style(s.Grow(1), s.Width(s.Fill))
 	})
 
+	sh.renderAcceptanceDrawer()
+	sh.renderHandoffMenuDialog()
+	sh.renderHandoffPreviewModal()
+
 	var buttonHandled bool
 	ui.AlertDialog(
 		sh.state.CloseConfirmOpen,
@@ -119,18 +123,36 @@ func (sh *WorkbenchShell) renderTopBanners() {
 }
 
 func (sh *WorkbenchShell) renderCenterPane() {
-	// 仅在活跃会话 ID 真正变更时切换 ProjectHome / ChatPane，避免后台刷新摧毁输入框与流式气泡。
-	ui.DynamicOn(func() string {
-		sv := sh.state.ActiveSession.Get()
-		if sv == nil {
-			return ""
-		}
-		return sv.Session.ID
-	}, func(sessionID string) {
-		if sessionID == "" {
-			sh.renderProjectHome()
+	insp := sh.state.Inspector
+	renderCenter := func() {
+		// 仅在活跃会话 ID 真正变更时切换 ProjectHome / ChatPane，避免后台刷新摧毁输入框与流式气泡。
+		ui.DynamicOn(func() string {
+			sv := sh.state.ActiveSession.Get()
+			if sv == nil {
+				return ""
+			}
+			return sv.Session.ID
+		}, func(sessionID string) {
+			if sessionID == "" {
+				sh.renderProjectHome()
+				return
+			}
+			sh.renderChatPane(sessionID)
+		})
+	}
+
+	ui.DynamicOn(func() bool {
+		return insp.Maximized.Get() && !insp.Collapsed.Get()
+	}, func(maxed bool) {
+		if maxed {
+			sh.renderRightInspector()
 			return
 		}
-		sh.renderChatPane(sessionID)
+		ui.Split(insp.Width, renderCenter, sh.renderRightInspector).
+			Second().
+			Collapsed(insp.Collapsed).
+			Limits(ui.SplitLimits{SecondMin: 280, SecondMax: 920}).
+			Reset(430).
+			Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
 	})
 }

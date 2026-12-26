@@ -11,33 +11,6 @@ import (
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
-// Backend 收窄桌面控制器依赖的 L2 app.Service 端口，严禁穿透 L1 叶子包。
-type Backend interface {
-	ListProjects(ctx context.Context, repoFilter string) (app.ListProjectsResult, error)
-	AddProject(ctx context.Context, repoPath string) (app.ProjectInfo, error)
-	RemoveProject(repoPath string) (app.WorkbenchSettings, error)
-	InspectProject(ctx context.Context, repoPath string) (app.ProjectInfo, error)
-	GetSettings() (app.WorkbenchSettings, error)
-	ProbeAgents(ctx context.Context) []app.AgentAvailability
-	CreateSession(ctx context.Context, req app.CreateSessionRequest) (app.SessionView, error)
-	ListSessions(repoFilter string) (app.ListSessionsResult, error)
-	InspectSession(sessionID string) (app.SessionView, error)
-	SendSessionMessage(ctx context.Context, req app.SendSessionMessageRequest) (app.SendSessionMessageResult, error)
-	CancelSessionTurn(sessionID string) bool
-	DeleteSession(ctx context.Context, sessionID string) error
-	CloseSessions(ctx context.Context)
-	StartTributary(ctx context.Context, req app.StartTributaryRequest) (app.StartTributaryResult, error)
-	InspectTributary(sessionID, tribID string) (app.TributaryView, error)
-	SendTributaryMessage(ctx context.Context, req app.SendTributaryMessageRequest) (app.SendTributaryMessageResult, error)
-	CancelTributaryTurn(sessionID, tribID string) bool
-	RunTributaryVerify(ctx context.Context, req app.RunTributaryVerifyRequest) (app.RunTributaryVerifyResult, error)
-	AbsorbTributaryToMain(sessionID, tribID string) (app.AbsorbTributaryResult, error)
-	UpdateBranchProposalStatus(sessionID, messageID, proposalID, status, tribID string) (app.SessionView, error)
-	GetSessionSnapshot(ctx context.Context, sessionID string) (workflow.SessionSnapshot, error)
-	SubscribeStateEvents(sessionID string) (<-chan workflow.StateDeltaEvent, func())
-	OpenWorktreeTerminal(ctx context.Context, req app.OpenTerminalRequest) (app.TerminalLaunchResult, error)
-}
-
 // LaneStreamState 聚合单条泳道（主河道或具体支流）当前流式轮次的瞬态输出。
 type LaneStreamState struct {
 	SessionID string
@@ -64,24 +37,26 @@ type ControllerCallbacks struct {
 	OnError            func(*app.AppError)
 	OnNotice           func(string)
 	PickDirectory      func(title string) (string, error)
+	PickEnvelopeFile   func(title string) (string, error)
 }
 
 // WorkbenchController 是零 UI 依赖的无头桌面控制器，统一编排会话、支流与权威快照同步。
 type WorkbenchController struct {
-	svc            Backend
-	steps          *StepTracker
-	cb             ControllerCallbacks
-	mu             sync.Mutex
-	closed         bool
-	ctx            context.Context
-	cancel         context.CancelFunc
-	stopCh         chan struct{}
-	closeOnce      sync.Once
-	wg             sync.WaitGroup
+	svc              Backend
+	steps            *StepTracker
+	cb               ControllerCallbacks
+	mu               sync.Mutex
+	closed           bool
+	ctx              context.Context
+	cancel           context.CancelFunc
+	stopCh           chan struct{}
+	closeOnce        sync.Once
+	wg               sync.WaitGroup
 	stateSubs        map[string]func()
 	snapshots        map[string]workflow.SessionSnapshot
 	resyncInFlight   map[string]bool
 	proposalInFlight map[string]bool
+	discardInFlight  map[string]bool
 	streams          map[string]*LaneStreamState
 }
 
@@ -102,6 +77,7 @@ func NewWorkbenchController(svc Backend, cb ControllerCallbacks) *WorkbenchContr
 		snapshots:        make(map[string]workflow.SessionSnapshot),
 		resyncInFlight:   make(map[string]bool),
 		proposalInFlight: make(map[string]bool),
+		discardInFlight:  make(map[string]bool),
 		streams:          make(map[string]*LaneStreamState),
 	}
 }

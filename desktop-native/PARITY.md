@@ -7,8 +7,8 @@
 ## 核销汇总
 
 - **Wave M0（底座与护栏前置）**：5 / 5（已合入 `main @ 67590f3`）
-- **Wave M1（主河道与会话核心闭环）**：9 / 9（本分支 `feat/adr0014-wave-m1-main-river-core`）
-- **Wave M2（检查器、Diff、独立验收、交接与 `#11`）**：0 / 13
+- **Wave M1（主河道与会话核心闭环）**：9 / 9（已合入 `main @ 25864b5`）
+- **Wave M2（检查器、Diff、独立验收、交接与 `#11`）**：13 / 13（本分支 `feat/adr0014-wave-m2-inspector-delivery`）
 - **Wave M3（Agent 诊断 `#26`、命令面板、设置与发布打包）**：0 / 7
 - **Wave M4（Wails 整块退场与 Windows 真窗 HITL 门禁）**：0 / 9
 
@@ -36,21 +36,23 @@
 - [x] `BranchProposalCards`（协调者提案确认派发与忽略）。
 - [x] 窗口关闭确认与优雅清理（对齐 `desktop/main.go`：有活动步骤时弹出确认「继续等待 / 中止并关闭」，调用 `CancelAllAndWait` 与幂等 `CloseSessions`）。
 
-## Wave M2：检查器、Diff、独立验收、交接与 `#11`
+## Wave M2：检查器、Diff、独立验收、交接与 `#11`（13 / 13）
 
-- [ ] `RightInspector`（可拖拽分栏与 `ui.Segmented` 标签切换）。
-- [ ] `DiffViewerTab`（`editor.DiffView` `Split`⇄`Unified`、PR 式对比、单文件安全回滚）。
-- [ ] `GitGraphTab`（提交图浏览与基线/候选 SHA 对照）。
-- [ ] `FilesSummaryTab`（改动文件列表、统计与跳转）。
-- [ ] `MarkdownViewerEditor`（文档只读预览与基础编辑）。
-- [ ] `ConfluenceCardView` / `SessionResultCards`（L0/L1/L2 分级汇流卡、验证结果卡、派工结果卡，严守 `ExecutorExited != AcceptancePassed`）。
-- [ ] `AcceptanceSpecCard`（规约确认与版本化展示）。
-- [ ] `AcceptanceEvidenceDrawer`（L1 逐条证据清单与 L2 有界命令日志/产物深钻；**含万行日志组件最终选型**：只读 `editor` 多行拖选 vs 可选虚拟列表）。
-- [ ] `HandoffPreviewModal` / `TributaryHandoffAction`（跨 Agent 可移植交接预览、风险标与人工确认接收）。
-- [ ] `GuardApprovalBanner`（严格守卫审批放行/拒绝，绑定 `attempt_id` 与 `policy_version`）。
-- [ ] `RecoveryActionBanner`（异常恢复现场确认认领/放弃，不兼容 `schema_version` 只读告警）。
-- [ ] 权威快照调和接线（直连 L0 `workflow.ApplyStateDelta`、缺口自动只读重同步、候选 SHA 变动作废旧审批、零自动合并）。
-- [ ] **`FLOW-C1 / #11`**：Diff / 证据引用到协调者草稿（直接在原生 UI 落地，不在 Wails 上返工）。
+> 万行日志组件最终选型已定：采纳 MyGo `v1.0.0-beta.16` 内置只读 **`editor.View`**（`ReadOnly: true, LineNumbers: LineNumbersOn, NoFolding: true`），原生百万行虚拟化、多行拖选、`Ctrl+C`、`Find()` 与 `SelectedText()`/`Buffer.Pos()` 行号提取，规避 `#1471`。Windows 真窗交互与 DPI 手感归入 Wave M4 HITL 统一核验。
+
+- [x] `RightInspector`（可拖拽分栏 `ui.Split(...).Second().Collapsed(...)`、最大化隐藏中栏、`ui.Segmented` 标签切换）。
+- [x] `DiffViewerTab`（`editor.DiffView` `Split`⇄`Unified`、PR 式对比、单文件安全回滚二次确认）。
+- [x] `GitGraphTab`（虚拟化 `ui.List` 提交图、懒加载详情、精确路径补丁过滤与基线/候选 SHA 对照）。
+- [x] `FilesSummaryTab`（懒展开目录树、递归搜索、多 Tab 切换、切仓库清空缓存、只读 `editor.View` 代码与图片预览）。
+- [x] `MarkdownViewerEditor`（YAML frontmatter 折叠、`preview`/`split`/`source` 三态、`truncated` 强制只读、`Ctrl+S` 与未保存脏改动确认）。
+- [x] `ConfluenceCardView` / `SessionResultCards`（L0/L1/L2 分级汇流卡、验证结果卡含历史结果标注、派工结果卡，严守 `ExecutorExited != AcceptancePassed` 与零自动合并）。
+- [x] `AcceptanceSpecCard`（规约确认与版本化展示、5 桶计数、历史版本只读禁用人工确认）。
+- [x] `AcceptanceEvidenceDrawer`（L1 逐条证据清单与 L2 只读 `editor.View` 万行命令日志/`Find()`/产物深钻，忙碌时锁定防 `Escape` 关闭）。
+- [x] `HandoffPreviewModal` / `TributaryHandoffAction`（跨 Agent 可移植交接导出/离线 JSON `mygo.Dialog.Open`/预览、10 类风险色阶、覆盖接收执行器重置确认与忙碌锁定）。
+- [x] `GuardApprovalBanner`（严格守卫审批放行/拒绝，绑定 `attempt_id` 与 `policy_version`，候选变更自动作废旧项）。
+- [x] `RecoveryActionBanner`（异常恢复现场双状态徽章、折叠 Git 事实、不兼容 `schema_version` / 损坏记录严格只读告警）。
+- [x] 权威快照调和接线（直连 L0 `workflow.ApplyStateDelta`、缺口自动只读重同步、候选 SHA 变动作废旧审批、零自动合并）。
+- [x] **`FLOW-C1 / #11`**：Diff / 日志 / 验证输出有界引用到草稿（`1,200` 字符 / `24` 行上限、保留用户输入、绝不自动发送、候选推进标 **`旧候选`**；已在原生 UI 落地）。
 
 ## Wave M3：Agent 诊断 `#26`、命令面板、设置与发布打包
 

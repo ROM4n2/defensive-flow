@@ -186,9 +186,28 @@ func (c *WorkbenchController) CancelTributaryTurn(sessionID, tribID string) bool
 	return c.svc.CancelTributaryTurn(sessionID, tribID) || cancelled
 }
 
-// RunTributaryVerify 在指定支流的隔离 Worktree 上按需运行测试或验证命令。
+// RunTributaryVerify 在指定支流的隔离 Worktree 上按需运行测试或验证命令（纳入 StepTracker）。
 func (c *WorkbenchController) RunTributaryVerify(req app.RunTributaryVerifyRequest) (app.RunTributaryVerifyResult, error) {
-	res, err := c.svc.RunTributaryVerify(c.ctx, req)
+	if c.isClosed() {
+		return app.RunTributaryVerifyResult{}, toAppError("executor", context.Canceled)
+	}
+	key := TributaryKey(req.SessionID, req.TributaryID) + ":verify"
+	ctx, _, done, ok := c.steps.Start(key)
+	if !ok {
+		if c.isClosed() {
+			return app.RunTributaryVerifyResult{}, toAppError("executor", context.Canceled)
+		}
+		ae := app.NormalizeAppError(&app.AppError{
+			Code:      "run_locked",
+			Message:   "当前支流验证正在运行中，请勿重复触发",
+			Retryable: true,
+		})
+		c.emitErr(ae)
+		return app.RunTributaryVerifyResult{}, ae
+	}
+	defer done()
+
+	res, err := c.svc.RunTributaryVerify(ctx, req)
 	if err != nil {
 		ae := toAppError("verify", err)
 		c.emitErr(ae)

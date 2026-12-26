@@ -1,0 +1,160 @@
+package views
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
+	"github.com/egoist/mygo/ui/editor"
+)
+
+func splitPatchByFile(patch string) map[string]editor.FilePatch {
+	out := make(map[string]editor.FilePatch)
+	if strings.TrimSpace(patch) == "" {
+		return out
+	}
+	parsed, err := editor.ParsePatch(patch)
+	if err != nil {
+		return out
+	}
+	for _, fp := range parsed {
+		key := strings.TrimSpace(fp.NewName)
+		if key == "" {
+			key = strings.TrimSpace(fp.OldName)
+		}
+		if key != "" {
+			out[key] = fp
+		}
+	}
+	return out
+}
+
+// filterPatchByExactFile 使用 editor.ParsePatch 精确路径匹配，严防 foo.ts 误混入 foo.tsx。
+func filterPatchByExactFile(patch, filePath string) string {
+	target := strings.TrimSpace(filePath)
+	if strings.TrimSpace(patch) == "" || target == "" {
+		return patch
+	}
+	parsed, err := editor.ParsePatch(patch)
+	if err != nil {
+		return ""
+	}
+	for _, fp := range parsed {
+		if fp.NewName == target || fp.OldName == target {
+			return fp.Format()
+		}
+	}
+	return ""
+}
+
+func diffStatusBadge(status string, untracked bool) string {
+	if untracked || status == "?" {
+		return "?"
+	}
+	s := strings.ToUpper(strings.TrimSpace(status))
+	switch {
+	case strings.HasPrefix(s, "A"):
+		return "A"
+	case strings.HasPrefix(s, "D"):
+		return "D"
+	case strings.HasPrefix(s, "R"):
+		return "R"
+	default:
+		return "M"
+	}
+}
+
+func patchEstimatedHeight(fp editor.FilePatch) float32 {
+	lines := 0
+	for _, h := range fp.Hunks {
+		lines += len(h.Lines) + 1
+	}
+	h := float32(lines)*20 + 42
+	if h < 140 {
+		h = 140
+	}
+	if h > 420 {
+		h = 420
+	}
+	return h
+}
+
+func buildDiffQuote(filePath, candidateSHA string, fp editor.FilePatch, sel editor.DiffLineRange, hasSel bool) controller.EvidenceQuote {
+	side := "new"
+	if hasSel && sel.Side == editor.DiffOld {
+		side = "old"
+	}
+	var snippetLines []string
+	startLine, endLine := 0, 0
+	// MyGo editor.DiffState.SetPatch 构造 0-based 合成缓冲：SelectedLines/OnGutterButton 返回 0-based 合成行号。
+	oldBuf, newBuf := 0, 0
+	for _, h := range fp.Hunks {
+		oldLn := h.OldStart
+		newLn := h.NewStart
+		for _, ln := range h.Lines {
+			if ln == "" || strings.HasPrefix(ln, "\\") {
+				continue
+			}
+			prefix := byte(' ')
+			if len(ln) > 0 {
+				prefix = ln[0]
+			}
+			if hasSel {
+				match := false
+				matchedFileLn := 0
+				if sel.Side == editor.DiffOld && (prefix == ' ' || prefix == '-') {
+					match = oldBuf >= sel.Start && oldBuf <= sel.End
+					matchedFileLn = oldLn
+				} else if sel.Side != editor.DiffOld && (prefix == ' ' || prefix == '+') {
+					match = newBuf >= sel.Start && newBuf <= sel.End
+					matchedFileLn = newLn
+				}
+				if match {
+					snippetLines = append(snippetLines, ln)
+					if startLine == 0 || matchedFileLn < startLine {
+						startLine = matchedFileLn
+					}
+					if matchedFileLn > endLine {
+						endLine = matchedFileLn
+					}
+				}
+			} else {
+				snippetLines = append(snippetLines, ln)
+			}
+			switch prefix {
+			case '-':
+				oldLn++
+				oldBuf++
+			case '+':
+				newLn++
+				newBuf++
+			default:
+				oldLn++
+				newLn++
+				oldBuf++
+				newBuf++
+			}
+		}
+	}
+	if !hasSel && len(fp.Hunks) > 0 {
+		startLine = fp.Hunks[0].NewStart
+		if startLine <= 0 {
+			startLine = fp.Hunks[0].OldStart
+		}
+		if len(snippetLines) > controller.MaxQuoteLines {
+			endLine = startLine + controller.MaxQuoteLines - 1
+		} else if len(snippetLines) > 0 {
+			endLine = startLine + len(snippetLines) - 1
+		}
+	}
+	return controller.EvidenceQuote{
+		ID:           fmt.Sprintf("diff:%s:%s:%s:%d-%d", filePath, side, controller.ShortQuoteSHA(candidateSHA), startLine, endLine),
+		Source:       controller.QuoteSourceDiff,
+		Path:         filePath,
+		Side:         side,
+		StartLine:    startLine,
+		EndLine:      endLine,
+		CandidateSHA: candidateSHA,
+		Snippet:      strings.Join(snippetLines, "\n"),
+	}
+}

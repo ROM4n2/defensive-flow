@@ -1,0 +1,43 @@
+package main
+
+import (
+	"github.com/ROM4n2/defensive-flow/internal/app"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
+)
+
+func (w *runtimeWiring) emptySnapshot() workflow.SessionSnapshot {
+	return workflow.SessionSnapshot{
+		SchemaVersion:  workflow.SnapshotSchemaVersion,
+		MainPhase:      workflow.PhaseIdle,
+		Tributaries:    []workflow.TributarySnapshot{},
+		PendingActions: []workflow.PendingAction{},
+	}
+}
+
+func (w *runtimeWiring) resetPerSessionUI(lane string) {
+	w.st.ActiveLane.Set(lane)
+	w.st.TributaryViews.Set(map[string]app.TributaryView{})
+	w.st.DraftTrib.Set("")
+	w.st.DraftByTrib.Set(map[string]string{})
+	w.st.CompletionDismissed.Set(false)
+	w.st.CompletionIdx.Set(0)
+	w.st.Snapshot.Set(w.emptySnapshot())
+	w.st.ResetChatScroll()
+}
+
+func (w *runtimeWiring) sendMainAsync(sessionID, msg, override string) {
+	w.st.SetMainSending(sessionID, true)
+	w.st.SetOptimisticMain(sessionID, msg)
+	w.runAsync(func() {
+		defer w.post(func() {
+			w.st.SetMainSending(sessionID, false)
+			w.st.SetOptimisticMain(sessionID, "")
+		})
+		_, err := w.ctrl.SendSessionMessage(app.SendSessionMessageRequest{
+			SessionID: sessionID, Message: msg, OverrideProfile: override,
+		})
+		if err == nil {
+			_, _ = w.ctrl.RefreshSessions("")
+		}
+	})
+}
