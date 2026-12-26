@@ -165,7 +165,7 @@ type StateDeltaEvent struct {
 	CandidateSHA   string             `json:"candidate_sha,omitempty"`
 	Lifecycle      *LifecycleEvent    `json:"lifecycle,omitempty"`
 	Tributary      *TributarySnapshot `json:"tributary,omitempty"`
-	PendingActions []PendingAction    `json:"pending_actions,omitempty"`
+	PendingActions *[]PendingAction   `json:"pending_actions,omitempty"`
 	Timestamp      time.Time          `json:"timestamp"`
 }
 
@@ -186,4 +186,17 @@ func IsStaleAttemptEvent(currentAttemptID, eventAttemptID string) bool {
 		return false
 	}
 	return currentAttemptID != eventAttemptID
+}
+
+// PendingActionsDelta 构造用于 StateDeltaEvent 的待办列表指针：
+// 返回值永远指向非 nil 切片，从而 nil 指针省略字段表示「保持不变」，
+// 空切片指针序列化为 "pending_actions":[] 表示「显式清空」。
+func PendingActionsDelta(actions []PendingAction) *[]PendingAction {
+	if len(actions) == 0 {
+		empty := []PendingAction{}
+		return &empty
+	}
+	cp := make([]PendingAction, len(actions))
+	copy(cp, actions)
+	return &cp
 }

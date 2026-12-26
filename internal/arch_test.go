@@ -57,8 +57,10 @@ func TestArchitectureGuardrails(t *testing.T) {
 	root := repoRoot(t)
 	rootPkgs := listPackages(t, root, "./internal/...", "./cmd/...")
 	desktopPkgs := listPackages(t, filepath.Join(root, "desktop"), "./bridge/...")
+	nativePkgs := listPackages(t, filepath.Join(root, "desktop-native"), "./...")
 
 	allPkgs := append(slices.Clone(rootPkgs), desktopPkgs...)
+	allPkgs = append(allPkgs, nativePkgs...)
 	if len(allPkgs) == 0 {
 		t.Fatal("expected non-empty package list")
 	}
@@ -90,9 +92,10 @@ func TestArchitectureGuardrails(t *testing.T) {
 			violations = append(violations, "legacy package must not exist: "+p.ImportPath)
 		}
 
-		// 规则 2：入口层（cmd/dfs-flow、desktop/bridge 及其子包）禁止穿透依赖底层适配器包。
+		// 规则 2：入口层（cmd/dfs-flow、desktop/bridge、desktop-native 及其子包）禁止穿透依赖底层适配器包。
 		if p.ImportPath == modulePrefix+"cmd/dfs-flow" || strings.HasPrefix(p.ImportPath, modulePrefix+"cmd/dfs-flow/") ||
-			p.ImportPath == modulePrefix+"desktop/bridge" || strings.HasPrefix(p.ImportPath, modulePrefix+"desktop/bridge/") {
+			p.ImportPath == modulePrefix+"desktop/bridge" || strings.HasPrefix(p.ImportPath, modulePrefix+"desktop/bridge/") ||
+			p.ImportPath == modulePrefix+"desktop-native" || strings.HasPrefix(p.ImportPath, modulePrefix+"desktop-native/") {
 			for _, imp := range p.Imports {
 				if slices.Contains(forbiddenEntryImports, imp) {
 					violations = append(violations, p.ImportPath+" must not import "+imp)
@@ -142,7 +145,7 @@ func TestArchitectureGuardrails(t *testing.T) {
 		}
 	}
 
-	// 规则 6：根模块 go.mod 禁止未审视的 replace 指令（ADR-0009 已废除硬编码模块名白名单，改为务实分级评审制）。
+	// 规则 6：根模块 go.mod 禁止未审视的 replace 指令，且严禁引入 github.com/egoist/mygo。
 	goModData, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
 		t.Fatal(err)
@@ -161,10 +164,113 @@ func TestArchitectureGuardrails(t *testing.T) {
 			violations = append(violations, "disallowed root go.mod replace directive: "+line)
 		}
 	}
+	violations = append(violations, validateRootGoModNoMyGo(goModData)...)
+
+	// 规则 8（ADR-0014 Zero-Patch Gate）：desktop-native/go.mod 仅允许 replace 指向根模块，严禁补丁或 fork MyGo。
+	nativeGoModData, err := os.ReadFile(filepath.Join(root, "desktop-native", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	violations = append(violations, validateNativeGoMod(nativeGoModData)...)
 
 	if len(violations) > 0 {
 		t.Fatalf("architecture guardrail violations:\n- %s", strings.Join(violations, "\n- "))
 	}
+}
+
+func stripGoModComment(raw string) string {
+	inQuote := false
+	for i := 0; i < len(raw); i++ {
+		switch raw[i] {
+		case '"':
+			inQuote = !inQuote
+		case '/':
+			if !inQuote && i+1 < len(raw) && raw[i+1] == '/' {
+				return strings.TrimSpace(raw[:i])
+			}
+		}
+	}
+	return strings.TrimSpace(raw)
+}
+
+func checkNativeReplaceEntry(entry string) string {
+	entry = strings.TrimSpace(entry)
+	if entry == "" {
+		return ""
+	}
+	fields := strings.Fields(entry)
+	if len(fields) == 3 && fields[0] == "github.com/ROM4n2/defensive-flow" && fields[1] == "=>" && fields[2] == ".." {
+		return ""
+	}
+	return "disallowed desktop-native/go.mod replace directive (Zero-Patch Gate): " + entry
+}
+
+func validateNativeGoMod(data []byte) []string {
+	var violations []string
+	inReplaceBlock := false
+	for _, rawLine := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+		line := stripGoModComment(rawLine)
+		if line == "" {
+			continue
+		}
+		if inReplaceBlock {
+			if closeIdx := strings.IndexByte(line, ')'); closeIdx >= 0 {
+				if msg := checkNativeReplaceEntry(line[:closeIdx]); msg != "" {
+					violations = append(violations, msg)
+				}
+				inReplaceBlock = false
+				continue
+			}
+			if msg := checkNativeReplaceEntry(line); msg != "" {
+				violations = append(violations, msg)
+			}
+			continue
+		}
+		if line != "replace" && !strings.HasPrefix(line, "replace ") && !strings.HasPrefix(line, "replace\t") && !strings.HasPrefix(line, "replace(") {
+			continue
+		}
+		rest := strings.TrimSpace(strings.TrimPrefix(line, "replace"))
+		if strings.HasPrefix(rest, "(") {
+			body := strings.TrimSpace(rest[1:])
+			if closeIdx := strings.IndexByte(body, ')'); closeIdx >= 0 {
+				if msg := checkNativeReplaceEntry(body[:closeIdx]); msg != "" {
+					violations = append(violations, msg)
+				}
+				continue
+			}
+			inReplaceBlock = true
+			if msg := checkNativeReplaceEntry(body); msg != "" {
+				violations = append(violations, msg)
+			}
+			continue
+		}
+		if msg := checkNativeReplaceEntry(rest); msg != "" {
+			violations = append(violations, msg)
+		}
+	}
+	if inReplaceBlock {
+		violations = append(violations, "unclosed replace block in desktop-native/go.mod")
+	}
+	return violations
+}
+
+func validateRootGoModNoMyGo(data []byte) []string {
+	const mygoModule = "github.com/egoist/mygo"
+	var violations []string
+	for _, rawLine := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+		line := stripGoModComment(rawLine)
+		if line == "" {
+			continue
+		}
+		normalized := strings.NewReplacer("(", " ", ")", " ", `"`, " ").Replace(line)
+		for _, tok := range strings.Fields(normalized) {
+			if tok == mygoModule || strings.HasPrefix(tok, mygoModule+"/") {
+				violations = append(violations, "disallowed MyGo reference in root go.mod: "+line)
+				break
+			}
+		}
+	}
+	return violations
 }
 
 func isPkgOrSubpkg(importPath string, prefixes []string) bool {
@@ -174,4 +280,135 @@ func isPkgOrSubpkg(importPath string, prefixes []string) bool {
 		}
 	}
 	return false
+}
+
+func TestValidateNativeGoModZeroPatchGate(t *testing.T) {
+	cases := []struct {
+		name      string
+		content   string
+		wantCount int
+		wantSub   string
+	}{
+		{
+			name: "allow_root_module_relative_replace",
+			content: "module github.com/ROM4n2/defensive-flow/desktop-native\n" +
+				"go 1.27.3\n" +
+				"replace github.com/ROM4n2/defensive-flow => ..\n",
+			wantCount: 0,
+		},
+		{
+			name: "allow_block_root_module_relative_replace_and_comment",
+			content: "module github.com/ROM4n2/defensive-flow/desktop-native\n" +
+				"// replace github.com/egoist/mygo => ./doc-only\n" +
+				"replace (\n" +
+				"\t// 唯一允许指向根模块\n" +
+				"\tgithub.com/ROM4n2/defensive-flow => .. // local root\n" +
+				")\n",
+			wantCount: 0,
+		},
+		{
+			name: "reject_single_line_mygo_replace",
+			content: "module github.com/ROM4n2/defensive-flow/desktop-native\n" +
+				"replace github.com/egoist/mygo => ./patch\n",
+			wantCount: 1,
+			wantSub:   "github.com/egoist/mygo",
+		},
+		{
+			name: "reject_versioned_mygo_replace",
+			content: "module github.com/ROM4n2/defensive-flow/desktop-native\n" +
+				"replace github.com/egoist/mygo v1.0.0-beta.16 => ../mygo-fork\n",
+			wantCount: 1,
+			wantSub:   "github.com/egoist/mygo",
+		},
+		{
+			name: "reject_block_mygo_replace_crlf",
+			content: "module github.com/ROM4n2/defensive-flow/desktop-native\r\n" +
+				"replace (\r\n" +
+				"\tgithub.com/ROM4n2/defensive-flow => ..\r\n" +
+				"\tgithub.com/egoist/mygo => ../fork\r\n" +
+				")\r\n",
+			wantCount: 1,
+			wantSub:   "github.com/egoist/mygo",
+		},
+		{
+			name: "reject_inline_paren_replace",
+			content: "module github.com/ROM4n2/defensive-flow/desktop-native\n" +
+				"replace (github.com/egoist/mygo => ./patch)\n",
+			wantCount: 1,
+			wantSub:   "github.com/egoist/mygo",
+		},
+		{
+			name: "reject_root_module_wrong_target",
+			content: "module github.com/ROM4n2/defensive-flow/desktop-native\n" +
+				"replace github.com/ROM4n2/defensive-flow => ../other\n",
+			wantCount: 1,
+			wantSub:   "defensive-flow",
+		},
+		{
+			name: "reject_unclosed_replace_block",
+			content: "module github.com/ROM4n2/defensive-flow/desktop-native\n" +
+				"replace (\n" +
+				"\tgithub.com/ROM4n2/defensive-flow => ..\n",
+			wantCount: 1,
+			wantSub:   "unclosed",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := validateNativeGoMod([]byte(tc.content))
+			if len(got) != tc.wantCount {
+				t.Fatalf("got %d violations %v, want %d", len(got), got, tc.wantCount)
+			}
+			if tc.wantSub != "" && !strings.Contains(strings.Join(got, "\n"), tc.wantSub) {
+				t.Fatalf("violations %v do not contain %q", got, tc.wantSub)
+			}
+		})
+	}
+}
+
+func TestValidateRootGoModNoMyGo(t *testing.T) {
+	cases := []struct {
+		name      string
+		content   string
+		wantCount int
+	}{
+		{
+			name: "allow_clean_root_go_mod",
+			content: "module github.com/ROM4n2/defensive-flow\n" +
+				"// github.com/egoist/mygo lives in desktop-native only\n" +
+				"go 1.27.3\n" +
+				"require golang.org/x/sys v0.51.0\n",
+			wantCount: 0,
+		},
+		{
+			name: "reject_require_mygo",
+			content: "module github.com/ROM4n2/defensive-flow\n" +
+				"require github.com/egoist/mygo v1.0.0-beta.16\n",
+			wantCount: 1,
+		},
+		{
+			name: "reject_block_require_mygo",
+			content: "module github.com/ROM4n2/defensive-flow\n" +
+				"require (\n" +
+				"\tgithub.com/egoist/mygo v1.0.0-beta.16\n" +
+				")\n",
+			wantCount: 1,
+		},
+		{
+			name: "reject_tool_mygo",
+			content: "module github.com/ROM4n2/defensive-flow\n" +
+				"tool github.com/egoist/mygo/cmd/mygo\n",
+			wantCount: 1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := validateRootGoModNoMyGo([]byte(tc.content))
+			if len(got) != tc.wantCount {
+				t.Fatalf("got %d violations %v, want %d", len(got), got, tc.wantCount)
+			}
+		})
+	}
 }

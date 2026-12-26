@@ -1,0 +1,539 @@
+[
+  {
+    "name": "drop_other_session",
+    "description": "跨会话事件必须丢弃且不推进版本号",
+    "current": {
+      "schema_version": 1,
+      "session_id": "sess-golden-1",
+      "state_version": 10,
+      "generated_at": "2026-12-26T00:00:00Z",
+      "main_phase": "idle",
+      "tributaries": [
+        {
+          "tributary_id": "trib-1",
+          "title": "黄金向量测试支流",
+          "worker_profile": "codex-cli",
+          "phase": "awaiting_manual",
+          "attempt_id": "att-0002",
+          "attempt_seq": 2,
+          "candidate_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "executor_exited": false,
+          "acceptance": {
+            "has_spec": true,
+            "has_evidence": true,
+            "spec_version": 1,
+            "all_required_passed": false,
+            "counts": { "passed": 1, "failed": 0, "unverified": 0, "pending_manual": 1, "blocked": 0 },
+            "label": "v1 证据",
+            "gate_eligible": false
+          },
+          "updated_at": "2026-12-26T00:00:00Z"
+        }
+      ],
+      "pending_actions": [
+        {
+          "action_id": "manual:trib-1:m1:aaaa",
+          "kind": "manual_criterion",
+          "tributary_id": "trib-1",
+          "attempt_id": "att-0002",
+          "candidate_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "spec_version": 1,
+          "criterion_id": "m1",
+          "title": "待人工确认 m1"
+        }
+      ]
+    },
+    "event": {
+      "session_id": "other-sess",
+      "state_version": 11,
+      "kind": "pending_changed",
+      "pending_actions": [],
+      "timestamp": "2026-12-26T00:00:01Z"
+    },
+    "want_action": "drop",
+    "want_needs_resync": false,
+    "want_state_version": 10,
+    "want_stale_dropped": false,
+    "want_invalidated_actions": 0,
+    "want_pending_count": 1
+  },
+  {
+    "name": "drop_zero_version",
+    "description": "state_version == 0 必须丢弃",
+    "current": {
+      "schema_version": 1,
+      "session_id": "sess-golden-1",
+      "state_version": 10,
+      "generated_at": "2026-12-26T00:00:00Z",
+      "main_phase": "idle",
+      "tributaries": [],
+      "pending_actions": [
+        {
+          "action_id": "manual:trib-1:m1:aaaa",
+          "kind": "manual_criterion",
+          "tributary_id": "trib-1",
+          "candidate_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "title": "待人工确认 m1"
+        }
+      ]
+    },
+    "event": {
+      "session_id": "sess-golden-1",
+      "state_version": 0,
+      "kind": "pending_changed",
+      "pending_actions": [],
+      "timestamp": "2026-12-26T00:00:01Z"
+    },
+    "want_action": "drop",
+    "want_needs_resync": false,
+    "want_state_version": 10,
+    "want_stale_dropped": false,
+    "want_invalidated_actions": 0,
+    "want_pending_count": 1
+  },
+  {
+    "name": "drop_duplicate_version",
+    "description": "version == local 必须丢弃",
+    "current": {
+      "schema_version": 1,
+      "session_id": "sess-golden-1",
+      "state_version": 10,
+      "generated_at": "2026-12-26T00:00:00Z",
+      "main_phase": "idle",
+      "tributaries": [],
+      "pending_actions": [
+        {
+          "action_id": "manual:trib-1:m1:aaaa",
+          "kind": "manual_criterion",
+          "tributary_id": "trib-1",
+          "candidate_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "title": "待人工确认 m1"
+        }
+      ]
+    },
+    "event": {
+      "session_id": "sess-golden-1",
+      "state_version": 10,
+      "kind": "pending_changed",
+      "pending_actions": [],
+      "timestamp": "2026-12-26T00:00:01Z"
+    },
+    "want_action": "drop",
+    "want_needs_resync": false,
+    "want_state_version": 10,
+    "want_stale_dropped": false,
+    "want_invalidated_actions": 0,
+    "want_pending_count": 1
+  },
+  {
+    "name": "drop_older_version",
+    "description": "version < local 必须丢弃",
+    "current": {
+      "schema_version": 1,
+      "session_id": "sess-golden-1",
+      "state_version": 10,
+      "generated_at": "2026-12-26T00:00:00Z",
+      "main_phase": "idle",
+      "tributaries": [],
+      "pending_actions": [
+        {
+          "action_id": "manual:trib-1:m1:aaaa",
+          "kind": "manual_criterion",
+          "tributary_id": "trib-1",
+          "candidate_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "title": "待人工确认 m1"
+        }
+      ]
+    },
+    "event": {
+      "session_id": "sess-golden-1",
+      "state_version": 8,
+      "kind": "pending_changed",
+      "pending_actions": [],
+      "timestamp": "2026-12-26T00:00:01Z"
+    },
+    "want_action": "drop",
+    "want_needs_resync": false,
+    "want_state_version": 10,
+    "want_stale_dropped": false,
+    "want_invalidated_actions": 0,
+    "want_pending_count": 1
+  },
+  {
+    "name": "resync_on_version_gap",
+    "description": "version > local + 1 触发只读快照重同步",
+    "current": {
+      "schema_version": 1,
+      "session_id": "sess-golden-1",
+      "state_version": 10,
+      "generated_at": "2026-12-26T00:00:00Z",
+      "main_phase": "idle",
+      "tributaries": [],
+      "pending_actions": [
+        {
+          "action_id": "manual:trib-1:m1:aaaa",
+          "kind": "manual_criterion",
+          "tributary_id": "trib-1",
+          "candidate_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "title": "待人工确认 m1"
+        }
+      ]
+    },
+    "event": {
+      "session_id": "sess-golden-1",
+      "state_version": 13,
+      "kind": "pending_changed",
+      "timestamp": "2026-12-26T00:00:01Z"
+    },
+    "want_action": "resync",
+    "want_needs_resync": true,
+    "want_state_version": 10,
+    "want_stale_dropped": false,
+    "want_invalidated_actions": 0,
+    "want_pending_count": 1
+  },
+  {
+    "name": "apply_next_version_clears_pending_actions",
+    "description": "显式 pending_actions: [] 在 version == local + 1 时清空待办",
+    "current": {
+      "schema_version": 1,
+      "session_id": "sess-golden-1",
+      "state_version": 10,
+      "generated_at": "2026-12-26T00:00:00Z",
+      "main_phase": "idle",
+      "tributaries": [],
+      "pending_actions": [
+        {
+          "action_id": "manual:trib-1:m1:aaaa",
+          "kind": "manual_criterion",
+          "tributary_id": "trib-1",
+          "candidate_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "title": "待人工确认 m1"
+        }
+      ]
+    },
+    "event": {
+      "session_id": "sess-golden-1",
+      "state_version": 11,
+      "kind": "pending_changed",
+      "pending_actions": [],
+      "timestamp": "2026-12-26T00:00:01Z"
+    },
+    "want_action": "apply",
+    "want_needs_resync": false,
+    "want_state_version": 11,
+    "want_stale_dropped": false,
+    "want_invalidated_actions": 0,
+    "want_pending_count": 0
+  },
+  {
+    "name": "apply_omitted_pending_keeps_local",
+    "description": "省略 pending_actions 字段时保留本地待办（含 pending_changed 类型）",
+    "current": {
+      "schema_version": 1,
+      "session_id": "sess-golden-1",
+      "state_version": 10,
+      "generated_at": "2026-12-26T00:00:00Z",
+      "main_phase": "idle",
+      "tributaries": [],
+      "pending_actions": [
+        {
+          "action_id": "manual:trib-1:m1:aaaa",
+          "kind": "manual_criterion",
+          "tributary_id": "trib-1",
+          "candidate_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "title": "待人工确认 m1"
+        }
+      ]
+    },
+    "event": {
+      "session_id": "sess-golden-1",
+      "state_version": 11,
+      "kind": "pending_changed",
+      "timestamp": "2026-12-26T00:00:01Z"
+    },
+    "want_action": "apply",
+    "want_needs_resync": false,
+    "want_state_version": 11,
+    "want_stale_dropped": false,
+    "want_invalidated_actions": 0,
+    "want_pending_count": 1
+  },
+  {
+    "name": "drop_stale_attempt_lifecycle",
+    "description": "旧 attempt_id 迟到事件忽略内容但推进版本号",
+    "current": {
+      "schema_version": 1,
+      "session_id": "sess-golden-1",
+      "state_version": 10,
+      "generated_at": "2026-12-26T00:00:00Z",
+      "main_phase": "idle",
+      "tributaries": [
+        {
+          "tributary_id": "trib-1",
+          "title": "黄金向量测试支流",
+          "worker_profile": "codex-cli",
+          "phase": "awaiting_manual",
+          "attempt_id": "att-0002",
+          "attempt_seq": 2,
+          "candidate_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "executor_exited": false,
+          "updated_at": "2026-12-26T00:00:00Z"
+        }
+      ],
+      "pending_actions": [
+        {
+          "action_id": "manual:trib-1:m1:aaaa",
+          "kind": "manual_criterion",
+          "tributary_id": "trib-1",
+          "attempt_id": "att-0002",
+          "candidate_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "title": "待人工确认 m1"
+        }
+      ]
+    },
+    "event": {
+      "session_id": "sess-golden-1",
+      "state_version": 11,
+      "kind": "lifecycle",
+      "tributary_id": "trib-1",
+      "attempt_id": "att-0001-stale",
+      "lifecycle": {
+        "seq": 99,
+        "session_id": "sess-golden-1",
+        "tributary_id": "trib-1",
+        "attempt_id": "att-0001-stale",
+        "kind": "failed",
+        "timestamp": "2026-12-26T00:00:01Z"
+      },
+      "pending_actions": [],
+      "timestamp": "2026-12-26T00:00:01Z"
+    },
+    "want_action": "drop",
+    "want_needs_resync": false,
+    "want_state_version": 11,
+    "want_stale_dropped": true,
+    "want_invalidated_actions": 0,
+    "want_pending_count": 1
+  },
+  {
+    "name": "drop_regressive_attempt_seq",
+    "description": "更低 attempt_seq 的支流增量忽略内容、保留待办但推进版本号",
+    "current": {
+      "schema_version": 1,
+      "session_id": "sess-golden-1",
+      "state_version": 10,
+      "generated_at": "2026-12-26T00:00:00Z",
+      "main_phase": "idle",
+      "tributaries": [
+        {
+          "tributary_id": "trib-1",
+          "title": "黄金向量测试支流",
+          "worker_profile": "codex-cli",
+          "phase": "running",
+          "attempt_id": "att-0002",
+          "attempt_seq": 2,
+          "candidate_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "executor_exited": false,
+          "updated_at": "2026-12-26T00:00:00Z"
+        }
+      ],
+      "pending_actions": [
+        {
+          "action_id": "manual:trib-1:m1:aaaa",
+          "kind": "manual_criterion",
+          "tributary_id": "trib-1",
+          "attempt_id": "att-0002",
+          "candidate_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "title": "待人工确认 m1"
+        }
+      ]
+    },
+    "event": {
+      "session_id": "sess-golden-1",
+      "state_version": 11,
+      "kind": "tributary_changed",
+      "tributary_id": "trib-1",
+      "attempt_id": "att-0001",
+      "tributary": {
+        "tributary_id": "trib-1",
+        "title": "黄金向量测试支流",
+        "worker_profile": "codex-cli",
+        "phase": "failed",
+        "attempt_id": "att-0001",
+        "attempt_seq": 1,
+        "candidate_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "executor_exited": true,
+        "updated_at": "2026-12-26T00:00:01Z"
+      },
+      "pending_actions": [],
+      "timestamp": "2026-12-26T00:00:01Z"
+    },
+    "want_action": "drop",
+    "want_needs_resync": false,
+    "want_state_version": 11,
+    "want_stale_dropped": true,
+    "want_invalidated_actions": 0,
+    "want_pending_count": 1
+  },
+  {
+    "name": "invalidate_approval_on_candidate_sha_change",
+    "description": "候选 SHA 变更作废同支流绑定旧 SHA 的待办审批，保留其他支流待办",
+    "current": {
+      "schema_version": 1,
+      "session_id": "sess-golden-1",
+      "state_version": 10,
+      "generated_at": "2026-12-26T00:00:00Z",
+      "main_phase": "idle",
+      "tributaries": [
+        {
+          "tributary_id": "trib-1",
+          "title": "黄金向量测试支流",
+          "worker_profile": "codex-cli",
+          "phase": "awaiting_manual",
+          "attempt_id": "att-0002",
+          "attempt_seq": 2,
+          "candidate_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "executor_exited": false,
+          "acceptance": {
+            "has_spec": true,
+            "has_evidence": true,
+            "spec_version": 1,
+            "all_required_passed": false,
+            "counts": { "passed": 1, "failed": 0, "unverified": 0, "pending_manual": 1, "blocked": 0 },
+            "label": "v1 证据",
+            "gate_eligible": false
+          },
+          "updated_at": "2026-12-26T00:00:00Z"
+        }
+      ],
+      "pending_actions": [
+        {
+          "action_id": "manual:trib-1:m1:aaaa",
+          "kind": "manual_criterion",
+          "tributary_id": "trib-1",
+          "attempt_id": "att-0002",
+          "candidate_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "spec_version": 1,
+          "criterion_id": "m1",
+          "title": "待人工确认 m1"
+        },
+        {
+          "action_id": "manual:trib-2:m2:cccc",
+          "kind": "manual_criterion",
+          "tributary_id": "trib-2",
+          "attempt_id": "att-0009",
+          "candidate_sha": "cccccccccccccccccccccccccccccccccccccccc",
+          "spec_version": 1,
+          "criterion_id": "m2",
+          "title": "其他支流待办 m2"
+        }
+      ]
+    },
+    "event": {
+      "session_id": "sess-golden-1",
+      "state_version": 11,
+      "kind": "tributary_changed",
+      "tributary_id": "trib-1",
+      "candidate_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "tributary": {
+        "tributary_id": "trib-1",
+        "title": "黄金向量测试支流",
+        "worker_profile": "codex-cli",
+        "phase": "awaiting_manual",
+        "attempt_id": "att-0002",
+        "attempt_seq": 2,
+        "candidate_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "executor_exited": false,
+        "acceptance": {
+          "has_spec": true,
+          "has_evidence": true,
+          "spec_version": 1,
+          "all_required_passed": false,
+          "counts": { "passed": 1, "failed": 0, "unverified": 0, "pending_manual": 1, "blocked": 0 },
+          "label": "v1 证据",
+          "gate_eligible": false
+        },
+        "updated_at": "2026-12-26T00:00:01Z"
+      },
+      "timestamp": "2026-12-26T00:00:01Z"
+    },
+    "want_action": "apply",
+    "want_needs_resync": false,
+    "want_state_version": 11,
+    "want_stale_dropped": false,
+    "want_invalidated_actions": 1,
+    "want_pending_count": 1
+  },
+  {
+    "name": "exited_never_marks_acceptance_passed",
+    "description": "ExecutorExited 事件绝不将 Acceptance.AllRequiredPassed 或 GateEligible 置为 true",
+    "current": {
+      "schema_version": 1,
+      "session_id": "sess-golden-1",
+      "state_version": 10,
+      "generated_at": "2026-12-26T00:00:00Z",
+      "main_phase": "idle",
+      "tributaries": [
+        {
+          "tributary_id": "trib-1",
+          "title": "黄金向量测试支流",
+          "worker_profile": "codex-cli",
+          "phase": "awaiting_manual",
+          "attempt_id": "att-0002",
+          "attempt_seq": 2,
+          "candidate_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "executor_exited": false,
+          "acceptance": {
+            "has_spec": true,
+            "has_evidence": true,
+            "spec_version": 1,
+            "all_required_passed": false,
+            "counts": { "passed": 1, "failed": 0, "unverified": 0, "pending_manual": 1, "blocked": 0 },
+            "label": "v1 证据",
+            "gate_eligible": false
+          },
+          "updated_at": "2026-12-26T00:00:00Z"
+        }
+      ],
+      "pending_actions": [
+        {
+          "action_id": "manual:trib-1:m1:aaaa",
+          "kind": "manual_criterion",
+          "tributary_id": "trib-1",
+          "attempt_id": "att-0002",
+          "candidate_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "spec_version": 1,
+          "criterion_id": "m1",
+          "title": "待人工确认 m1"
+        }
+      ]
+    },
+    "event": {
+      "session_id": "sess-golden-1",
+      "state_version": 11,
+      "kind": "lifecycle",
+      "tributary_id": "trib-1",
+      "attempt_id": "att-0002",
+      "lifecycle": {
+        "seq": 12,
+        "session_id": "sess-golden-1",
+        "tributary_id": "trib-1",
+        "attempt_id": "att-0002",
+        "kind": "exited",
+        "status": "exited",
+        "timestamp": "2026-12-26T00:00:01Z"
+      },
+      "timestamp": "2026-12-26T00:00:01Z"
+    },
+    "want_action": "apply",
+    "want_needs_resync": false,
+    "want_state_version": 11,
+    "want_stale_dropped": false,
+    "want_invalidated_actions": 0,
+    "want_pending_count": 1,
+    "want_executor_exited": true,
+    "check_acceptance_not_passed": true,
+    "want_last_lifecycle_attempt": "att-0002"
+  }
+]

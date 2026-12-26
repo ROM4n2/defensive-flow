@@ -45,6 +45,7 @@ export function applyStateDelta(
 
   let nextTribs = current.tributaries;
   let staleDropped = false;
+  let newCandSha = event.candidate_sha ?? "";
 
   if (event.tributary_id) {
     const existing = nextTribs.find((t) => t.tributary_id === event.tributary_id);
@@ -74,20 +75,31 @@ export function applyStateDelta(
       if (existing && existingSeq > 0 && incomingSeq > 0 && incomingSeq < existingSeq) {
         staleDropped = true;
       } else {
+        if (!newCandSha) {
+          newCandSha = event.tributary.candidate_sha ?? "";
+        }
         nextTribs = updateTributaryList(nextTribs, event.tributary);
       }
     }
   }
 
-  const nextPending = Array.isArray(event.pending_actions)
-    ? event.pending_actions
-    : current.pending_actions;
+  let nextPending = current.pending_actions;
+  if (!staleDropped) {
+    nextPending = Array.isArray(event.pending_actions)
+      ? [...event.pending_actions]
+      : [...current.pending_actions];
+    if (newCandSha && event.tributary_id) {
+      nextPending = nextPending.filter(
+        (pa) => !(pa.tributary_id === event.tributary_id && pa.candidate_sha && pa.candidate_sha !== newCandSha)
+      );
+    }
+  }
 
   const updated: SessionSnapshot = {
     ...current,
     state_version: eventVersion,
     tributaries: nextTribs,
-    pending_actions: staleDropped ? current.pending_actions : nextPending
+    pending_actions: nextPending
   };
   return {
     action: staleDropped ? "drop" : "apply",

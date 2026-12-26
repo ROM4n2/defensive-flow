@@ -1,6 +1,6 @@
 module github.com/ROM4n2/defensive-flow/desktop
 
-go 1.26.0
+go 1.27.3
 
 replace github.com/ROM4n2/defensive-flow => ..
 

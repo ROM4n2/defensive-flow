@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -290,5 +292,69 @@ func TestSnapshotIncludesIncompatibleSchemaTributary(t *testing.T) {
 	after, _ := os.ReadFile(path)
 	if evidence.Sum(after) != before {
 		t.Fatal("snapshot read must never mutate incompatible tributary.json")
+	}
+}
+
+func TestPublishSessionDeltaClearsLastPendingActionOnWire(t *testing.T) {
+	runParallel(t)
+	repo, _ := makeGitRepoFixture(t)
+	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
+		if err := os.WriteFile(filepath.Join(req.WorkDir, "out.txt"), []byte("ok\n"), 0o600); err != nil {
+			return executor.InvokeResult{}, err
+		}
+		return executor.InvokeResult{Text: "done"}, nil
+	})
+	svc := newReviewAcceptanceService(t, rt, nil)
+	sessionID, tribID, _, _ := startReviewTributary(t, svc, repo, "clear-last-pending")
+
+	if _, err := svc.ConfirmAcceptanceSpec(ConfirmAcceptanceSpecRequest{
+		SessionID: sessionID, TributaryID: tribID,
+		Criteria: []workflow.CriterionSpec{acceptanceArtifactCriterion("ac-out", "out.txt")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.VerifyTributaryAcceptance(t.Context(), VerifyTributaryAcceptanceRequest{
+		SessionID: sessionID, TributaryID: tribID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	preSnap, err := svc.GetSessionSnapshot(t.Context(), sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(preSnap.PendingActions) != 1 || preSnap.PendingActions[0].Kind != workflow.PendingAbsorbTributary {
+		t.Fatalf("expected single absorb_tributary pending action before absorb, got %+v", preSnap.PendingActions)
+	}
+
+	ch, unsub := svc.SubscribeStateEvents(sessionID)
+	defer unsub()
+	if _, err := svc.AbsorbTributaryToMain(sessionID, tribID); err != nil {
+		t.Fatal(err)
+	}
+	events := drainDeltaVersions(ch, 1, 2*time.Second)
+	if len(events) == 0 {
+		t.Fatal("expected state delta event after absorbing tributary")
+	}
+	ev := events[len(events)-1]
+	raw, err := json.Marshal(ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"pending_actions":[]`) {
+		t.Fatalf("publishSessionDelta must emit explicit empty pending_actions array, got %s", raw)
+	}
+	var evRT workflow.StateDeltaEvent
+	if err := json.Unmarshal(raw, &evRT); err != nil {
+		t.Fatal(err)
+	}
+	if evRT.StateVersion != preSnap.StateVersion+1 {
+		preSnap.StateVersion = evRT.StateVersion - 1
+	}
+	out := workflow.ApplyStateDelta(preSnap, evRT)
+	if out.Action != workflow.DeltaApply {
+		t.Fatalf("expected DeltaApply, got %+v", out)
+	}
+	if out.Snapshot.PendingActions == nil || len(out.Snapshot.PendingActions) != 0 {
+		t.Fatalf("expected client pending_actions cleared to empty slice, got %+v", out.Snapshot.PendingActions)
 	}
 }

@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { applyStateDelta, shouldDropAttemptEvent } from "../src/hooks/snapshotReconciler.ts";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const goldenPath = path.resolve(__dirname, "../../../internal/workflow/testdata/golden_state_deltas.json");
 
 function baseSnapshot(version = 10) {
   return {
@@ -36,6 +42,38 @@ function baseSnapshot(version = 10) {
     ]
   };
 }
+
+test("matches shared golden state delta vectors", () => {
+  const vectors = JSON.parse(fs.readFileSync(goldenPath, "utf8"));
+  assert.ok(Array.isArray(vectors) && vectors.length > 0, "golden vectors must not be empty");
+
+  for (const v of vectors) {
+    const beforeJSON = JSON.stringify(v.current);
+    const out = applyStateDelta(v.current, v.event);
+    assert.equal(JSON.stringify(v.current), beforeJSON, `${v.name}: must not mutate input snapshot`);
+    assert.equal(out.action, v.want_action, `${v.name}: action mismatch`);
+    assert.equal(out.needsResync, v.want_needs_resync, `${v.name}: needsResync mismatch`);
+    assert.equal(out.snapshot.state_version, v.want_state_version, `${v.name}: state_version mismatch`);
+    assert.equal(out.snapshot.pending_actions.length, v.want_pending_count, `${v.name}: pending_actions mismatch`);
+    if (v.want_executor_exited) {
+      const trib = out.snapshot.tributaries.find((t) => t.tributary_id === v.event.tributary_id);
+      assert.ok(trib && trib.executor_exited, `${v.name}: expected executor_exited=true`);
+    }
+    if (v.check_acceptance_not_passed) {
+      const trib = out.snapshot.tributaries.find((t) => t.tributary_id === v.event.tributary_id);
+      assert.ok(trib, `${v.name}: expected tributary present`);
+      if (trib.acceptance) {
+        assert.equal(trib.acceptance.all_required_passed, false, `${v.name}: must not mark acceptance passed`);
+        assert.equal(trib.acceptance.gate_eligible, false, `${v.name}: must not mark gate_eligible`);
+      }
+    }
+    if (v.want_last_lifecycle_attempt) {
+      const trib = out.snapshot.tributaries.find((t) => t.tributary_id === v.event.tributary_id);
+      assert.ok(trib?.last_lifecycle, `${v.name}: expected last_lifecycle populated`);
+      assert.equal(trib.last_lifecycle.attempt_id, v.want_last_lifecycle_attempt, `${v.name}: attempt_id mismatch`);
+    }
+  }
+});
 
 test("drops duplicate and stale events", () => {
   const snap = baseSnapshot(10);
