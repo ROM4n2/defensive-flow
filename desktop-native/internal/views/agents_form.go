@@ -13,11 +13,8 @@ import (
 func (sh *WorkbenchShell) renderAgentsForm() {
 	admin := sh.state.Admin
 
-	ui.Column().Style(
-		s.Width(s.Fill), s.Padding(12), s.Gap(8), s.Radius(8),
-		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-	).Children(func() {
-		ui.Text("添加自定义 Agent").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+	ui.Column().Style(styleCardRaised, s.Width(s.Fill), s.Padding(14), s.Gap(10)).Children(func() {
+		ui.Text("添加自定义 Agent").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
 		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Wrap(true)).Children(func() {
 			ui.Column().Style(s.Gap(3), s.Grow(1)).Children(func() {
 				ui.Text("ID（小写字母/数字/-/_）").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
@@ -97,7 +94,7 @@ func (sh *WorkbenchShell) renderAgentsForm() {
 					if sh.actions.OnSaveCustomAgent != nil {
 						sh.actions.OnSaveCustomAgent(prof)
 					}
-				}).Style(s.Padding(5, 14), s.FontSize(12), s.Background(jadeBgSoft), s.TextColor(jadeColor))
+				}).Style(stylePrimaryBtn, s.Padding(6, 14), s.FontSize(12))
 		})
 	})
 }

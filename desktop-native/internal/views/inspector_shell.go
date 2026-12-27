@@ -24,15 +24,18 @@ func (sh *WorkbenchShell) renderRightInspector() {
 			s.Justify(s.SpaceBetween),
 			s.Align(s.Center),
 			s.Gap(8),
-			s.Background(s.Palette.Surface),
-			s.BorderWidth(0, 0, 1, 0),
-			s.BorderColor(s.Palette.Border),
+			stylePanelHeader,
 		).Children(func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Segmented(insp.ActiveTab, "Git Graph", "改动 Diff", "项目文件").Label("检查器标签")
 				ui.Dynamic(func() {
 					if wt := insp.WTDiff.Get(); wt != nil && len(wt.Files) > 0 {
-						ui.Badge(fmt.Sprintf("%d", len(wt.Files))).Style(s.Background(amberBgSoft))
+						ui.Badge(fmt.Sprintf("%d", len(wt.Files))).Style(
+							s.Background(Semantic.WarningSoft),
+							s.TextColor(Semantic.WarningText),
+							s.BorderWidth(1),
+							s.BorderColor(Semantic.WarningBorder),
+						)
 					}
 				})
 			})
@@ -45,36 +48,28 @@ func (sh *WorkbenchShell) renderRightInspector() {
 					} else if stamp != "" {
 						ui.Text("同步 "+stamp).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 					}
-					ui.Button("↻").
-						Label("刷新当前面板").
-						Disabled(refreshing).
-						OnClick(func() {
-							if sh.actions.OnRefreshInspector != nil {
-								sh.actions.OnRefreshInspector()
-							}
-						}).Style(s.Padding(2, 6), s.FontSize(12))
+					iconButton(iconRefresh, "刷新当前面板", func() {
+						if sh.actions.OnRefreshInspector != nil {
+							sh.actions.OnRefreshInspector()
+						}
+					}, s.TextColor(s.Palette.TextMuted)).Disabled(refreshing)
 				})
 				ui.Dynamic(func() {
 					maxed := insp.Maximized.Get()
 					lbl := "放大右侧面板"
-					txt := "⤢"
+					svg := iconMaximize
 					if maxed {
 						lbl = "恢复分屏"
-						txt = "⤡"
+						svg = iconRestore
 					}
-					ui.Button(txt).
-						Label(lbl).
-						Tooltip(lbl).
-						OnClick(func() { insp.Maximized.Set(!insp.Maximized.Peek()) }).
-						Style(s.Padding(2, 6), s.FontSize(12))
+					iconButton(svg, lbl, func() {
+						insp.Maximized.Set(!insp.Maximized.Peek())
+					}, s.TextColor(s.Palette.TextMuted))
 				})
-				ui.Button("×").
-					Label("收起右侧面板").
-					Tooltip("收起右侧面板").
-					OnClick(func() {
-						insp.Maximized.Set(false)
-						insp.Collapsed.Set(true)
-					}).Style(s.Padding(2, 6), s.FontSize(12))
+				iconButton(iconClose, "收起右侧面板", func() {
+					insp.Maximized.Set(false)
+					insp.Collapsed.Set(true)
+				}, s.TextColor(s.Palette.TextMuted))
 			})
 		})
 
@@ -109,10 +104,23 @@ func (sh *WorkbenchShell) inspectorToggleButton() {
 	ui.Dynamic(func() {
 		open := !insp.Collapsed.Get()
 		label := "检查器"
-		bg := s.Palette.Background
+		attrs := []s.Attr{s.Padding(4, 10), s.FontSize(12), s.Radius(6)}
 		if open {
 			label = "收起检查器"
-			bg = jadeBgSoft
+			attrs = append(attrs,
+				s.Background(Semantic.AccentSoft),
+				s.TextColor(Semantic.Accent),
+				s.BorderWidth(1),
+				s.BorderColor(Semantic.AccentBorder),
+			)
+		} else {
+			attrs = append(attrs,
+				s.Background(Semantic.SubtleBg),
+				s.TextColor(s.Palette.Text),
+				s.BorderWidth(1),
+				s.BorderColor(s.Palette.Border),
+				styleRowHover,
+			)
 		}
 		ui.Button(label).
 			Label("切换右侧检查器").
@@ -123,6 +131,6 @@ func (sh *WorkbenchShell) inspectorToggleButton() {
 				}
 				insp.Collapsed.Set(next)
 			}).
-			Style(s.Padding(4, 10), s.FontSize(12), s.Background(bg))
+			Style(attrs...)
 	})
 }

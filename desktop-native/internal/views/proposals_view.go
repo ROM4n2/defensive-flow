@@ -27,19 +27,22 @@ func (sh *WorkbenchShell) renderBranchProposalCards(
 
 	ui.Column().Style(
 		s.Width(s.Fill),
-		s.Padding(8, 10),
+		s.Padding(10, 12),
 		s.Gap(8),
-		s.Radius(8),
-		s.Background(s.Palette.Background),
+		s.Radius(10),
+		s.Background(Semantic.SubtleBg),
 		s.BorderWidth(1),
 		s.BorderColor(s.Palette.Border),
 	).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
-			ui.Text(fmt.Sprintf("协调者拟派并行支流（%d）", len(proposals))).Style(
-				s.FontSize(12),
-				s.FontWeight(s.Semibold),
-				s.TextColor(s.Palette.Text),
-			)
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Icon(iconGitBranch).Style(s.Width(13), s.Height(13), s.TextColor(Semantic.Accent))
+				ui.Text(fmt.Sprintf("协调者拟派并行支流（%d）", len(proposals))).Style(
+					s.FontSize(12),
+					s.FontWeight(s.Semibold),
+					s.TextColor(s.Palette.Text),
+				)
+			})
 			if len(pending) >= 2 {
 				ui.Button(fmt.Sprintf("全部启动 (%d)", len(pending))).
 					Disabled(func() bool {
@@ -67,7 +70,7 @@ func (sh *WorkbenchShell) renderBranchProposalCards(
 							}
 						}
 					}).
-					Style(s.Padding(3, 10), s.FontSize(11), s.Background(jadeBgSoft), s.TextColor(jadeColor))
+					Style(stylePrimaryBtn, s.Padding(4, 12), s.FontSize(11))
 			}
 		})
 
@@ -87,17 +90,19 @@ func (sh *WorkbenchShell) renderSingleProposal(
 	if p.Status == app.ProposalStatusLaunched {
 		ui.Row().Style(
 			s.Width(s.Fill),
-			s.Padding(6, 10),
+			s.Padding(8, 12),
 			s.Justify(s.SpaceBetween),
 			s.Align(s.Center),
-			s.Radius(6),
-			s.Background(jadeBgSoft),
+			s.Radius(8),
+			s.Background(Semantic.AccentSoft),
+			s.BorderWidth(1),
+			s.BorderColor(Semantic.AccentBorder),
 		).Children(func() {
-			ui.Text("已派发支流："+p.Title).Style(s.FontSize(12), s.TextColor(jadeColor))
+			ui.Text("已派发支流："+p.Title).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(Semantic.Accent))
 			if p.TributaryID != "" {
 				ui.Button("潜入支流").
 					OnClick(func() { sh.selectLane(p.TributaryID) }).
-					Style(s.Padding(2, 8), s.FontSize(11))
+					Style(styleSoftAccentBtn, s.Padding(3, 10), s.FontSize(11))
 			}
 		})
 		return
@@ -105,9 +110,11 @@ func (sh *WorkbenchShell) renderSingleProposal(
 	if p.Status == app.ProposalStatusDismissed {
 		ui.Row().Style(
 			s.Width(s.Fill),
-			s.Padding(6, 10),
-			s.Radius(6),
-			s.Background(s.Palette.Surface),
+			s.Padding(8, 12),
+			s.Radius(8),
+			s.Background(Semantic.CardBg),
+			s.BorderWidth(1),
+			s.BorderColor(s.Palette.Border),
 		).Children(func() {
 			ui.Text("已忽略拟派支流："+p.Title).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		})
@@ -125,13 +132,10 @@ func (sh *WorkbenchShell) renderSingleProposal(
 	}
 
 	ui.Column().Style(
+		styleCard,
 		s.Width(s.Fill),
-		s.Padding(8, 10),
-		s.Gap(6),
-		s.Radius(6),
-		s.Background(s.Palette.Surface),
-		s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border),
+		s.Padding(10, 12),
+		s.Gap(8),
 	).Children(func() {
 		ui.Text(p.Title).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
 		ui.Text(p.Brief).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
@@ -150,7 +154,7 @@ func (sh *WorkbenchShell) renderSingleProposal(
 						sh.actions.OnLaunchProposal(messageID, p.ID, workerSig.Peek())
 					}
 				}).
-				Style(s.Padding(3, 10), s.FontSize(11), s.Background(jadeBgSoft), s.TextColor(jadeColor))
+				Style(stylePrimaryBtn, s.Padding(4, 12), s.FontSize(11))
 			ui.Button("忽略").
 				Disabled(func() bool { return sh.state.ProposalBusy.Get()[p.ID] }).
 				OnClick(func() {
@@ -161,7 +165,15 @@ func (sh *WorkbenchShell) renderSingleProposal(
 						sh.actions.OnDismissProposal(messageID, p.ID)
 					}
 				}).
-				Style(s.Padding(3, 10), s.FontSize(11))
+				Style(
+					s.Padding(4, 10),
+					s.FontSize(11),
+					s.Radius(6),
+					s.Background(Semantic.SubtleBg),
+					s.TextColor(s.Palette.TextMuted),
+					s.BorderWidth(1),
+					s.BorderColor(s.Palette.Border),
+				)
 		})
 	})
 }

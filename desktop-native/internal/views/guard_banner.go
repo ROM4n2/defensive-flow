@@ -34,11 +34,11 @@ func (sh *WorkbenchShell) renderGuardApprovalBanner(trib workflow.TributarySnaps
 
 	ui.Column().Style(
 		s.Width(s.Fill),
-		s.Padding(8, 12),
-		s.Gap(6),
-		s.Background(amberBgSoft),
+		s.Padding(10, 14),
+		s.Gap(8),
+		s.Background(Semantic.WarningSoft),
 		s.BorderWidth(0, 0, 1, 0),
-		s.BorderColor(s.Palette.Warning),
+		s.BorderColor(Semantic.WarningBorder),
 	).Children(func() {
 		if isPaused {
 			pol := trib.PolicyVersion
@@ -46,9 +46,13 @@ func (sh *WorkbenchShell) renderGuardApprovalBanner(trib workflow.TributarySnaps
 				pol = "default"
 			}
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Badge("paused_guard_failure").Style(s.Background(dangerSoft))
+				ui.Icon(iconAlert).Style(s.Width(14), s.Height(14), s.TextColor(Semantic.Danger))
+				ui.Badge("paused_guard_failure").Style(
+					s.Background(Semantic.DangerSoft), s.TextColor(Semantic.Danger),
+					s.BorderWidth(1), s.BorderColor(Semantic.DangerBorder),
+				)
 				ui.Text(fmt.Sprintf("严格守卫已暂停 · 策略 %s，已阻断后续受保护操作", pol)).Style(
-					s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Danger),
+					s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(Semantic.Danger),
 				)
 			})
 		}
@@ -69,11 +73,11 @@ func (sh *WorkbenchShell) renderGuardApprovalBanner(trib workflow.TributarySnaps
 				meta += " · " + a.Reason
 			}
 			ui.Row().Style(
-				s.Width(s.Fill), s.Padding(6, 8), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(8),
-				s.Radius(6), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+				styleCard, s.Width(s.Fill), s.Padding(8, 10), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(8),
+				s.Radius(8),
 			).Children(func() {
 				ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-					ui.Text(a.Title).Style(s.FontSize(12), s.FontWeight(s.Semibold))
+					ui.Text(a.Title).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
 					ui.Text(meta).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 				})
 				ui.Row().Style(s.Gap(6), s.NoShrink(true)).Children(func() {
@@ -84,7 +88,7 @@ func (sh *WorkbenchShell) renderGuardApprovalBanner(trib workflow.TributarySnaps
 							if sh.actions.OnResolveGuardApproval != nil {
 								sh.actions.OnResolveGuardApproval(trib.TributaryID, a, true)
 							}
-						}).Style(s.Padding(3, 8), s.FontSize(11), s.Background(jadeBgSoft), s.TextColor(jadeColor))
+						}).Style(styleSoftAccentBtn, s.Padding(4, 10), s.FontSize(11))
 					ui.Button("拒绝").
 						Label("拒绝").
 						Disabled(busy).
@@ -92,7 +96,7 @@ func (sh *WorkbenchShell) renderGuardApprovalBanner(trib workflow.TributarySnaps
 							if sh.actions.OnResolveGuardApproval != nil {
 								sh.actions.OnResolveGuardApproval(trib.TributaryID, a, false)
 							}
-						}).Style(s.Padding(3, 8), s.FontSize(11))
+						}).Style(styleSoftDangerBtn, s.Padding(4, 10), s.FontSize(11))
 				})
 			})
 		}

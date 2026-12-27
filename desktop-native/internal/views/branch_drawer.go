@@ -19,20 +19,23 @@ func (sh *WorkbenchShell) renderBranchDrawerSlot(sessionID string) {
 func (sh *WorkbenchShell) renderBranchDrawer(sessionID string) {
 	ui.Column().Style(
 		s.Width(s.Fill),
-		s.Padding(10),
-		s.Gap(6),
-		s.Radius(8),
-		s.Background(s.Palette.Background),
+		s.Padding(12),
+		s.Gap(8),
+		s.Radius(10),
+		s.Background(Semantic.SubtleBg),
 		s.BorderWidth(1),
 		s.BorderColor(s.Palette.Border),
 	).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
-			ui.Text("开启并行支流（独立 Worktree · 不阻塞主河道）").Style(
-				s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text),
-			)
-			ui.Button("×").Label("关闭新支流抽屉").OnClick(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Icon(iconGitBranch).Style(s.Width(13), s.Height(13), s.TextColor(Semantic.Accent))
+				ui.Text("开启并行支流（独立 Worktree · 不阻塞主河道）").Style(
+					s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text),
+				)
+			})
+			iconButton(iconClose, "关闭新支流抽屉", func() {
 				sh.state.ShowBranchDrawer.Set(false)
-			}).Style(s.Padding(1, 6), s.FontSize(11))
+			})
 		})
 		ui.TextInput(sh.state.BranchTitle).
 			Placeholder("支流标题（可选，默认截取任务首句）").
@@ -58,7 +61,15 @@ func (sh *WorkbenchShell) renderBranchDrawer(sessionID string) {
 					ui.Button("引用协调者最近回复").
 						Disabled(lastReply == "").
 						OnClick(func() { sh.state.BranchBrief.Set(lastReply) }).
-						Style(s.Padding(3, 8), s.FontSize(11))
+						Style(
+							s.Padding(4, 10),
+							s.FontSize(11),
+							s.Radius(6),
+							s.Background(Semantic.CardBg),
+							s.TextColor(s.Palette.Text),
+							s.BorderWidth(1),
+							s.BorderColor(s.Palette.Border),
+						)
 				})
 			})
 			ui.Button("启动并行支流").
@@ -79,7 +90,7 @@ func (sh *WorkbenchShell) renderBranchDrawer(sessionID string) {
 						sh.actions.OnStartTributary(title, brief, worker)
 					}
 				}).
-				Style(s.Padding(4, 12), s.Background(jadeBgSoft), s.TextColor(jadeColor))
+				Style(stylePrimaryBtn, s.Padding(5, 14), s.FontSize(12))
 		})
 	})
 }

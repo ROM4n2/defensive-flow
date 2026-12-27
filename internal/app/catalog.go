@@ -20,6 +20,11 @@ const (
 	// BranchDispatchConfirm 表示在协调者回复下方展示拟派支流确认卡，用户点击后再启动。
 	BranchDispatchConfirm = "confirm"
 
+	// ThemeSystem / ThemeLight / ThemeDark 标识工作台外观主题模式。
+	ThemeSystem = "system"
+	ThemeLight  = "light"
+	ThemeDark   = "dark"
+
 	runIndexFileName = "workbench-index.json"
 )
 
@@ -29,18 +34,21 @@ type RunIndex struct {
 	DefaultRunsDir     string         `json:"default_runs_dir,omitempty"`
 	ScanRoots          []string       `json:"scan_roots,omitempty"`
 	BranchDispatchMode string         `json:"branch_dispatch_mode,omitempty"`
+	ThemeMode          string         `json:"theme_mode,omitempty"`
 	Projects           []ProjectEntry `json:"projects,omitempty"`
 }
 
 // WorkbenchSettings 返回给前端与 CLI 的工作台偏好视图。
 type WorkbenchSettings struct {
 	BranchDispatchMode string `json:"branch_dispatch_mode"`
+	ThemeMode          string `json:"theme_mode"`
 	IndexPath          string `json:"index_path,omitempty"`
 }
 
-// UpdateSettingsRequest 更新工作台支流派发模式（指针 nil 表示不修改）。
+// UpdateSettingsRequest 更新工作台偏好设置（指针 nil 表示不修改）。
 type UpdateSettingsRequest struct {
 	BranchDispatchMode *string `json:"branch_dispatch_mode,omitempty"`
+	ThemeMode          *string `json:"theme_mode,omitempty"`
 }
 
 // ProjectGroup 按源仓库路径聚合项目元信息，直接支撑左侧栏 Project -> Session 树状视图。
@@ -133,8 +141,13 @@ func (s *Service) buildSettings(idx RunIndex) WorkbenchSettings {
 	if mode != BranchDispatchConfirm {
 		mode = BranchDispatchAuto
 	}
+	themeMode := idx.ThemeMode
+	if themeMode != ThemeLight && themeMode != ThemeDark {
+		themeMode = ThemeSystem
+	}
 	return WorkbenchSettings{
 		BranchDispatchMode: mode,
+		ThemeMode:          themeMode,
 		IndexPath:          s.indexStore.Path(),
 	}
 }
@@ -163,6 +176,16 @@ func (s *Service) UpdateSettings(req UpdateSettingsRequest) (WorkbenchSettings, 
 			return WorkbenchSettings{}, appErr("input", "无效的支流派发模式（仅支持 auto / confirm）", mode, "", false)
 		}
 		idx.BranchDispatchMode = mode
+	}
+	if req.ThemeMode != nil {
+		tm := strings.TrimSpace(*req.ThemeMode)
+		if tm == "" {
+			tm = ThemeSystem
+		}
+		if tm != ThemeSystem && tm != ThemeLight && tm != ThemeDark {
+			return WorkbenchSettings{}, appErr("input", "无效的主题模式（仅支持 system / light / dark）", tm, "", false)
+		}
+		idx.ThemeMode = tm
 	}
 	if err := s.indexStore.Save(idx); err != nil {
 		return WorkbenchSettings{}, err

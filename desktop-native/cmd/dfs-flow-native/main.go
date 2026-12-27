@@ -41,13 +41,36 @@ func runSelfTestWithPost(sh *views.WorkbenchShell, wrap func(func()), started ti
 
 	tt.SetScale(1.5)
 	tt.Advance(16 * time.Millisecond)
-	tt.Frame()
 
+	sh.State().SyncThemeMode(app.ThemeLight)
+	tt.Frame()
 	untracked := tt.Untracked()
 	owned := tt.OwnedWrites()
 	ok := len(untracked) == 0 && len(owned) == 0 &&
 		tt.HasText("dfs-flow") && tt.HasText("运行中支流") &&
 		tt.HasText("改动 Diff") && tt.HasText("L2 · 需主河道共议")
+	if img := tt.Image(); img == nil || img.RGBAAt(8, 8).R < 180 {
+		ok = false
+	}
+
+	// Wave M5 双主题自检：切换深色主题并复核零泄漏与深色像素渲染。
+	if ok {
+		sh.State().SyncThemeMode(app.ThemeDark)
+		tt.Frame()
+		uDark, wDark := tt.Untracked(), tt.OwnedWrites()
+		if len(uDark) > 0 {
+			untracked = uDark
+		}
+		if len(wDark) > 0 {
+			owned = wDark
+		}
+		ok = ok && len(uDark) == 0 && len(wDark) == 0 &&
+			tt.HasText("dfs-flow") && tt.HasText("运行中支流") &&
+			tt.HasText("改动 Diff") && tt.HasText("L2 · 需主河道共议")
+		if img := tt.Image(); img == nil || img.RGBAAt(8, 8).R > 80 {
+			ok = false
+		}
+	}
 
 	// Wave M3 自检：验证 AgentsView、SettingsModal、CommandPalette 与 SafeRender 零泄漏。
 	if ok {
@@ -64,9 +87,14 @@ func runSelfTestWithPost(sh *views.WorkbenchShell, wrap func(func()), started ti
 		ok = ok && tt.HasText("命令面板")
 		sh.State().Admin.PaletteOpen.Set(false)
 		tt.Frame()
-		untracked = tt.Untracked()
-		owned = tt.OwnedWrites()
-		ok = ok && len(untracked) == 0 && len(owned) == 0
+		uModal, wModal := tt.Untracked(), tt.OwnedWrites()
+		if len(uModal) > 0 {
+			untracked = uModal
+		}
+		if len(wModal) > 0 {
+			owned = wModal
+		}
+		ok = ok && len(uModal) == 0 && len(wModal) == 0
 	}
 	if ok {
 		panicCaught := false
@@ -174,6 +202,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return paths[0], nil
 	}))
+	w.loadStartupTheme()
 	guard.hasActive = w.ctrl.HasActiveSteps
 	guard.openConfirm = func() { w.post(func() { st.CloseConfirmOpen.Set(true) }) }
 	guard.cancelAndClose = w.ctrl.CancelAllAndWait

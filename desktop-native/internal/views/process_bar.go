@@ -103,30 +103,31 @@ func (sh *WorkbenchShell) renderExecutionProcessBar(
 
 		ui.Column().Style(
 			s.Width(s.Fill),
-			s.Radius(6),
-			s.Background(s.Palette.Background),
+			s.Radius(8),
+			s.Background(Semantic.SubtleBg),
 			s.BorderWidth(1),
 			s.BorderColor(s.Palette.Border),
 		).Children(func() {
-			caret := "▸"
+			chevron := iconChevronRight
 			if open {
-				caret = "▾"
+				chevron = iconChevronDown
 			}
 			ui.Row().
 				Label("执行过程:"+messageID).
 				OnClick(func() { sh.state.ToggleProcessBar(messageID) }).
 				Style(
+					styleRowHover,
 					s.Width(s.Fill),
-					s.Padding(5, 8),
+					s.Padding(6, 10),
 					s.Gap(6),
 					s.Align(s.Center),
 					s.Cursor(s.CursorPointer),
 				).Children(func() {
-				ui.Text(caret).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				ui.Icon(chevron).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted))
 				ui.Text("执行过程").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
 				ui.Text(strings.Join(parts, " · ")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 				if ticker != "" {
-					ui.Text(ticker).Style(s.FontSize(11), s.MaxLines(1), s.TextColor(jadeColor), s.Grow(1))
+					ui.Text(ticker).Style(s.FontSize(11), s.MaxLines(1), s.TextColor(Semantic.Accent), s.Grow(1))
 				}
 			})
 
@@ -135,7 +136,7 @@ func (sh *WorkbenchShell) renderExecutionProcessBar(
 			}
 			ui.Column().Style(
 				s.Width(s.Fill),
-				s.Padding(6, 10, 8, 10),
+				s.Padding(8, 10, 10, 10),
 				s.Gap(6),
 				s.BorderWidth(1, 0, 0, 0),
 				s.BorderColor(s.Palette.Border),
@@ -159,23 +160,49 @@ func (sh *WorkbenchShell) renderExecutionProcessBar(
 							i := idx
 							tItem := tool
 							isErr := tItem.Kind == "permission_denied" || tItem.Status == "failed" || tItem.Status == "error"
-							bg := s.Palette.Surface
+							pillStyle := s.Of(
+								s.Padding(2, 8),
+								s.FontSize(11),
+								s.Radius(6),
+								s.Background(Semantic.CardBg),
+								s.TextColor(s.Palette.Text),
+								s.BorderWidth(1),
+								s.BorderColor(s.Palette.Border),
+							)
 							if isErr {
-								bg = dangerSoft
+								pillStyle = s.Of(
+									s.Padding(2, 8),
+									s.FontSize(11),
+									s.Radius(6),
+									s.Background(Semantic.DangerSoft),
+									s.TextColor(Semantic.Danger),
+									s.BorderWidth(1),
+									s.BorderColor(Semantic.DangerBorder),
+								)
 							} else if selIdx == i {
-								bg = jadeBgSoft
+								pillStyle = s.Of(
+									s.Padding(2, 8),
+									s.FontSize(11),
+									s.Radius(6),
+									s.Background(Semantic.AccentSoft),
+									s.TextColor(Semantic.Accent),
+									s.BorderWidth(1),
+									s.BorderColor(Semantic.AccentBorder),
+								)
 							}
 							ui.Button(toolLabel(tItem)).
 								OnClick(func() { sh.state.SelectProcessTool(messageID, i) }).
-								Style(s.Padding(2, 8), s.FontSize(11), s.Background(bg))
+								Style(pillStyle)
 						}
 					})
 					if selIdx >= 0 && selIdx < len(visible) {
 						ui.Text(toolDetail(visible[selIdx])).Style(
 							s.FontSize(11),
-							s.Padding(6, 8),
-							s.Radius(4),
-							s.Background(s.Palette.Surface),
+							s.Padding(8, 10),
+							s.Radius(6),
+							s.Background(Semantic.CardBg),
+							s.BorderWidth(1),
+							s.BorderColor(s.Palette.Border),
 							s.TextColor(s.Palette.Text),
 						)
 					}

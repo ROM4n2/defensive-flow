@@ -42,3 +42,27 @@ func TestWorkbenchExtensionRegistryAndOrdering(t *testing.T) {
 		t.Fatalf("expected custom command terminal.toggle in catalog: %+v", cat.Commands)
 	}
 }
+
+func TestDefaultWorkbenchExtensionRegistryIncludesThemeToggle(t *testing.T) {
+	runParallel(t)
+	cat := DefaultWorkbenchExtensionRegistry().Catalog()
+	var found *CommandContribution
+	for i := range cat.Commands {
+		if cat.Commands[i].ID == "theme.toggle" {
+			found = &cat.Commands[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("expected theme.toggle command registered in default catalog: %+v", cat.Commands)
+	}
+	if found.Title == "" {
+		t.Fatalf("expected theme.toggle to have non-empty Title: %+v", *found)
+	}
+	if found.Category == "" {
+		t.Fatalf("expected theme.toggle to have non-empty Category: %+v", *found)
+	}
+	if found.When != "always" {
+		t.Fatalf("expected theme.toggle When == %q, got %q", "always", found.When)
+	}
+}

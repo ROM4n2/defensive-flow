@@ -17,10 +17,15 @@ func (sh *WorkbenchShell) renderFilesTab() {
 	ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		// 左侧文件树（懒加载目录 + 搜索过滤）。
 		ui.Column().Style(
-			s.Width(190), s.Height(s.Fill), s.NoShrink(true),
+			s.Width(196), s.Height(s.Fill), s.NoShrink(true),
+			s.Background(Semantic.SidebarBg),
 			s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border),
 		).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Padding(6)).Children(func() {
+			ui.Row().Style(
+				s.Width(s.Fill), s.Padding(6), s.Gap(6), s.Align(s.Center),
+				s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
+			).Children(func() {
+				ui.Icon(iconSearch).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 				ui.TextInput(insp.FileQuery).
 					Placeholder("搜索文件名…").
 					Label("搜索文件").
@@ -29,7 +34,7 @@ func (sh *WorkbenchShell) renderFilesTab() {
 						if q != "" && sh.actions.OnSearchFiles != nil {
 							sh.actions.OnSearchFiles(activeInspectorRepo(sh.state), q)
 						}
-					}).Style(s.Width(s.Fill))
+					}).Style(s.Grow(1))
 			})
 			ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 				ui.Dynamic(func() {
@@ -41,34 +46,7 @@ func (sh *WorkbenchShell) renderFilesTab() {
 		// 右侧多标签预览/编辑区。
 		ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(func() {
 			ui.Dynamic(func() {
-				tabs := insp.OpenTabs.Get()
-				if len(tabs) == 0 {
-					return
-				}
-				activeKey := insp.ActiveFileKey.Get()
-				ui.Row().Style(
-					s.Width(s.Fill), s.Padding(4, 6), s.Gap(4), s.Overflow(s.ScrollX),
-					s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
-				).Children(func() {
-					for _, t := range tabs {
-						tab := t
-						key := tab.Scope + ":" + tab.Path
-						bg := s.Palette.Background
-						if activeKey == key {
-							bg = jadeBgSoft
-						}
-						ui.Row().Style(s.Gap(2), s.Padding(2, 6), s.Radius(4), s.Background(bg), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-							ui.Button(tab.Name).
-								Label("标签:"+tab.Name).
-								OnClick(func() { sh.requestSwitchFileTab(key) }).
-								Style(s.Padding(1, 4), s.FontSize(11))
-							ui.Button("×").
-								Label("关闭文件:"+tab.Name).
-								OnClick(func() { sh.requestCloseFileTab(key) }).
-								Style(s.Padding(0, 4), s.FontSize(10))
-						})
-					}
-				})
+				sh.renderFileTabsBar()
 			})
 
 			ui.DynamicOn(func() fileViewerKey {
@@ -145,11 +123,11 @@ func (sh *WorkbenchShell) renderTreeEntries(entries []app.WorkspaceFileEntry, de
 				continue
 			}
 			isOpen := expanded[e.Path]
-			prefix := "▸ "
+			chevron, folderSvg, folderColor := iconChevronRight, iconFolder, s.Palette.TextMuted
 			if isOpen {
-				prefix = "▾ "
+				chevron, folderSvg, folderColor = iconChevronDown, iconFolderOpen, Semantic.Accent
 			}
-			ui.Button(prefix+e.Name).
+			ui.ButtonBase().
 				Label("目录:"+e.Path).
 				OnClick(func() {
 					next := cloneBoolMap(insp.ExpandedDirs.Peek())
@@ -161,19 +139,30 @@ func (sh *WorkbenchShell) renderTreeEntries(entries []app.WorkspaceFileEntry, de
 							sh.actions.OnLoadDir(activeInspectorRepo(sh.state), e.Path)
 						}
 					}
-				}).Style(s.Width(s.Fill), s.Padding(2, 6, 2, padLeft), s.FontSize(11))
+				}).
+				Style(s.Width(s.Fill), s.Padding(3, 6, 3, padLeft), s.Cursor(s.CursorPointer), styleRowHover).
+				Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
+						ui.Icon(chevron).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+						ui.Icon(folderSvg).Style(s.Width(13), s.Height(13), s.TextColor(folderColor), s.NoShrink(true))
+						ui.Text(e.Name).Style(s.FontSize(11), s.MaxLines(1), s.TextColor(s.Palette.Text))
+					})
+				})
 			if isOpen {
 				sh.renderLazyDir(e.Path, depth+1)
 			}
 			continue
 		}
 		key := "repo:" + e.Path
-		bg := s.Palette.Surface
-		if activeKey == key {
-			bg = jadeBgSoft
+		isActive := activeKey == key
+		rowStyle := s.Of(s.Width(s.Fill), s.Padding(3, 6, 3, padLeft+12), s.Cursor(s.CursorPointer), styleRowHover)
+		textColor := s.Palette.Text
+		if isActive {
+			rowStyle = s.Of(s.Width(s.Fill), s.Padding(3, 6, 3, padLeft+12), s.Radius(6), s.Cursor(s.CursorPointer), s.Background(Semantic.AccentSoft))
+			textColor = Semantic.Accent
 		}
-		ui.Button(e.Name).
-			Label("文件:"+e.Path).
+		ui.ButtonBase().
+			Label("文件:" + e.Path).
 			OnClick(func() {
 				if insp.MdDirty.Peek() && insp.ActiveFileKey.Peek() != key {
 					insp.PendingCloseTab.Set("")
@@ -182,7 +171,14 @@ func (sh *WorkbenchShell) renderTreeEntries(entries []app.WorkspaceFileEntry, de
 					return
 				}
 				sh.openFileByPath(e.Path, e.Name)
-			}).Style(s.Width(s.Fill), s.Padding(2, 6, 2, padLeft+8), s.FontSize(11), s.Background(bg))
+			}).
+			Style(rowStyle).
+			Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(5), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconFile).Style(s.Width(12), s.Height(12), s.TextColor(textColor), s.NoShrink(true))
+					ui.Text(e.Name).Style(s.FontSize(11), s.MaxLines(1), s.TextColor(textColor))
+				})
+			})
 	}
 }
 
@@ -205,7 +201,8 @@ func (sh *WorkbenchShell) renderFileViewer(vk fileViewerKey) {
 			meta += " · 已截断（只读）"
 		}
 		ui.Text(meta).Style(
-			s.Width(s.Fill), s.Padding(4, 10), s.FontSize(11), s.TextColor(s.Palette.TextMuted),
+			s.Width(s.Fill), s.Padding(4, 10), s.Font("monospace"), s.FontSize(11),
+			s.TextColor(s.Palette.TextMuted), s.Background(Semantic.SubtleBg),
 			s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
 		)
 		if file.Kind == "image" && file.DataBase64 != "" {

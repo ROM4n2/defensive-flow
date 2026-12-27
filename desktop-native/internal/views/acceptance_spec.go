@@ -19,18 +19,18 @@ func shortAcceptSHA(sha string) string {
 	return sha
 }
 
-func criterionStatusLabel(st workflow.CriterionStatus) (string, s.Color) {
+func criterionStatusLabel(st workflow.CriterionStatus) (label string, bg, fg s.Color) {
 	switch st {
 	case workflow.CriterionStatusPassed:
-		return "通过", jadeBgSoft
+		return "通过", Semantic.SuccessSoft, Semantic.Success
 	case workflow.CriterionStatusFailed:
-		return "失败", dangerSoft
+		return "失败", Semantic.DangerSoft, Semantic.Danger
 	case workflow.CriterionStatusPendingManual:
-		return "待人工确认", amberBgSoft
+		return "待人工确认", Semantic.WarningSoft, Semantic.WarningText
 	case workflow.CriterionStatusBlocked:
-		return "阻断", dangerSoft
+		return "阻断", Semantic.DangerSoft, Semantic.Danger
 	default:
-		return "未验证", s.Palette.Background
+		return "未验证", Semantic.SubtleBg, s.Palette.TextMuted
 	}
 }
 
@@ -50,8 +50,8 @@ func findCriterionEvidence(view app.AcceptanceView, criterionID string) *workflo
 func (sh *WorkbenchShell) renderAcceptanceSpecCard(sessionID, tribID string, view app.AcceptanceView) {
 	deliv := sh.state.Delivery
 	if !view.HasSpec || view.Spec == nil {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(10), s.Gap(4), s.Radius(6), s.Background(s.Palette.Background)).Children(func() {
-			ui.Text("尚未确认验收规约").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+		ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(12), s.Gap(4)).Children(func() {
+			ui.Text("尚未确认验收规约").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
 			ui.Text(view.Summary).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		})
 		return
@@ -62,21 +62,18 @@ func (sh *WorkbenchShell) renderAcceptanceSpecCard(sessionID, tribID string, vie
 	busy := deliv.AcceptanceBusy.Get()
 	logLoading := deliv.AcceptanceLogLoading.Get()
 
-	ui.Column().Style(
-		s.Width(s.Fill), s.Padding(10), s.Gap(8), s.Radius(8),
-		s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-	).Children(func() {
+	ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(12), s.Gap(8)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
-			ui.Text(fmt.Sprintf("验收规约 v%d", view.SpecVersion)).Style(s.FontSize(13), s.FontWeight(s.Semibold))
-			badgeText, badgeBg := "未验证", s.Palette.Surface
+			ui.Text(fmt.Sprintf("验收规约 v%d", view.SpecVersion)).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+			badgeText, badgeBg, badgeFg := "未验证", Semantic.SubtleBg, s.Palette.TextMuted
 			if view.AllRequiredPassed {
-				badgeText, badgeBg = "必过项通过", jadeBgSoft
+				badgeText, badgeBg, badgeFg = "必过项通过", Semantic.SuccessSoft, Semantic.Success
 			} else if view.HasEvidence {
-				badgeText, badgeBg = "存在未满足项", amberBgSoft
+				badgeText, badgeBg, badgeFg = "存在未满足项", Semantic.WarningSoft, Semantic.WarningText
 			}
-			ui.Badge(badgeText).Style(s.Background(badgeBg))
+			ui.Badge(badgeText).Style(s.Background(badgeBg), s.TextColor(badgeFg))
 			if !view.IsCurrent {
-				ui.Badge("历史版本").Style(s.Background(s.Palette.Surface))
+				ui.Badge("历史版本").Style(s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted))
 			}
 		})
 
@@ -88,7 +85,11 @@ func (sh *WorkbenchShell) renderAcceptanceSpecCard(sessionID, tribID string, vie
 		)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 
 		if view.GateReason != "" {
-			ui.Text(view.GateReason).Style(s.FontSize(11), s.Padding(4, 6), s.Radius(4), s.Background(amberBgSoft))
+			ui.Text(view.GateReason).Style(
+				s.FontSize(11), s.Padding(6, 8), s.Radius(6),
+				s.Background(Semantic.WarningSoft), s.TextColor(Semantic.WarningText),
+				s.BorderWidth(1), s.BorderColor(Semantic.WarningBorder),
+			)
 		}
 
 		for _, crit := range view.Spec.Criteria {
@@ -100,7 +101,7 @@ func (sh *WorkbenchShell) renderAcceptanceSpecCard(sessionID, tribID string, vie
 			} else if c.Kind == workflow.CriterionKindManual {
 				st = workflow.CriterionStatusPendingManual
 			}
-			stLabel, stBg := criterionStatusLabel(st)
+			stLabel, stBg, stFg := criterionStatusLabel(st)
 			reqLabel := "可选"
 			if c.Required {
 				reqLabel = "必过"
@@ -109,8 +110,8 @@ func (sh *WorkbenchShell) renderAcceptanceSpecCard(sessionID, tribID string, vie
 			canManual := canManualGlobal && c.Kind == workflow.CriterionKindManual && ev != nil && ev.Status == workflow.CriterionStatusPendingManual
 
 			ui.Row().Style(
-				s.Width(s.Fill), s.Padding(8), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(8),
-				s.Radius(6), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+				styleCard, s.Width(s.Fill), s.Padding(8, 10), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(8),
+				s.Radius(8), s.Background(Semantic.SubtleBg),
 			).Children(func() {
 				ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
 					ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
@@ -118,10 +119,10 @@ func (sh *WorkbenchShell) renderAcceptanceSpecCard(sessionID, tribID string, vie
 						if title == "" {
 							title = c.ID
 						}
-						ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Semibold))
-						ui.Badge(stLabel).Style(s.Background(stBg))
-						ui.Badge(string(c.Kind))
-						ui.Badge(reqLabel)
+						ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+						ui.Badge(stLabel).Style(s.Background(stBg), s.TextColor(stFg))
+						ui.Badge(string(c.Kind)).Style(s.Background(Semantic.CardBg), s.TextColor(s.Palette.TextMuted))
+						ui.Badge(reqLabel).Style(s.Background(Semantic.CardBg), s.TextColor(s.Palette.TextMuted))
 					})
 					meta := fmt.Sprintf("id %s · 证据 %s", c.ID, "-")
 					if ev != nil && ev.EvidenceRef != "" {
@@ -132,7 +133,7 @@ func (sh *WorkbenchShell) renderAcceptanceSpecCard(sessionID, tribID string, vie
 					}
 					ui.Text(meta).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 					if ev != nil && ev.Summary != "" {
-						ui.Text(ev.Summary).Style(s.FontSize(11))
+						ui.Text(ev.Summary).Style(s.FontSize(11), s.TextColor(s.Palette.Text))
 					} else if c.Description != "" {
 						ui.Text(c.Description).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 					}
@@ -148,7 +149,7 @@ func (sh *WorkbenchShell) renderAcceptanceSpecCard(sessionID, tribID string, vie
 							Disabled(logLoading == c.ID).
 							OnClick(func() {
 								sh.actions.OnReadCriterionLog(sessionID, tribID, c.ID, view.SpecVersion)
-							}).Style(s.Padding(2, 8), s.FontSize(11))
+							}).Style(s.Padding(3, 8), s.FontSize(11), s.Radius(6))
 					}
 					if canManual {
 						lbl := "人工确认"
@@ -160,7 +161,7 @@ func (sh *WorkbenchShell) renderAcceptanceSpecCard(sessionID, tribID string, vie
 							Disabled(busy != "").
 							OnClick(func() {
 								sh.actions.OnConfirmManualCriterion(sessionID, tribID, c.ID, view.CandidateSHA, view.SpecVersion)
-							}).Style(s.Padding(2, 8), s.FontSize(11), s.Background(jadeBgSoft), s.TextColor(jadeColor))
+							}).Style(styleSoftAccentBtn, s.Padding(3, 8), s.FontSize(11))
 					}
 				})
 			})
@@ -179,7 +180,7 @@ func (sh *WorkbenchShell) renderAcceptanceSpecCard(sessionID, tribID string, vie
 							if sh.actions.OnRefreshAcceptance != nil {
 								sh.actions.OnRefreshAcceptance(sessionID, tribID, hv.SpecVersion)
 							}
-						}).Style(s.Padding(1, 6), s.FontSize(10))
+						}).Style(s.Padding(2, 7), s.FontSize(10), s.Radius(6))
 				}
 			})
 		}

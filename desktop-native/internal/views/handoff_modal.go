@@ -48,7 +48,7 @@ func (sh *WorkbenchShell) renderHandoffPreviewModal() {
 	deliv := sh.state.Delivery
 
 	ui.Dialog(deliv.HandoffPreviewOpen, func(panel ui.Element) {
-		panel.Style(s.Width(620), s.MaxWidth(760), s.MaxHeight(680), s.Padding(14), s.Gap(10), s.Radius(10), s.Background(s.Palette.Surface))
+		panel.Style(styleModalPanel, s.Width(620), s.MaxWidth(760), s.MaxHeight(680), s.Padding(16), s.Gap(10))
 
 		ui.Dynamic(func() {
 			ps := deliv.HandoffPreview.Get()
@@ -74,21 +74,24 @@ func (sh *WorkbenchShell) renderHandoffPreviewModal() {
 				profileOpts = append(profileOpts, env.Target.ExecutorProfile)
 			}
 
-			verdictBg := jadeBgSoft
+			verdictBg, verdictFg, verdictBorder := Semantic.SuccessSoft, Semantic.Success, Semantic.AccentBorder
 			if blocked {
-				verdictBg = dangerSoft
+				verdictBg, verdictFg, verdictBorder = Semantic.DangerSoft, Semantic.Danger, Semantic.DangerBorder
 			} else if reqApproval {
-				verdictBg = amberBgSoft
+				verdictBg, verdictFg, verdictBorder = Semantic.WarningSoft, Semantic.WarningText, Semantic.WarningBorder
 			}
 
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Text("交接信封只读预览").Style(s.FontSize(15), s.FontWeight(s.Bold))
-					ui.Badge(string(preview.Verdict)).Style(s.Background(verdictBg))
+					ui.Text("交接信封只读预览").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
+					ui.Badge(string(preview.Verdict)).Style(
+						s.Background(verdictBg), s.TextColor(verdictFg),
+						s.BorderWidth(1), s.BorderColor(verdictBorder),
+					)
 				})
-				ui.Button("×").Label("关闭交接预览").Disabled(busy).OnClick(func() {
+				iconButton(iconClose, "关闭交接预览", func() {
 					deliv.HandoffPreviewOpen.Set(false)
-				}).Style(s.Padding(2, 8))
+				}).Disabled(busy)
 			})
 
 			ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
@@ -101,11 +104,14 @@ func (sh *WorkbenchShell) renderHandoffPreviewModal() {
 						ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
 							for _, rf := range preview.RiskFlags {
 								lbl, high := handoffRiskMeta(rf)
-								bg := amberBgSoft
+								bg, fg, border := Semantic.WarningSoft, Semantic.WarningText, Semantic.WarningBorder
 								if high {
-									bg = dangerSoft
+									bg, fg, border = Semantic.DangerSoft, Semantic.Danger, Semantic.DangerBorder
 								}
-								ui.Badge(lbl).Style(s.Background(bg))
+								ui.Badge(lbl).Style(
+									s.Background(bg), s.TextColor(fg),
+									s.BorderWidth(1), s.BorderColor(border),
+								)
 							}
 						})
 					}
@@ -113,43 +119,53 @@ func (sh *WorkbenchShell) renderHandoffPreviewModal() {
 					if len(preview.Reasons) > 0 {
 						ui.Column().Style(s.Gap(2)).Children(func() {
 							for _, reason := range preview.Reasons {
-								ui.Text("• "+reason).Style(s.FontSize(12))
+								ui.Text("• "+reason).Style(s.FontSize(12), s.TextColor(s.Palette.Text))
 							}
 						})
 					}
 
 					if env != nil {
-						ui.Column().Style(s.Width(s.Fill), s.Padding(8), s.Gap(3), s.Radius(6), s.Background(s.Palette.Background)).Children(func() {
-							ui.Text(fmt.Sprintf("ID：%s（%s）", env.HandoffID, env.Kind)).Style(s.FontSize(12))
-							ui.Text("目标：" + env.Goal).Style(s.FontSize(12))
+						ui.Column().Style(
+							styleCard, s.Width(s.Fill), s.Padding(10, 12), s.Gap(4),
+							s.Radius(8), s.Background(Semantic.SubtleBg),
+						).Children(func() {
+							ui.Text(fmt.Sprintf("ID：%s（%s）", env.HandoffID, env.Kind)).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+							ui.Text("目标："+env.Goal).Style(s.FontSize(12), s.TextColor(s.Palette.Text))
 							ui.Text(fmt.Sprintf("来源 → 目标：%s (%s) → %s (%s)",
 								env.Source.Role, fallbackDash(env.Source.ExecutorProfile),
 								env.Target.Role, fallbackDash(targetProfile),
-							)).Style(s.FontSize(12))
+							)).Style(s.FontSize(12), s.TextColor(s.Palette.Text))
 							if len(env.Target.AllowedScope) > 0 {
-								ui.Text("允许范围：" + strings.Join(env.Target.AllowedScope, ", ")).Style(s.FontSize(11))
+								ui.Text("允许范围："+strings.Join(env.Target.AllowedScope, ", ")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 							}
 							if env.CandidateSHA != "" {
-								ui.Text("候选 SHA：" + shortAcceptSHA(env.CandidateSHA)).Style(s.FontSize(11))
+								ui.Text("候选 SHA："+shortAcceptSHA(env.CandidateSHA)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 							}
 							if env.SpecVersion > 0 {
-								ui.Text(fmt.Sprintf("验收规约：v%d", env.SpecVersion)).Style(s.FontSize(11))
+								ui.Text(fmt.Sprintf("验收规约：v%d", env.SpecVersion)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 							}
 							if env.BlockingReason != "" {
-								ui.Text("阻塞原因：" + env.BlockingReason).Style(s.FontSize(11))
+								ui.Text("阻塞原因："+env.BlockingReason).Style(s.FontSize(11), s.TextColor(Semantic.Danger))
 							}
 							if len(env.UnfinishedItems) > 0 {
-								ui.Text("未完成项：" + strings.Join(env.UnfinishedItems, "；")).Style(s.FontSize(11))
+								ui.Text("未完成项："+strings.Join(env.UnfinishedItems, "；")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 							}
 							if digest != "" {
-								ui.Text("摘要绑定：" + shortAcceptSHA(digest)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+								ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
+									ui.Text("摘要绑定："+shortAcceptSHA(digest)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+									iconButton(iconCopy, "复制交接摘要", func() {
+										if sh.actions.OnCopyText != nil {
+											sh.actions.OnCopyText(digest, "已复制交接摘要")
+										}
+									})
+								})
 							}
 						})
 					}
 
 					if !blocked && len(profileOpts) > 0 {
 						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-							ui.Text("接收执行器").Style(s.FontSize(12))
+							ui.Text("接收执行器").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
 							ui.Select(deliv.HandoffTargetProfile, profileOpts).Disabled(busy).Label("接收执行器")
 						})
 					}
@@ -163,17 +179,21 @@ func (sh *WorkbenchShell) renderHandoffPreviewModal() {
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
 				ui.Button("取消").Disabled(busy).OnClick(func() {
 					deliv.HandoffPreviewOpen.Set(false)
-				}).Style(s.Padding(4, 12))
+				}).Style(s.Padding(5, 12), s.Radius(6))
 				lbl := "确认接续"
 				if busy {
 					lbl = "启动中…"
 				}
-				ui.Button(lbl).Disabled(!canSubmit).OnClick(func() {
+				ui.ButtonBase().Label(lbl).Disabled(!canSubmit).OnClick(func() {
 					if sh.actions.OnAcceptHandoff == nil {
 						return
 					}
 					sh.actions.OnAcceptHandoff(ps.SessionID, ps.TribID, preview.HandoffID, ps.EnvelopePath, deliv.HandoffTargetProfile.Peek(), reqApproval && deliv.HandoffConfirmed.Peek(), digest)
-				}).Style(s.Padding(4, 12), s.Background(jadeBgSoft), s.TextColor(jadeColor))
+				}).Style(stylePrimaryBtn, s.Padding(5, 14), s.Gap(6), s.Align(s.Center)).
+					Children(func() {
+						ui.Icon(iconSend).Style(s.Width(13), s.Height(13))
+						ui.Text(lbl).Style(s.FontSize(12), s.FontWeight(s.Semibold))
+					})
 			})
 		})
 	})

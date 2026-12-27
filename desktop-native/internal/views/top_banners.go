@@ -13,30 +13,36 @@ func (sh *WorkbenchShell) renderTopBanners() {
 		}
 		ui.Row().Style(
 			s.Width(s.Fill),
-			s.Padding(6, 12),
+			s.Padding(7, 12),
 			s.Justify(s.SpaceBetween),
 			s.Align(s.Center),
 			s.Gap(8),
-			s.Background(dangerSoft),
+			s.Background(Semantic.DangerSoft),
 			s.BorderWidth(0, 0, 1, 0),
-			s.BorderColor(s.Palette.Border),
+			s.BorderColor(Semantic.DangerBorder),
 		).Children(func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Grow(1), s.Wrap(true)).Children(func() {
+				ui.Icon(iconAlert).Style(s.Width(14), s.Height(14), s.TextColor(Semantic.Danger))
 				msg := errVal.Message
 				if errVal.Code != "" {
 					msg = "[" + errVal.Code + "] " + msg
 				}
-				ui.Text(msg).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Danger))
+				ui.Text(msg).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(Semantic.Danger))
 				if errVal.Retryable {
-					ui.Badge("可重试").Style(s.Background(amberBgSoft), s.TextColor(s.RGB(180, 83, 9)))
+					ui.Badge("可重试").Style(
+						s.Background(Semantic.WarningSoft),
+						s.TextColor(Semantic.WarningText),
+						s.BorderWidth(1),
+						s.BorderColor(Semantic.WarningBorder),
+					)
 				}
 				if errVal.Detail != "" {
 					ui.Text(errVal.Detail).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(2))
 				}
 			})
-			ui.Button("关闭提示").OnClick(func() {
+			iconButton(iconClose, "关闭提示", func() {
 				sh.state.LastError.Set(nil)
-			}).Style(s.Padding(2, 8), s.FontSize(11))
+			})
 		})
 	})
 }

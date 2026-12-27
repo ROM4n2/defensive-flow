@@ -1,25 +1,14 @@
 package views
 
 import (
-	"fmt"
-	"maps"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
 	"github.com/ROM4n2/defensive-flow/internal/app"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
-)
-
-var (
-	jadeColor   = s.RGB(18, 128, 96)
-	jadeBgSoft  = s.RGBA(18, 128, 96, 0.12)
-	amberBgSoft = s.RGBA(217, 119, 6, 0.14)
-	dangerSoft  = s.RGBA(220, 38, 38, 0.12)
 )
 
 // Actions 封装视图层向控制器或测试替身派发的用户意图回调。
@@ -70,6 +59,7 @@ type UIState struct {
 	StatusNotice     *ui.Signal[string]
 	LastError        *ui.Signal[*app.AppError]
 	CloseConfirmOpen *ui.Signal[bool]
+	ThemeMode        *ui.Signal[string]
 
 	// Wave M1 M3：会话/泳道隔离发送状态、补全、执行过程栏折叠与提案状态信号。
 	DraftMain           *ui.Signal[string]
@@ -124,6 +114,7 @@ func NewUIState() *UIState {
 		StatusNotice:        ui.NewSignal(""),
 		LastError:           ui.NewSignalFunc[*app.AppError](nil, nil),
 		CloseConfirmOpen:    ui.NewSignal(false),
+		ThemeMode:           ui.NewSignal(app.ThemeSystem),
 		DraftMain:           ui.NewSignal(""),
 		DraftTrib:           ui.NewSignal(""),
 		DraftByTrib:         ui.NewSignalFunc(map[string]string{}, nil),
@@ -254,71 +245,16 @@ func (u *UIState) ProposalWorkerSignal(proposalID, fallback string) *ui.Signal[s
 	return sig
 }
 
-func setBoolEntry(sig *ui.Signal[map[string]bool], key string, val bool) {
-	next := cloneBoolMap(sig.Peek())
-	if val {
-		next[key] = true
-	} else {
-		delete(next, key)
+// SyncThemeMode 规范化并同步根外观主题模式信号。
+func (u *UIState) SyncThemeMode(mode string) {
+	if mode != app.ThemeLight && mode != app.ThemeDark {
+		mode = app.ThemeSystem
 	}
-	sig.Set(next)
+	u.ThemeMode.Set(mode)
 }
 
-func setStringEntry(sig *ui.Signal[map[string]string], key, val string) {
-	next := cloneStringMap(sig.Peek())
-	if val != "" {
-		next[key] = val
-	} else {
-		delete(next, key)
-	}
-	sig.Set(next)
-}
-
-func cloneBoolMap(in map[string]bool) map[string]bool {
-	out := make(map[string]bool, len(in)+1)
-	maps.Copy(out, in)
-	return out
-}
-
-func cloneStringMap(in map[string]string) map[string]string {
-	out := make(map[string]string, len(in)+1)
-	maps.Copy(out, in)
-	return out
-}
-
-func cloneIntMap(in map[string]int) map[string]int {
-	out := make(map[string]int, len(in)+1)
-	maps.Copy(out, in)
-	return out
-}
-
-func cloneStreamMap(in map[string]controller.LaneStreamState) map[string]controller.LaneStreamState {
-	out := make(map[string]controller.LaneStreamState, len(in)+1)
-	maps.Copy(out, in)
-	return out
-}
-
-func shortRelativeTime(t time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-	diff := time.Since(t)
-	if diff < time.Minute {
-		return "刚刚"
-	}
-	if diff < time.Hour {
-		return fmt.Sprintf("%dm", int(diff/time.Minute))
-	}
-	if diff < 24*time.Hour {
-		return fmt.Sprintf("%dh", int(diff/time.Hour))
-	}
-	return fmt.Sprintf("%dd", int(diff/(24*time.Hour)))
-}
-
-func baseRepoName(repo string) string {
-	cleaned := strings.TrimRight(strings.ReplaceAll(repo, "\\", "/"), "/")
-	if idx := strings.LastIndexByte(cleaned, '/'); idx >= 0 && idx+1 < len(cleaned) {
-		return cleaned[idx+1:]
-	}
-	return repo
+// SyncSettings 同步工作台偏好设置至管理面板与根主题信号。
+func (u *UIState) SyncSettings(ws app.WorkbenchSettings) {
+	u.Admin.SyncSettings(ws)
+	u.SyncThemeMode(ws.ThemeMode)
 }

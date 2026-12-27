@@ -23,14 +23,11 @@ func (sh *WorkbenchShell) renderProjectHome() {
 			ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(28, 32), s.Align(s.Center)).Children(func() {
 					ui.Column().Style(
+						styleCardRaised,
 						s.Width(s.Fill),
 						s.MaxWidth(760),
-						s.Padding(20, 24),
-						s.Gap(14),
-						s.Radius(10),
-						s.Background(s.Palette.Surface),
-						s.BorderWidth(1),
-						s.BorderColor(s.Palette.Border),
+						s.Padding(24, 28),
+						s.Gap(16),
 					).Children(func() {
 						sh.renderProjectMeta(repo)
 
@@ -57,70 +54,27 @@ func (sh *WorkbenchShell) renderProjectHome() {
 								s.FontSize(11),
 								s.TextColor(s.Palette.TextMuted),
 							)
-							ui.Button(func() string {
-								if sh.state.CreatingSession.Get() {
-									return "创建中…"
-								}
-								if strings.TrimSpace(sh.state.ProjectPrompt.Get()) != "" {
-									return "开始对话"
-								}
-								return "新建空白对话"
-							}).Disabled(sh.state.CreatingSession).OnClick(startFn).Style(
-								s.Background(jadeBgSoft),
-								s.TextColor(jadeColor),
-								s.Padding(6, 14),
-							)
+							ui.ButtonBase().
+								Disabled(sh.state.CreatingSession).
+								OnClick(startFn).
+								Style(stylePrimaryBtn, s.Padding(7, 16), s.Gap(6), s.Align(s.Center)).
+								Children(func() {
+									ui.Icon(iconSend).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.AccentText))
+									ui.Text(func() string {
+										if sh.state.CreatingSession.Get() {
+											return "创建中…"
+										}
+										if strings.TrimSpace(sh.state.ProjectPrompt.Get()) != "" {
+											return "开始对话"
+										}
+										return "新建空白对话"
+									}).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.AccentText))
+								})
 						})
 
 						sh.renderProjectRecentSessions(repo)
 					})
 				})
-			})
-		})
-	})
-}
-
-func (sh *WorkbenchShell) renderProjectHomeHeader(repo string) {
-	ui.Dynamic(func() {
-		info := sh.state.ProjectInfo.Get()
-		projects := sh.state.Projects.Get()
-		collapsed := sh.state.LeftCollapsed.Get()
-		name := projectDisplayName(repo, info, projects)
-
-		ui.Row().Style(
-			s.Width(s.Fill),
-			s.Padding(8, 14),
-			s.Justify(s.SpaceBetween),
-			s.Align(s.Center),
-			s.BorderWidth(0, 0, 1, 0),
-			s.BorderColor(s.Palette.Border),
-			s.Background(s.Palette.Surface),
-		).Children(func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				if collapsed {
-					ui.Button("⟩").Label("展开左侧栏").Tooltip("展开左侧栏").OnClick(func() {
-						sh.state.LeftCollapsed.Set(false)
-					}).Style(s.Padding(2, 6))
-				}
-				ui.Text(name).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
-				if info != nil && info.Branch != "" {
-					ui.Badge(info.Branch).Style(s.Background(jadeBgSoft), s.TextColor(jadeColor))
-				}
-				if info != nil {
-					if info.Clean {
-						ui.Badge("工作树干净").Style(s.Background(jadeBgSoft), s.TextColor(jadeColor))
-					} else {
-						ui.Badge("有未提交改动").Style(s.Background(amberBgSoft))
-					}
-				}
-			})
-			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Button("终端").Tooltip("在外部终端打开仓库").OnClick(func() {
-					if sh.actions.OnOpenTerminal != nil {
-						sh.actions.OnOpenTerminal(repo)
-					}
-				}).Style(s.Padding(4, 10))
-				sh.inspectorToggleButton()
 			})
 		})
 	})
@@ -141,15 +95,38 @@ func (sh *WorkbenchShell) renderProjectMeta(repo string) {
 			suggestedVerify = strings.Join(g.Profile.SuggestedVerify, " ")
 		}
 
-		ui.Column().Style(s.Gap(4)).Children(func() {
-			ui.Text(name).Style(s.FontSize(20), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
-			ui.Text(repo).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Column().Style(s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+				ui.Box().Style(
+					s.Padding(8),
+					s.Radius(8),
+					s.Background(Semantic.AccentSoft),
+					s.BorderWidth(1),
+					s.BorderColor(Semantic.AccentBorder),
+				).Children(func() {
+					ui.Icon(iconFolderOpen).Style(s.Width(18), s.Height(18), s.TextColor(Semantic.Accent))
+				})
+				ui.Column().Style(s.Gap(2)).Children(func() {
+					ui.Text(name).Style(s.FontSize(20), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
+					ui.Text(repo).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				})
+			})
 			ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
 				if stack != "" && stack != "unknown" {
-					ui.Badge("技术栈 · "+strings.ToUpper(stack)).Style(s.Background(jadeBgSoft), s.TextColor(jadeColor))
+					ui.Badge("技术栈 · "+strings.ToUpper(stack)).Style(
+						s.Background(Semantic.AccentSoft),
+						s.TextColor(Semantic.Accent),
+						s.BorderWidth(1),
+						s.BorderColor(Semantic.AccentBorder),
+					)
 				}
 				if suggestedVerify != "" {
-					ui.Badge("默认验证 · " + suggestedVerify)
+					ui.Badge("默认验证 · "+suggestedVerify).Style(
+						s.Background(Semantic.SubtleBg),
+						s.TextColor(s.Palette.TextMuted),
+						s.BorderWidth(1),
+						s.BorderColor(s.Palette.Border),
+					)
 				}
 			})
 		})
@@ -176,60 +153,43 @@ func (sh *WorkbenchShell) renderProjectRecentSessions(repo string) {
 				if title == "" {
 					title = "新对话"
 				}
+				ts := shortRelativeTime(item.UpdatedAt)
 				ui.Row().
+					Label(title).
 					OnClick(func() {
 						if sh.actions.OnSelectSession != nil {
 							sh.actions.OnSelectSession(item.ID)
 						}
 					}).
 					Style(
+						styleRowHover,
 						s.Width(s.Fill),
 						s.Justify(s.SpaceBetween),
 						s.Align(s.Center),
-						s.Padding(6, 10),
-						s.Radius(6),
+						s.Padding(8, 12),
+						s.Background(Semantic.SubtleBg),
 						s.BorderWidth(1),
 						s.BorderColor(s.Palette.Border),
 						s.Cursor(s.CursorPointer),
 					).
 					Children(func() {
-						ui.Text(title).Style(s.FontSize(13), s.MaxLines(1), s.TextColor(s.Palette.Text))
-						ui.Badge(item.ProfileID)
+						ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Grow(1)).Children(func() {
+							ui.Icon(iconFile).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+							ui.Text(title).Style(s.FontSize(13), s.MaxLines(1), s.TextColor(s.Palette.Text))
+						})
+						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+							if ts != "" {
+								ui.Text(ts).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+							}
+							ui.Badge(item.ProfileID).Style(
+								s.Background(Semantic.CardBg),
+								s.TextColor(s.Palette.TextMuted),
+								s.BorderWidth(1),
+								s.BorderColor(s.Palette.Border),
+							)
+						})
 					})
 			}
-		})
-	})
-}
-
-func (sh *WorkbenchShell) renderEmptyWelcome() {
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
-		ui.Dynamic(func() {
-			if sh.state.LeftCollapsed.Get() {
-				ui.Row().Style(s.Width(s.Fill), s.Padding(8, 14)).Children(func() {
-					ui.Button("⟩").Label("展开左侧栏").OnClick(func() {
-						sh.state.LeftCollapsed.Set(false)
-					})
-				})
-			}
-		})
-		ui.Column().Style(
-			s.Grow(1),
-			s.Width(s.Fill),
-			s.Justify(s.Center),
-			s.Align(s.Center),
-			s.Gap(10),
-			s.Padding(24),
-		).Children(func() {
-			ui.Text("dfs-flow 工作台").Style(s.FontSize(22), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
-			ui.Text("从左侧选择或添加一个本地 Git 项目，开启只读护栏保护下的协调者对话与并行隔离支流。").Style(
-				s.FontSize(13),
-				s.TextColor(s.Palette.TextMuted),
-			)
-			ui.Button("添加项目").OnClick(func() {
-				if sh.actions.OnAddProject != nil {
-					sh.actions.OnAddProject()
-				}
-			}).Style(s.Background(jadeBgSoft), s.TextColor(jadeColor), s.Padding(6, 16))
 		})
 	})
 }

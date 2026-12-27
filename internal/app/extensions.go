@@ -81,6 +81,7 @@ func coreWorkbenchManifest() ExtensionManifest {
 			{ID: "terminal.open_repo", Title: "在外部终端打开项目仓库", Category: "终端", When: "hasProject"},
 			{ID: "ui.toggle_left", Title: "切换左侧项目栏", Category: "视图", When: "always"},
 			{ID: "ui.toggle_right", Title: "切换右侧检查器", Category: "视图", When: "always"},
+			{ID: "theme.toggle", Title: "切换外观主题（跟随系统 / 浅色 / 深色）", Category: "视图", When: "always"},
 		},
 	}
 }

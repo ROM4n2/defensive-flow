@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/ROM4n2/defensive-flow/internal/app"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,6 +18,58 @@ type fileViewerKey struct {
 	readOnly  bool
 	mdMode    int
 	nonMdSize uint64
+}
+
+func (sh *WorkbenchShell) renderFileTabsBar() {
+	insp := sh.state.Inspector
+	tabs := insp.OpenTabs.Get()
+	if len(tabs) == 0 {
+		return
+	}
+	activeKey := insp.ActiveFileKey.Get()
+	dirtyKey := ""
+	if insp.MdDirty.Get() {
+		dirtyKey = insp.MdDraftKey.Get()
+	}
+	ui.Row().Style(
+		s.Width(s.Fill), s.Padding(4, 6), s.Gap(4), s.Overflow(s.ScrollX),
+		stylePanelHeader,
+	).Children(func() {
+		for _, t := range tabs {
+			tab := t
+			key := tab.Scope + ":" + tab.Path
+			isActive := activeKey == key
+			tabStyle := s.Of(
+				s.Gap(3), s.Padding(3, 6), s.Radius(6), s.Align(s.Center), s.NoShrink(true),
+				s.Background(Semantic.SubtleBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+				styleRowHover,
+			)
+			textColor := s.Palette.TextMuted
+			if isActive {
+				tabStyle = s.Of(
+					s.Gap(3), s.Padding(3, 6), s.Radius(6), s.Align(s.Center), s.NoShrink(true),
+					s.Background(Semantic.AccentSoft), s.BorderWidth(0, 0, 2, 0), s.BorderColor(Semantic.ActiveBar),
+				)
+				textColor = Semantic.Accent
+			}
+			ui.Row().Style(tabStyle).Children(func() {
+				ui.ButtonBase().
+					Label("标签:"+tab.Name).
+					OnClick(func() { sh.requestSwitchFileTab(key) }).
+					Style(s.Padding(1, 3), s.Gap(4), s.Align(s.Center), s.Cursor(s.CursorPointer)).
+					Children(func() {
+						ui.Icon(iconFile).Style(s.Width(12), s.Height(12), s.TextColor(textColor))
+						ui.Text(tab.Name).Style(s.FontSize(11), s.TextColor(textColor), s.When(isActive, s.FontWeight(s.Medium)))
+						if dirtyKey == key {
+							ui.Text("●").Style(s.FontSize(9), s.TextColor(Semantic.Warning))
+						}
+					})
+				iconButton(iconClose, "关闭文件:"+tab.Name, func() {
+					sh.requestCloseFileTab(key)
+				}, s.Padding(2), s.TextColor(s.Palette.TextMuted))
+			})
+		}
+	})
 }
 
 func nonMarkdownSig(f app.FileContentView) uint64 {

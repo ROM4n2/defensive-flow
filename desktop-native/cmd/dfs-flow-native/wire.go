@@ -44,6 +44,9 @@ type runtimeWiring struct {
 	agentsInFlight  atomic.Int32
 	diagSeq         atomic.Uint64
 	diagInFlight    atomic.Int32
+	themeSeq        atomic.Uint64
+	themeInFlight   atomic.Int32
+	themePersistMu  sync.Mutex
 }
 
 func (w *runtimeWiring) resetInspectorForRepo(repo string) {
@@ -212,7 +215,7 @@ func (w *runtimeWiring) callbacks(pickDir func(title string) (string, error), pi
 			}
 		},
 		OnSettings: func(ws app.WorkbenchSettings) {
-			w.st.Admin.SyncSettings(ws)
+			w.applySettingsCallback(ws)
 		},
 		OnSessionUpdated: func(v app.SessionView) {
 			target := w.targetSession()
@@ -332,6 +335,6 @@ func seedSelfTestState(st *views.UIState) error {
 		},
 	})
 	st.Admin.Extensions.Set(app.DefaultWorkbenchExtensionRegistry().Catalog())
-	st.Admin.SyncSettings(app.WorkbenchSettings{BranchDispatchMode: app.BranchDispatchAuto})
+	st.SyncSettings(app.WorkbenchSettings{BranchDispatchMode: app.BranchDispatchAuto, ThemeMode: app.ThemeLight})
 	return nil
 }

@@ -12,15 +12,17 @@ import (
 func tierDotColor(t app.TributarySummary) s.Color {
 	switch {
 	case t.Status == "running":
-		return jadeColor
+		return Semantic.Accent
 	case t.ConfluenceTier == "L2" || t.Status == "error":
-		return s.Palette.Danger
+		return Semantic.Danger
 	case t.ConfluenceTier == "L1" || t.Status == "needs_attention":
-		return s.Palette.Warning
+		return Semantic.Warning
 	case t.Status == "cancelled":
 		return s.Palette.TextMuted
+	case t.Absorbed || t.ConfluenceTier == "L0":
+		return Semantic.Success
 	default:
-		return jadeColor
+		return Semantic.Success
 	}
 }
 
@@ -61,20 +63,37 @@ func acceptanceShortLabel(t app.TributarySummary) string {
 func (sh *WorkbenchShell) renderRiverStreamMap(tributaries []app.TributarySummary, activeLane string) {
 	ui.Row().Style(
 		s.Width(s.Fill),
-		s.Padding(6, 12),
+		s.Padding(7, 16),
 		s.Gap(8),
 		s.Align(s.Center),
-		s.Background(s.Palette.Surface),
+		s.Background(Semantic.HeaderBg),
 		s.BorderWidth(0, 0, 1, 0),
 		s.BorderColor(s.Palette.Border),
 	).Children(func() {
-		mainBg := s.Palette.Background
+		mainBg := Semantic.SubtleBg
+		mainText := s.Palette.Text
+		mainBorder := s.Palette.Border
+		mainBorderW := float32(1)
 		if activeLane == "main" {
-			mainBg = jadeBgSoft
+			mainBg = Semantic.AccentSoft
+			mainText = Semantic.Accent
+			mainBorder = Semantic.Accent
+			mainBorderW = 1.5
 		}
 		ui.Button("主河道").
 			OnClick(func() { sh.selectLane("main") }).
-			Style(s.Padding(3, 10), s.Radius(14), s.Background(mainBg), s.TextColor(jadeColor), s.NoShrink(true))
+			Style(
+				s.Padding(4, 12),
+				s.Radius(14),
+				s.FontSize(12),
+				s.FontWeight(s.Semibold),
+				s.Background(mainBg),
+				s.TextColor(mainText),
+				s.BorderWidth(mainBorderW),
+				s.BorderColor(mainBorder),
+				s.Hover(s.Background(s.Palette.SurfaceHover)),
+				s.NoShrink(true),
+			)
 
 		if len(tributaries) > 0 {
 			ui.Row().Style(
@@ -85,14 +104,16 @@ func (sh *WorkbenchShell) renderRiverStreamMap(tributaries []app.TributarySummar
 			).Children(func() {
 				for _, trib := range tributaries {
 					tr := trib
-					bg := s.Palette.Background
+					bg := Semantic.SubtleBg
 					border := s.Palette.Border
+					borderW := float32(1)
 					if activeLane == tr.ID {
-						bg = jadeBgSoft
-						border = jadeColor
-					} else if tr.ConfluenceTier == "L2" {
-						bg = dangerSoft
-						border = s.Palette.Danger
+						bg = Semantic.AccentSoft
+						border = Semantic.Accent
+						borderW = 1.5
+					} else if tr.ConfluenceTier == "L2" || tr.Status == "error" {
+						bg = Semantic.DangerSoft
+						border = Semantic.DangerBorder
 					}
 					badge := tierShortLabel(tr)
 					accLabel := acceptanceShortLabel(tr)
@@ -101,27 +122,33 @@ func (sh *WorkbenchShell) renderRiverStreamMap(tributaries []app.TributarySummar
 						Tooltip(fmt.Sprintf("%s（%s）", tr.Title, tr.WorkerProfile)).
 						OnClick(func() { sh.selectLane(tr.ID) }).
 						Style(
-							s.Gap(5),
-							s.Padding(3, 9),
+							s.Gap(6),
+							s.Padding(4, 10),
 							s.Align(s.Center),
 							s.Radius(14),
 							s.Background(bg),
-							s.BorderWidth(1),
+							s.BorderWidth(borderW),
 							s.BorderColor(border),
+							s.Hover(s.Background(s.Palette.SurfaceHover)),
 							s.Cursor(s.CursorPointer),
 							s.NoShrink(true),
 						).Children(func() {
-						ui.Text("●").Style(s.FontSize(9), s.TextColor(tierDotColor(tr)))
+						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(tierDotColor(tr)))
 						ui.Text(tr.Title).Style(s.FontSize(12), s.MaxLines(1), s.TextColor(s.Palette.Text))
 						if badge != "" {
-							ui.Badge(badge)
+							ui.Badge(badge).Style(
+								s.Background(Semantic.CardBg),
+								s.TextColor(s.Palette.TextMuted),
+								s.BorderWidth(1),
+								s.BorderColor(s.Palette.Border),
+							)
 						}
 						if accLabel != "" {
-							accStyle := s.Background(s.Palette.Surface)
+							accStyle := s.Of(s.Background(Semantic.CardBg), s.TextColor(s.Palette.TextMuted))
 							if tr.Acceptance != nil && tr.Acceptance.AllRequiredPassed {
-								accStyle = s.Background(jadeBgSoft)
+								accStyle = s.Of(s.Background(Semantic.SuccessSoft), s.TextColor(Semantic.Success))
 							} else if tr.Acceptance != nil && tr.Acceptance.HasEvidence {
-								accStyle = s.Background(amberBgSoft)
+								accStyle = s.Of(s.Background(Semantic.WarningSoft), s.TextColor(Semantic.WarningText))
 							}
 							ui.Badge(accLabel).Style(accStyle)
 						}
@@ -132,13 +159,18 @@ func (sh *WorkbenchShell) renderRiverStreamMap(tributaries []app.TributarySummar
 			ui.Row().Style(s.Grow(1))
 		}
 
-		ui.Button("+ 新支流").
+		ui.ButtonBase().
+			Label("+ 新支流").
 			Tooltip("开启并行隔离支流（不阻塞主河道）").
 			OnClick(func() {
 				sh.selectLane("main")
 				sh.state.ShowBranchDrawer.Set(true)
 			}).
-			Style(s.Padding(3, 10), s.Radius(14), s.NoShrink(true))
+			Style(styleSoftAccentBtn, s.Padding(4, 10), s.Radius(14), s.Gap(4), s.Align(s.Center), s.NoShrink(true)).
+			Children(func() {
+				ui.Icon(iconPlus).Style(s.Width(12), s.Height(12))
+				ui.Text("新支流").Style(s.FontSize(12), s.FontWeight(s.Semibold))
+			})
 	})
 }
 
@@ -152,7 +184,7 @@ func (sh *WorkbenchShell) renderLiveTributaryWaterCards(tributaries []app.Tribut
 	if len(running) == 0 {
 		return
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		for _, trib := range running {
 			tr := trib
 			branch := strings.TrimPrefix(tr.WorktreeBranch, "dfs-flow/")
@@ -161,25 +193,41 @@ func (sh *WorkbenchShell) renderLiveTributaryWaterCards(tributaries []app.Tribut
 				OnClick(func() { sh.selectLane(tr.ID) }).
 				Style(
 					s.Width(s.Fill),
-					s.Padding(8, 12),
+					s.Padding(10, 14),
 					s.Justify(s.SpaceBetween),
 					s.Align(s.Center),
-					s.Radius(8),
-					s.Background(jadeBgSoft),
+					s.Radius(10),
+					s.Background(Semantic.AccentSoft),
 					s.BorderWidth(1),
-					s.BorderColor(jadeColor),
+					s.BorderColor(Semantic.AccentBorder),
+					s.Hover(s.Background(s.Palette.SurfaceHover)),
 					s.Cursor(s.CursorPointer),
 				).Children(func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Badge("运行中支流").Style(s.Background(s.Palette.Surface), s.TextColor(jadeColor))
+					ui.Badge("运行中支流").Style(
+						s.Background(Semantic.CardBg),
+						s.TextColor(Semantic.Accent),
+						s.BorderWidth(1),
+						s.BorderColor(Semantic.AccentBorder),
+					)
 					ui.Text(tr.Title).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
 				})
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Text(tr.WorkerProfile).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 					if branch != "" {
-						ui.Badge(branch)
+						ui.Badge(branch).Style(
+							s.Background(Semantic.CardBg),
+							s.TextColor(s.Palette.TextMuted),
+							s.BorderWidth(1),
+							s.BorderColor(s.Palette.Border),
+						)
 					}
-					ui.Badge("点击潜入").Style(s.Background(s.Palette.Surface), s.TextColor(jadeColor))
+					ui.Badge("点击潜入").Style(
+						s.Background(Semantic.CardBg),
+						s.TextColor(Semantic.Accent),
+						s.BorderWidth(1),
+						s.BorderColor(Semantic.AccentBorder),
+					)
 				})
 			})
 		}

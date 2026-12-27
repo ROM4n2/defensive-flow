@@ -58,26 +58,45 @@ func (sh *WorkbenchShell) renderQuoteChips(sessionID, activeLane string) {
 						label += fmt.Sprintf(":L%d", q.StartLine)
 					}
 				}
-				bg := s.Palette.Background
+				bg := Semantic.SubtleBg
 				border := s.Palette.Border
 				if stale {
-					bg = amberBgSoft
-					border = s.Palette.Warning
+					bg = Semantic.WarningSoft
+					border = Semantic.WarningBorder
 				}
 				ui.Row().Style(
-					s.Gap(4), s.Padding(2, 6), s.Radius(12), s.Align(s.Center),
+					s.Gap(5), s.Padding(3, 8), s.Radius(12), s.Align(s.Center),
 					s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
 				).Children(func() {
-					ui.Text(label).Style(s.FontSize(11))
+					ui.Text(label).Style(s.FontSize(11), s.TextColor(s.Palette.Text))
 					if stale {
-						ui.Badge("旧候选 · "+controller.ShortQuoteSHA(q.CandidateSHA)).Style(s.Background(amberBgSoft))
+						ui.Badge("旧候选 · "+controller.ShortQuoteSHA(q.CandidateSHA)).Style(
+							s.Background(Semantic.WarningSoft),
+							s.TextColor(Semantic.WarningText),
+							s.BorderWidth(1),
+							s.BorderColor(Semantic.WarningBorder),
+						)
 					} else if q.CandidateSHA != "" {
-						ui.Badge("@" + controller.ShortQuoteSHA(q.CandidateSHA))
+						ui.Badge("@"+controller.ShortQuoteSHA(q.CandidateSHA)).Style(
+							s.Background(Semantic.CardBg),
+							s.TextColor(s.Palette.TextMuted),
+							s.BorderWidth(1),
+							s.BorderColor(s.Palette.Border),
+						)
 					}
-					ui.Button("×").
+					ui.ButtonBase().
 						Label("移除引用:"+q.ID).
+						Tooltip("移除引用").
 						OnClick(func() { deliv.RemoveQuote(laneKey, q.ID) }).
-						Style(s.Padding(0, 4), s.FontSize(10))
+						Style(
+							s.Padding(2),
+							s.Radius(4),
+							s.Hover(s.Background(s.Palette.SurfaceHover)),
+							s.Cursor(s.CursorPointer),
+						).
+						Children(func() {
+							ui.Icon(iconClose).Style(s.Width(10), s.Height(10), s.TextColor(s.Palette.TextMuted))
+						})
 				})
 			}
 		})

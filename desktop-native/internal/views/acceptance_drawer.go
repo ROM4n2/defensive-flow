@@ -10,13 +10,12 @@ func (sh *WorkbenchShell) renderAcceptanceDrawer() {
 
 	ui.Dialog(deliv.AcceptanceOpen, func(panel ui.Element) {
 		panel.Style(
+			styleModalPanel,
 			s.Width(820),
 			s.MaxWidth(1040),
 			s.MaxHeight(720),
-			s.Padding(14),
+			s.Padding(16),
 			s.Gap(10),
-			s.Radius(10),
-			s.Background(s.Palette.Surface),
 		)
 
 		ui.Dynamic(func() {
@@ -35,22 +34,20 @@ func (sh *WorkbenchShell) renderAcceptanceDrawer() {
 			}
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Text(header).Style(s.FontSize(15), s.FontWeight(s.Bold))
+					ui.Text(header).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
 					if view != nil && view.Summary != "" {
-						bg := s.Palette.Background
+						bg, fg := Semantic.SubtleBg, s.Palette.TextMuted
 						if view.AllRequiredPassed {
-							bg = jadeBgSoft
+							bg, fg = Semantic.SuccessSoft, Semantic.Success
 						} else if view.HasEvidence {
-							bg = amberBgSoft
+							bg, fg = Semantic.WarningSoft, Semantic.WarningText
 						}
-						ui.Badge(view.Summary).Style(s.Background(bg))
+						ui.Badge(view.Summary).Style(s.Background(bg), s.TextColor(fg))
 					}
 				})
-				ui.Button("×").
-					Label("关闭验收证据").
-					Disabled(busy != "").
-					OnClick(func() { deliv.AcceptanceOpen.Set(false) }).
-					Style(s.Padding(2, 8))
+				iconButton(iconClose, "关闭验收证据", func() {
+					deliv.AcceptanceOpen.Set(false)
+				}).Disabled(busy != "")
 			})
 
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
@@ -62,7 +59,7 @@ func (sh *WorkbenchShell) renderAcceptanceDrawer() {
 					if sh.actions.OnRefreshAcceptance != nil {
 						sh.actions.OnRefreshAcceptance(sid, tid, deliv.AcceptanceSpecVersion.Peek())
 					}
-				}).Style(s.Padding(3, 10), s.FontSize(11))
+				}).Style(s.Padding(4, 10), s.FontSize(11), s.Radius(6))
 
 				vl := "独立检出核验"
 				if busy == "verify" {
@@ -72,13 +69,17 @@ func (sh *WorkbenchShell) renderAcceptanceDrawer() {
 					if sh.actions.OnVerifyAcceptance != nil {
 						sh.actions.OnVerifyAcceptance(sid, tid)
 					}
-				}).Style(s.Padding(3, 10), s.FontSize(11), s.Background(jadeBgSoft), s.TextColor(jadeColor))
+				}).Style(styleSoftAccentBtn, s.Padding(4, 10), s.FontSize(11))
 			})
 
 			ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 					if errMsg != "" {
-						ui.Text(errMsg).Style(s.FontSize(12), s.Padding(6, 8), s.Radius(6), s.Background(dangerSoft), s.TextColor(s.Palette.Danger))
+						ui.Text(errMsg).Style(
+							s.FontSize(12), s.Padding(8, 10), s.Radius(6),
+							s.Background(Semantic.DangerSoft), s.TextColor(Semantic.Danger),
+							s.BorderWidth(1), s.BorderColor(Semantic.DangerBorder),
+						)
 					}
 					if loading && view == nil {
 						ui.Text("正在读取验收规约与证据…").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))

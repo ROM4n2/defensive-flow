@@ -2,7 +2,6 @@ package views
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/ROM4n2/defensive-flow/internal/app"
 	s "github.com/egoist/mygo/style"
@@ -13,9 +12,7 @@ func (sh *WorkbenchShell) renderSidebar() {
 	ui.Column().Style(
 		s.Width(s.Fill),
 		s.Height(s.Fill),
-		s.Background(s.Palette.Surface),
-		s.BorderWidth(0, 1, 0, 0),
-		s.BorderColor(s.Palette.Border),
+		styleSidebarShell,
 	).Children(func() {
 		// 品牌栏与收起按钮。
 		ui.Row().Style(
@@ -27,271 +24,184 @@ func (sh *WorkbenchShell) renderSidebar() {
 			s.BorderColor(s.Palette.Border),
 		).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Badge("flow").Style(s.Background(jadeBgSoft), s.TextColor(jadeColor))
+				ui.Badge("flow").Style(
+					s.Background(Semantic.AccentSoft),
+					s.TextColor(Semantic.Accent),
+					s.BorderWidth(1),
+					s.BorderColor(Semantic.AccentBorder),
+				)
 				ui.Text("dfs-flow").Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
 			})
-			ui.Button("⟨").Label("收起左侧栏").Tooltip("收起左侧栏").OnClick(func() {
+			iconButton(iconSidebarCollapse, "收起左侧栏", func() {
 				sh.state.LeftCollapsed.Set(true)
-			}).Style(s.Padding(2, 6))
+			}, s.TextColor(s.Palette.TextMuted))
 		})
 
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(10), s.Gap(8)).Children(func() {
-				// 顶部快捷导航与 Wave M3 入口占位。
-				ui.Button("添加项目").OnClick(func() {
-					if sh.actions.OnAddProject != nil {
-						sh.actions.OnAddProject()
-					}
-				}).Style(s.Width(s.Fill), s.Background(jadeBgSoft), s.TextColor(jadeColor))
+				// 顶部主操作与快捷导航。
+				ui.ButtonBase().
+					Label("添加项目").
+					OnClick(func() {
+						if sh.actions.OnAddProject != nil {
+							sh.actions.OnAddProject()
+						}
+					}).
+					Style(stylePrimaryBtn, s.Width(s.Fill), s.Padding(7, 12), s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).
+					Children(func() {
+						ui.Icon(iconPlus).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.AccentText))
+						ui.Text("添加项目").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.AccentText))
+					})
 
-				ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
-					ui.Button("命令面板 · Ctrl+K").OnClick(func() {
+				ui.ButtonBase().
+					Label("命令面板").
+					Tooltip("打开命令面板 (Ctrl+K)").
+					OnClick(func() {
 						sh.state.Admin.PaletteQuery.Set("")
 						sh.state.Admin.PaletteSelectedIdx.Set(0)
 						if sh.actions.OnOpenPalette != nil {
 							sh.actions.OnOpenPalette()
 						}
 						sh.state.Admin.PaletteOpen.Set(true)
-					}).Style(s.Grow(1))
-				})
+					}).
+					Style(
+						s.Width(s.Fill),
+						s.Justify(s.SpaceBetween),
+						s.Align(s.Center),
+						s.Padding(6, 10),
+						s.Radius(6),
+						s.Background(s.Palette.Surface),
+						s.BorderWidth(1),
+						s.BorderColor(s.Palette.Border),
+						s.Hover(s.Background(s.Palette.SurfaceHover)),
+						s.Pressed(s.Background(s.Palette.SurfacePressed)),
+						s.Cursor(s.CursorPointer),
+					).
+					Children(func() {
+						ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+							ui.Icon(iconCommand).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+							ui.Text("命令面板").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+						})
+						ui.Text("Ctrl+K").Style(styleKeycap)
+					})
 
-				ui.Button(func() string {
-					agents := sh.state.Agents.Get()
-					avail := 0
-					for _, a := range agents {
-						if a.Available {
-							avail++
+				ui.ButtonBase().
+					OnClick(func() {
+						if sh.actions.OnOpenAgents != nil {
+							sh.actions.OnOpenAgents()
+							return
 						}
-					}
-					return fmt.Sprintf("Agents 管理 (%d/%d)", avail, len(agents))
-				}).OnClick(func() {
-					if sh.actions.OnOpenAgents != nil {
-						sh.actions.OnOpenAgents()
-						return
-					}
-					sh.state.Admin.ActiveView.Set("agents")
-				}).Style(s.Width(s.Fill))
+						sh.state.Admin.ActiveView.Set("agents")
+					}).
+					Style(
+						s.Width(s.Fill),
+						s.Justify(s.Start),
+						s.Align(s.Center),
+						s.Gap(6),
+						s.Padding(6, 10),
+						s.Radius(6),
+						s.Background(s.Palette.Surface),
+						s.BorderWidth(1),
+						s.BorderColor(s.Palette.Border),
+						s.Hover(s.Background(s.Palette.SurfaceHover)),
+						s.Pressed(s.Background(s.Palette.SurfacePressed)),
+						s.Cursor(s.CursorPointer),
+					).
+					Children(func() {
+						ui.Icon(iconAgents).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+						ui.Text(func() string {
+							agents := sh.state.Agents.Get()
+							avail := 0
+							for _, a := range agents {
+								if a.Available {
+									avail++
+								}
+							}
+							return fmt.Sprintf("Agents 管理 (%d/%d)", avail, len(agents))
+						}).Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+					})
 
-				ui.Button("插件 · 预留").Disabled(true).Tooltip("插件扩展槽位已按 ADR-0009/0011 预留").Style(s.Width(s.Fill))
+				ui.Button("插件 · 预留").
+					Disabled(true).
+					Tooltip("插件扩展槽位已按 ADR-0009/0011 预留").
+					Style(s.Width(s.Fill), s.FontSize(12))
 
 				ui.Divider()
 
 				// 项目分组标题与刷新按钮。
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
 					ui.Text("项目").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
-					ui.Button(func() string {
-						if sh.state.LoadingProjects.Get() {
-							return "刷新中…"
+					ui.Dynamic(func() {
+						loading := sh.state.LoadingProjects.Get()
+						tip := "刷新项目"
+						if loading {
+							tip = "刷新中…"
 						}
-						return "刷新"
-					}).Label("刷新项目").Disabled(sh.state.LoadingProjects).OnClick(func() {
-						if sh.actions.OnRefreshProjects != nil {
-							sh.actions.OnRefreshProjects()
-						}
-					}).Style(s.Padding(2, 6), s.FontSize(11))
+						iconButton(iconRefresh, "刷新项目", func() {
+							if sh.actions.OnRefreshProjects != nil {
+								sh.actions.OnRefreshProjects()
+							}
+						}, s.TextColor(s.Palette.TextMuted)).Disabled(sh.state.LoadingProjects).Tooltip(tip)
+					})
 				})
 
 				sh.renderProjectTree()
 			})
 		})
 
-		// 底部设置入口。
+		// 底部设置入口与外观主题快捷切换。
 		ui.Row().Style(
 			s.Width(s.Fill),
 			s.Padding(8, 10),
+			s.Gap(6),
+			s.Align(s.Center),
 			s.BorderWidth(1, 0, 0, 0),
 			s.BorderColor(s.Palette.Border),
 		).Children(func() {
-			ui.Button("设置与诊断").OnClick(func() {
-				if sh.actions.OnOpenSettings != nil {
-					sh.actions.OnOpenSettings()
-					return
-				}
-				sh.state.Admin.SettingsOpen.Set(true)
-			}).Style(s.Width(s.Fill))
-		})
-	})
-}
-
-func (sh *WorkbenchShell) renderProjectTree() {
-	ui.Dynamic(func() {
-		projects := sh.state.Projects.Get()
-		sessions := sh.state.Sessions.Get()
-		closed := sh.state.ClosedGroups.Get()
-		activeSess := sh.state.ActiveSession.Get()
-		selectedRepo := sh.state.SelectedRepo.Get()
-		activeID := ""
-		if activeSess != nil {
-			activeID = activeSess.Session.ID
-		}
-
-		if len(projects) == 0 {
-			ui.Text("点击上方「添加项目」选择本地 Git 文件夹，直接开启协调者对话与并行支流。").Style(
-				s.FontSize(12),
-				s.TextColor(s.Palette.TextMuted),
-				s.Padding(6, 4),
-			)
-			return
-		}
-
-		for _, group := range projects {
-			g := group
-			isOpen := !closed[g.Repo]
-			isProjSelected := activeID == "" && strings.EqualFold(selectedRepo, g.Repo)
-			projSessions := filterSessionsByRepo(sessions, g.Repo)
-			name := g.RepoName
-			if name == "" {
-				name = baseRepoName(g.Repo)
-			}
-
-			sh.renderProjectGroup(g, name, isOpen, isProjSelected, projSessions, activeID)
-		}
-	})
-}
-
-func (sh *WorkbenchShell) renderProjectGroup(
-	g app.ProjectGroup,
-	name string,
-	isOpen bool,
-	isProjSelected bool,
-	projSessions []app.SessionSummary,
-	activeID string,
-) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-		rowBg := s.Palette.Surface
-		if isProjSelected {
-			rowBg = jadeBgSoft
-		}
-		ui.Row().Style(
-			s.Width(s.Fill),
-			s.Align(s.Center),
-			s.Gap(2),
-			s.Padding(3, 4),
-			s.Radius(6),
-			s.Background(rowBg),
-		).Children(func() {
-			caret := "▸"
-			if isOpen {
-				caret = "▾"
-			}
-			ui.Button(caret).
-				Label("折叠分组:"+name).
-				OnClick(func() { sh.state.ToggleGroup(g.Repo) }).
-				Style(s.Padding(1, 4), s.FontSize(11))
-
-			ui.Button(name).
-				Tooltip(g.Repo).
+			ui.ButtonBase().
+				Label("设置与诊断").
 				OnClick(func() {
-					if !isOpen {
-						sh.state.ToggleGroup(g.Repo)
+					if sh.actions.OnOpenSettings != nil {
+						sh.actions.OnOpenSettings()
+						return
 					}
-					if sh.actions.OnSelectProject != nil {
-						sh.actions.OnSelectProject(g.Repo)
-					}
+					sh.state.Admin.SettingsOpen.Set(true)
 				}).
-				Style(s.Grow(1), s.Padding(2, 4), s.FontSize(12), s.FontWeight(s.Semibold))
+				Style(
+					s.Grow(1),
+					s.Justify(s.Center),
+					s.Align(s.Center),
+					s.Gap(6),
+					s.Padding(6, 10),
+					s.Radius(6),
+					s.Background(s.Palette.Surface),
+					s.BorderWidth(1),
+					s.BorderColor(s.Palette.Border),
+					s.Hover(s.Background(s.Palette.SurfaceHover)),
+					s.Pressed(s.Background(s.Palette.SurfacePressed)),
+					s.Cursor(s.CursorPointer),
+				).
+				Children(func() {
+					ui.Icon(iconSettings).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+					ui.Text("设置与诊断").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+				})
 
-			ui.Button("+").
-				Label("新建对话:"+name).
-				Tooltip("新建协调者对话").
-				OnClick(func() {
-					if sh.actions.OnNewSession != nil {
-						sh.actions.OnNewSession(g.Repo, "")
-					}
-				}).
-				Style(s.Padding(1, 5), s.FontSize(11))
-
-			if g.Registered {
-				ui.Button("×").
-					Label("移出项目:"+name).
-					Tooltip("移出项目（不删除磁盘文件）").
-					OnClick(func() {
-						if sh.actions.OnRemoveProject != nil {
-							sh.actions.OnRemoveProject(g.Repo)
-						}
-					}).
-					Style(s.Padding(1, 5), s.FontSize(11))
-			}
-		})
-
-		if !isOpen {
-			return
-		}
-		if len(projSessions) == 0 {
-			ui.Text("点击 + 开始新对话").Style(
-				s.FontSize(11),
-				s.TextColor(s.Palette.TextMuted),
-				s.Padding(2, 0, 2, 24),
-			)
-			return
-		}
-		for _, sess := range projSessions {
-			item := sess
-			sh.renderSessionRow(item, activeID == item.ID)
-		}
-	})
-}
-
-func (sh *WorkbenchShell) renderSessionRow(sess app.SessionSummary, isActive bool) {
-	title := sess.Title
-	if title == "" {
-		title = "新对话"
-	}
-	meta := sess.ProfileID
-	if ts := shortRelativeTime(sess.UpdatedAt); ts != "" {
-		meta = meta + " · " + ts
-	}
-	bg := s.Palette.Surface
-	if isActive {
-		bg = jadeBgSoft
-	}
-	ui.Row().Style(
-		s.Width(s.Fill),
-		s.Align(s.Center),
-		s.Gap(4),
-		s.Padding(3, 4, 3, 20),
-		s.Radius(6),
-		s.Background(bg),
-	).Children(func() {
-		ui.Column().
-			Label(title).
-			Tooltip(title).
-			OnClick(func() {
-				if sh.actions.OnSelectSession != nil {
-					sh.actions.OnSelectSession(sess.ID)
+			ui.Dynamic(func() {
+				mode := sh.state.ThemeMode.Get()
+				var systemDark bool
+				if ctx := ui.Current(); ctx != nil && (mode == app.ThemeSystem || (mode != app.ThemeLight && mode != app.ThemeDark)) {
+					systemDark = ctx.Theme().Dark
 				}
-			}).
-			Style(s.Grow(1), s.Cursor(s.CursorPointer), s.Gap(1)).
-			Children(func() {
-				ui.Text(title).Style(s.FontSize(12), s.MaxLines(1), s.TextColor(s.Palette.Text))
-				ui.Text(meta).Style(s.FontSize(10), s.MaxLines(1), s.TextColor(s.Palette.TextMuted))
+				svg := themeIconForMode(mode, systemDark)
+				tip := fmt.Sprintf("外观主题：%s（点击切换）", ThemeModeLabel(mode))
+				iconButton(svg, "切换外观主题", func() {
+					if sh.actions.OnToggleTheme != nil {
+						sh.actions.OnToggleTheme()
+						return
+					}
+					sh.state.SyncThemeMode(NextThemeMode(sh.state.ThemeMode.Peek()))
+				}, s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.TextColor(s.Palette.Text)).Tooltip(tip)
 			})
-		ui.Button("删").
-			Label("删除对话:"+title).
-			Tooltip("删除对话").
-			OnClick(func() {
-				if sh.actions.OnDeleteSession != nil {
-					sh.actions.OnDeleteSession(sess.ID)
-				}
-			}).
-			Style(s.Padding(1, 5), s.FontSize(10))
+		})
 	})
-}
-
-func filterSessionsByRepo(sessions []app.SessionSummary, repo string) []app.SessionSummary {
-	var out []app.SessionSummary
-	for _, sess := range sessions {
-		if strings.EqualFold(sess.Repo, repo) {
-			out = append(out, sess)
-		}
-	}
-	return out
-}
-
-func (sh *WorkbenchShell) notifyPlaceholder(msg string) {
-	if sh.actions.OnPlaceholder != nil {
-		sh.actions.OnPlaceholder(msg)
-		return
-	}
-	sh.state.StatusNotice.Set(msg)
 }

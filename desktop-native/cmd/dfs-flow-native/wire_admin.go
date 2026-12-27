@@ -202,6 +202,8 @@ func (w *runtimeWiring) dispatchPaletteCommand(commandID string) {
 		if next {
 			insp.Maximized.Set(false)
 		}
+	case "theme.toggle":
+		w.toggleTheme()
 	}
 }
 
@@ -250,18 +252,7 @@ func (w *runtimeWiring) adminActions() views.AdminActions {
 			})
 		},
 		OnOpenSettings: w.openSettingsAsync,
-		OnSaveSettings: func(req app.UpdateSettingsRequest) {
-			admin.SettingsSaving.Set(true)
-			w.runAsync(func() {
-				_, err := w.ctrl.UpdateSettings(req)
-				w.post(func() {
-					admin.SettingsSaving.Set(false)
-					if err == nil {
-						admin.SettingsOpen.Set(false)
-					}
-				})
-			})
-		},
+		OnSaveSettings: w.saveSettings,
 		OnPickSettingsDir: func() {
 			if w.pickDirFn == nil {
 				return
@@ -301,6 +292,7 @@ func (w *runtimeWiring) adminActions() views.AdminActions {
 			}
 		},
 		OnRunPaletteCommand: w.dispatchPaletteCommand,
+		OnToggleTheme:       w.toggleTheme,
 		OnRenderPanic: func(message, stack string) {
 			w.runAsync(func() {
 				if w.ctrl != nil {
