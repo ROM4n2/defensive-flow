@@ -1,10 +1,6 @@
 /bin/
 /dist/
 /runs/
-desktop/frontend/node_modules/
-desktop/frontend/dist/
-desktop/build/bin/
-desktop/*.exe
 desktop-native/dist/
 
 # 本地凭据
