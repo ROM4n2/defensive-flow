@@ -62,6 +62,20 @@ func TestConvergedWorkbenchCLISubcommandsAndEnvelope(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &agentsEnv); err != nil || !agentsEnv.OK || agentsEnv.Data == nil || len(*agentsEnv.Data) == 0 {
 		t.Fatalf("unexpected wb agents envelope: %s err=%v", out.String(), err)
 	}
+	for _, a := range *agentsEnv.Data {
+		if a.Diagnostic == nil || a.Diagnostic.State == "" {
+			t.Fatalf("expected diagnostic state in wb agents --json for %s: %+v", a.Profile.ID, a)
+		}
+	}
+
+	// wb agents text output preserves columns and includes diagnostic state.
+	out.Reset()
+	if err := executeWithService([]string{"wb", "agents"}, &out, svc); err != nil {
+		t.Fatalf("wb agents text failed: %v", err)
+	}
+	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); len(lines) == 0 || len(strings.Split(lines[0], "\t")) < 6 {
+		t.Fatalf("expected 6+ tab columns in wb agents text output, got: %q", out.String())
+	}
 
 	// wb sessions --json (empty list)
 	out.Reset()

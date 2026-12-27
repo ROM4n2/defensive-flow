@@ -173,6 +173,7 @@ func (sh *WorkbenchShell) renderAcceptanceSpecCard(sessionID, tribID string, vie
 					hv := h
 					ui.Button(fmt.Sprintf("v%d", hv.SpecVersion)).
 						Label(fmt.Sprintf("验收版本:%d", hv.SpecVersion)).
+						Disabled(busy != "").
 						OnClick(func() {
 							deliv.AcceptanceSpecVersion.Set(hv.SpecVersion)
 							if sh.actions.OnRefreshAcceptance != nil {

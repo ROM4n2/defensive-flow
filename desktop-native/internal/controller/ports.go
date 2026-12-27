@@ -68,11 +68,25 @@ type DeliveryBackend interface {
 	AbandonUnconfirmedAttempt(ctx context.Context, req app.AbandonUnconfirmedAttemptRequest) (app.ReconcileTributaryResult, error)
 }
 
+// AdminBackend 收窄 Agent 管理、工作台设置与诊断日志相关 L2 端口。
+type AdminBackend interface {
+	ListAgents(ctx context.Context) (app.AgentsCatalogResult, error)
+	RefreshAgents(ctx context.Context) (app.AgentsCatalogResult, error)
+	SaveCustomAgent(ctx context.Context, prof app.AgentProfile) (app.AgentsCatalogResult, error)
+	DeleteCustomAgent(ctx context.Context, id string) (app.AgentsCatalogResult, error)
+	UpdateDefaultRoles(ctx context.Context, roles workflow.RoleBindings) (app.AgentsCatalogResult, error)
+	UpdateSettings(req app.UpdateSettingsRequest) (app.WorkbenchSettings, error)
+	RecordDiagEvent(entry app.DiagLogEntry)
+	ReadDiagLog(req app.DiagLogReadRequest) (app.DiagLogView, error)
+	ExportDiagLog(destPath string) (app.DiagLogExportResult, error)
+}
+
 // Backend 组合控制器依赖的全部 L2 app.Service 端口，严禁穿透 L1 叶子包。
 type Backend interface {
 	ProjectSessionBackend
 	InspectorBackend
 	DeliveryBackend
+	AdminBackend
 }
 
 var _ Backend = (*app.Service)(nil)

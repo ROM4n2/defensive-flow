@@ -9,7 +9,7 @@
 - **Wave M0（底座与护栏前置）**：5 / 5（已合入 `main @ 67590f3`）
 - **Wave M1（主河道与会话核心闭环）**：9 / 9（已合入 `main @ 25864b5`）
 - **Wave M2（检查器、Diff、独立验收、交接与 `#11`）**：13 / 13（本分支 `feat/adr0014-wave-m2-inspector-delivery`）
-- **Wave M3（Agent 诊断 `#26`、命令面板、设置与发布打包）**：0 / 7
+- **Wave M3（Agent 诊断 `#26`、命令面板、设置与发布打包）**：6 / 7（第 7/7 项 `.github/workflows/ci.yml` 拆分至合入后独立授权小 PR）
 - **Wave M4（Wails 整块退场与 Windows 真窗 HITL 门禁）**：0 / 9
 
 ---
@@ -54,15 +54,15 @@
 - [x] 权威快照调和接线（直连 L0 `workflow.ApplyStateDelta`、缺口自动只读重同步、候选 SHA 变动作废旧审批、零自动合并）。
 - [x] **`FLOW-C1 / #11`**：Diff / 日志 / 验证输出有界引用到草稿（`1,200` 字符 / `24` 行上限、保留用户输入、绝不自动发送、候选推进标 **`旧候选`**；已在原生 UI 落地）。
 
-## Wave M3：Agent 诊断 `#26`、命令面板、设置与发布打包
+## Wave M3：Agent 诊断 `#26`、命令面板、设置与发布打包（6 / 7）
 
-- [ ] `AgentsView`（Agent 探测列表、启用/默认配置）。
-- [ ] **`#26` Agent 就绪 / 能力 / 配置来源诊断**（直接在原生 UI 落地）。
-- [ ] `SettingsModal`（工作台配置、扩展插槽只读查看与目录选择原生对话框）。
-- [ ] `CommandPalette`（键盘快捷唤起与命令派发）。
-- [ ] `TopBanners` / `AppOverlays` / `ErrorBoundary`（全局告警、状态提示与错误分类边界）。
-- [ ] `CGO_ENABLED=0 go tool mygo build -skip-installer` 与 `--self-test` 打包流水线打通。
-- [ ] `.github/workflows/ci.yml` 增补 `desktop-native` `windows-latest` CI 泳道（须在对应波次单独评审授权）。
+- [x] `AgentsView`（Agent 探测列表、启用/默认配置）。
+- [x] **`#26` Agent 就绪 / 能力 / 配置来源诊断**（已在原生 UI 与只读探测层落地）。
+- [x] `SettingsModal`（工作台配置、扩展插槽只读查看与目录选择原生对话框）。
+- [x] `CommandPalette`（键盘快捷唤起与命令派发）。
+- [x] `TopBanners` / `AppOverlays` / `ErrorBoundary`（全局告警、状态提示与错误分类边界）。
+- [x] `CGO_ENABLED=0 go tool mygo build -skip-installer` 与 `--self-test` 打包流水线打通（`desktop-native/scripts/build-windows.ps1`）。
+- [ ] `.github/workflows/ci.yml` 增补 `desktop-native` `windows-latest` CI 泳道（受保护路径，拆分至本分支合入后的独立授权小 PR）。
 
 ## Wave M4：Wails 整块退场与 Windows 真窗 HITL 门禁
 

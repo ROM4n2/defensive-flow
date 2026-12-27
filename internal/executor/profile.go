@@ -51,12 +51,13 @@ func (p AgentProfile) SupportsRole(role workflow.Role) bool {
 	return slices.Contains(p.Roles, role)
 }
 
-// AgentAvailability 描述本机只读探测到的 Profile 可用性。
+// AgentAvailability 描述本机只读探测到的 Profile 可用性与脱敏诊断摘要。
 type AgentAvailability struct {
-	Profile      AgentProfile `json:"profile"`
-	Available    bool         `json:"available"`
-	ResolvedPath string       `json:"resolved_path,omitempty"`
-	Error        string       `json:"error,omitempty"`
+	Profile      AgentProfile     `json:"profile"`
+	Available    bool             `json:"available"`
+	ResolvedPath string           `json:"resolved_path,omitempty"`
+	Error        string           `json:"error,omitempty"`
+	Diagnostic   *AgentDiagnostic `json:"diagnostic,omitempty"`
 }
 
 // InvokeRequest 描述一次角色感知的无状态 Agent 调用。
@@ -164,9 +165,11 @@ func DefaultProfiles() []AgentProfile {
 
 // ProfileRegistry 管理已注册的 AgentProfile 配置，支持加载只读外部扩展与本机可用性探测。
 type ProfileRegistry struct {
-	mu       sync.RWMutex
-	profiles map[string]AgentProfile
-	builtins map[string]bool
+	mu         sync.RWMutex
+	profiles   map[string]AgentProfile
+	builtins   map[string]bool
+	probeMu    sync.Mutex
+	probeCache map[string]cachedAgentProbe
 }
 
 // NewProfileRegistry 创建并注册指定 Profile 集合。
@@ -325,23 +328,9 @@ func (r *ProfileRegistry) LoadExtraProfiles(path string) error {
 	return nil
 }
 
-// Probe 只读探测所有已注册 Profile 在本机（含驱动专属默认安装位置）的可用性。
-func (r *ProfileRegistry) Probe(_ context.Context) []AgentAvailability {
-	profiles := r.List()
-	out := make([]AgentAvailability, 0, len(profiles))
-	for _, p := range profiles {
-		entry := AgentAvailability{Profile: p}
-		resolved, err := resolveProfileCommand(p)
-		if err != nil {
-			entry.Available = false
-			entry.Error = err.Error()
-		} else {
-			entry.Available = true
-			entry.ResolvedPath = resolved
-		}
-		out = append(out, entry)
-	}
-	return out
+// Probe 只读探测所有已注册 Profile 在本机（含驱动专属默认安装位置）的可用性与诊断摘要。
+func (r *ProfileRegistry) Probe(ctx context.Context) []AgentAvailability {
+	return r.ProbeDetailed(ctx, ProbeOptions{})
 }
 
 func resolveProfileCommand(p AgentProfile) (string, error) {

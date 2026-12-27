@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,6 +21,7 @@ type runtimeWiring struct {
 	guard      *closeGuard
 	postFn     atomic.Pointer[func(func())]
 	copyTextFn func(string)
+	pickDirFn  func(string) (string, error)
 
 	mu              sync.Mutex
 	targetSessionID string
@@ -37,6 +40,10 @@ type runtimeWiring struct {
 	acceptLogSeq    atomic.Uint64
 	handoffListSeq  atomic.Uint64
 	handoffModalSeq atomic.Uint64
+	agentsSeq       atomic.Uint64
+	agentsInFlight  atomic.Int32
+	diagSeq         atomic.Uint64
+	diagInFlight    atomic.Int32
 }
 
 func (w *runtimeWiring) resetInspectorForRepo(repo string) {
@@ -89,6 +96,13 @@ func (w *runtimeWiring) runAsync(fn func()) {
 	w.mu.Unlock()
 	go func() {
 		defer w.wg.Done()
+		defer func() {
+			if r := recover(); r != nil && w.ctrl != nil {
+				msg := views.RedactSensitiveText(fmt.Sprint(r))
+				stack := views.RedactSensitiveText(string(debug.Stack()))
+				w.ctrl.RecordClientDiag("runtime.async_panic", "async_error", msg, stack)
+			}
+		}()
 		fn()
 	}()
 }
@@ -184,6 +198,9 @@ func (w *runtimeWiring) callbacks(pickDir func(title string) (string, error), pi
 			w.st.Sessions.Set(list)
 		},
 		OnAgents: func(agents []app.AgentAvailability) {
+			if w.agentsSeq.Load() > 0 {
+				return
+			}
 			w.st.Agents.Set(agents)
 			if w.st.WorkerProfile.Peek() == "" {
 				for _, a := range agents {
@@ -193,6 +210,9 @@ func (w *runtimeWiring) callbacks(pickDir func(title string) (string, error), pi
 					}
 				}
 			}
+		},
+		OnSettings: func(ws app.WorkbenchSettings) {
+			w.st.Admin.SyncSettings(ws)
 		},
 		OnSessionUpdated: func(v app.SessionView) {
 			target := w.targetSession()
@@ -285,5 +305,33 @@ func seedSelfTestState(st *views.UIState) error {
 		Files: []app.WorkingTreeFile{{Path: "main.go", Status: "M", Additions: 1}},
 		Patch: "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1 +1,2 @@\n package main\n+// self-test\n",
 	})
+	st.Admin.SyncAgentsCatalog(app.AgentsCatalogResult{
+		DefaultRoles: workflow.RoleBindings{Planner: "claude-cli", Builder: "codex-cli", Reviewer: "claude-cli"},
+		Agents: []app.AgentEntry{
+			{
+				Profile:   app.AgentProfile{ID: "codex-cli", Label: "Codex CLI", Protocol: "cli", Driver: "codex", Command: "codex", Roles: []workflow.Role{workflow.RoleBuilder}},
+				Builtin:   true,
+				Available: true,
+				Diagnostic: &app.AgentDiagnostic{
+					State:        app.ReadinessProbedReady,
+					Version:      "codex-cli 0.42.0",
+					Protocol:     "cli",
+					ConfigSource: app.AgentConfigSourceBuiltin,
+				},
+			},
+			{
+				Profile:   app.AgentProfile{ID: "agy-acp", Label: "AGY ACP", Protocol: "acp", Driver: "acp", Command: "agy", Roles: []workflow.Role{workflow.RolePlanner}},
+				Builtin:   true,
+				Available: true,
+				Diagnostic: &app.AgentDiagnostic{
+					State:        app.ReadinessFoundUnverified,
+					Protocol:     "acp",
+					ConfigSource: app.AgentConfigSourceBuiltin,
+				},
+			},
+		},
+	})
+	st.Admin.Extensions.Set(app.DefaultWorkbenchExtensionRegistry().Catalog())
+	st.Admin.SyncSettings(app.WorkbenchSettings{BranchDispatchMode: app.BranchDispatchAuto})
 	return nil
 }

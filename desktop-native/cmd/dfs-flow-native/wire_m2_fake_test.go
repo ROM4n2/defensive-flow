@@ -108,3 +108,37 @@ func (f *wireFakeBackend) ClaimRecoveredCandidate(context.Context, app.ClaimReco
 func (f *wireFakeBackend) AbandonUnconfirmedAttempt(context.Context, app.AbandonUnconfirmedAttemptRequest) (app.ReconcileTributaryResult, error) {
 	return app.ReconcileTributaryResult{}, nil
 }
+
+func (f *wireFakeBackend) ListAgents(context.Context) (app.AgentsCatalogResult, error) {
+	return app.AgentsCatalogResult{}, nil
+}
+
+func (f *wireFakeBackend) RefreshAgents(context.Context) (app.AgentsCatalogResult, error) {
+	return app.AgentsCatalogResult{}, nil
+}
+
+func (f *wireFakeBackend) SaveCustomAgent(context.Context, app.AgentProfile) (app.AgentsCatalogResult, error) {
+	return app.AgentsCatalogResult{}, nil
+}
+
+func (f *wireFakeBackend) DeleteCustomAgent(context.Context, string) (app.AgentsCatalogResult, error) {
+	return app.AgentsCatalogResult{}, nil
+}
+
+func (f *wireFakeBackend) UpdateDefaultRoles(context.Context, workflow.RoleBindings) (app.AgentsCatalogResult, error) {
+	return app.AgentsCatalogResult{}, nil
+}
+
+func (f *wireFakeBackend) UpdateSettings(app.UpdateSettingsRequest) (app.WorkbenchSettings, error) {
+	return app.WorkbenchSettings{}, nil
+}
+
+func (f *wireFakeBackend) RecordDiagEvent(app.DiagLogEntry) {}
+
+func (f *wireFakeBackend) ReadDiagLog(app.DiagLogReadRequest) (app.DiagLogView, error) {
+	return app.DiagLogView{}, nil
+}
+
+func (f *wireFakeBackend) ExportDiagLog(string) (app.DiagLogExportResult, error) {
+	return app.DiagLogExportResult{}, nil
+}
