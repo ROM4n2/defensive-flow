@@ -10,15 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var graphLaneColors = []s.Color{
-	s.RGB(37, 99, 235),
-	s.RGB(22, 163, 74),
-	s.RGB(217, 119, 6),
-	s.RGB(147, 51, 234),
-	s.RGB(220, 38, 38),
-	s.RGB(8, 145, 178),
-}
-
 type graphRowItem struct {
 	Node app.GitGraphNode
 	Lane int
@@ -93,9 +84,17 @@ func (sh *WorkbenchShell) renderGitGraphTab() {
 			}
 			ui.Row().Style(
 				s.Width(s.Fill), s.Padding(6, 10), s.Justify(s.SpaceBetween), s.Align(s.Center),
-				s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
+				stylePanelHeader,
 			).Children(func() {
-				ui.Badge(branch).Style(s.Background(jadeBgSoft), s.TextColor(jadeColor))
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconGitBranch).Style(s.Width(13), s.Height(13), s.TextColor(Semantic.Accent))
+					ui.Badge(branch).Style(
+						s.Background(Semantic.AccentSoft),
+						s.TextColor(Semantic.Accent),
+						s.BorderWidth(1),
+						s.BorderColor(Semantic.AccentBorder),
+					)
+				})
 				ui.Text(note).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 			})
 		})
@@ -110,7 +109,7 @@ func (sh *WorkbenchShell) renderGitGraphTab() {
 			func(item graphRowItem) string { return item.Node.SHA },
 			func(item graphRowItem, _ ui.ListRow) {
 				n := item.Node
-				color := graphLaneColors[item.Lane%len(graphLaneColors)]
+				color := GraphLaneColor(item.Lane)
 				isHead := false
 				for _, r := range n.Refs {
 					if strings.HasPrefix(r, "HEAD") {
@@ -131,8 +130,9 @@ func (sh *WorkbenchShell) renderGitGraphTab() {
 						}
 					}).
 					Style(
-						s.Width(s.Fill), s.Padding(4, 10), s.Gap(6), s.Align(s.Center),
-						s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border), s.Cursor(s.CursorPointer),
+						s.Width(s.Fill), s.Padding(5, 10), s.Gap(6), s.Align(s.Center),
+						s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
+						s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)),
 					).Children(func() {
 					if indent > 0 {
 						ui.Row().Style(s.Width(indent), s.NoShrink(true))
@@ -142,125 +142,51 @@ func (sh *WorkbenchShell) renderGitGraphTab() {
 						dot = "●"
 					}
 					ui.Text(dot).Style(s.FontSize(12), s.TextColor(color), s.NoShrink(true))
-					ui.Column().Style(s.Grow(1), s.Gap(1)).Children(func() {
+					ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
 						ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 							for i, ref := range n.Refs {
 								if i >= 2 {
 									break
 								}
-								bg := s.Palette.Background
+								badgeStyle := s.Of(
+									s.Background(Semantic.SubtleBg),
+									s.TextColor(s.Palette.TextMuted),
+									s.BorderWidth(1),
+									s.BorderColor(s.Palette.Border),
+								)
 								if strings.HasPrefix(ref, "HEAD") {
-									bg = jadeBgSoft
+									badgeStyle = s.Of(
+										s.Background(Semantic.AccentSoft),
+										s.TextColor(Semantic.Accent),
+										s.BorderWidth(1),
+										s.BorderColor(Semantic.AccentBorder),
+									)
 								}
-								ui.Badge(ref).Style(s.Background(bg))
+								ui.Badge(ref).Style(badgeStyle)
 							}
 							ui.Text(n.Subject).Style(s.FontSize(12), s.MaxLines(1), s.TextColor(s.Palette.Text))
 						})
-						ui.Text(fmt.Sprintf("%s · %s", n.ShortSHA, n.Author)).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+						ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+							ui.Text(n.ShortSHA).Style(
+								s.Font("monospace"), s.FontSize(10),
+								s.Padding(0, 5), s.Radius(4),
+								s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted),
+								s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+							)
+							if n.Author != "" {
+								ui.Text(n.Author).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+							}
+						})
 					})
 				})
 			},
-		).RowHeight(44).Style(s.Grow(1), s.Width(s.Fill))
+		).RowHeight(48).Style(s.Grow(1), s.Width(s.Fill))
 
 		ui.Dynamic(func() {
 			if !insp.CommitDetailOpen.Get() {
 				return
 			}
 			sh.renderCommitDetailDrawer()
-		})
-	})
-}
-
-func (sh *WorkbenchShell) renderCommitDetailDrawer() {
-	insp := sh.state.Inspector
-	sha := insp.SelectedCommitSHA.Get()
-	detail, hasDetail := insp.CommitDetailCache.Get()[sha]
-	filterFile := insp.CommitFilterFile.Get()
-
-	ui.Column().Style(
-		s.Width(s.Fill),
-		s.MaxHeight(300),
-		s.Background(s.Palette.Background),
-		s.BorderWidth(1, 0, 0, 0),
-		s.BorderColor(s.Palette.Border),
-	).Children(func() {
-		ui.Row().Style(
-			s.Width(s.Fill), s.Padding(6, 10), s.Justify(s.SpaceBetween), s.Align(s.Center),
-			s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
-		).Children(func() {
-			title := sha
-			if len(title) > 8 {
-				title = title[:8]
-			}
-			if hasDetail && detail.Subject != "" {
-				title += " · " + detail.Subject
-			}
-			ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.MaxLines(1))
-			ui.Row().Style(s.Gap(4)).Children(func() {
-				if hasDetail && sh.actions.OnOpenCommitInDiff != nil {
-					ui.Button("在改动 Diff 中查看").OnClick(func() {
-						sh.actions.OnOpenCommitInDiff(detail)
-					}).Style(s.Padding(2, 6), s.FontSize(11))
-				}
-				ui.Button("复制 SHA").OnClick(func() {
-					if sh.actions.OnCopyText != nil {
-						sh.actions.OnCopyText(sha, "Commit SHA")
-					}
-				}).Style(s.Padding(2, 6), s.FontSize(11))
-				ui.Button("×").Label("关闭提交详情").OnClick(func() {
-					insp.CommitDetailOpen.Set(false)
-				}).Style(s.Padding(1, 6), s.FontSize(11))
-			})
-		})
-
-		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(6)).Children(func() {
-				if insp.CommitDetailLoading.Get() && !hasDetail {
-					ui.Text("正在加载改动文件与 Diff…").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-					return
-				}
-				if errMsg := insp.CommitDetailError.Get(); errMsg != "" {
-					ui.Text(errMsg).Style(s.FontSize(11), s.TextColor(s.Palette.Danger))
-					return
-				}
-				if !hasDetail {
-					return
-				}
-				if detail.Body != "" {
-					ui.Text(detail.Body).Style(s.FontSize(11), s.TextColor(s.Palette.Text))
-				}
-				ui.Text(fmt.Sprintf("变更文件（%d）", len(detail.Files))).Style(s.FontSize(11), s.FontWeight(s.Semibold))
-				for _, f := range detail.Files {
-					file := f
-					bg := s.Palette.Surface
-					if filterFile == file.Path {
-						bg = jadeBgSoft
-					}
-					ui.Row().Style(s.Width(s.Fill), s.Padding(3, 6), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Background(bg), s.Radius(4)).Children(func() {
-						ui.Button(file.Path).
-							Label("筛选:"+file.Path).
-							OnClick(func() {
-								if insp.CommitFilterFile.Peek() == file.Path {
-									insp.CommitFilterFile.Set("")
-								} else {
-									insp.CommitFilterFile.Set(file.Path)
-								}
-							}).Style(s.Padding(1, 4), s.FontSize(11))
-						ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-							ui.Text(fmt.Sprintf("+%d -%d", file.Additions, file.Deletions)).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
-							if sh.actions.OnOpenRepoFile != nil {
-								ui.Button("打开").Label("打开文件:"+file.Path).OnClick(func() {
-									sh.actions.OnOpenRepoFile(file.Path)
-								}).Style(s.Padding(1, 5), s.FontSize(10))
-							}
-						})
-					})
-				}
-				if detail.Patch != "" {
-					shown := filterPatchByExactFile(detail.Patch, filterFile)
-					ui.Text(shown).Style(s.FontSize(11), s.Padding(6), s.Radius(4), s.Background(s.Palette.Surface))
-				}
-			})
 		})
 	})
 }

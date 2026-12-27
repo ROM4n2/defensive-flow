@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -98,3 +99,114 @@ func TestGetAndUpdateSettings(t *testing.T) {
 		t.Fatal("expected invalid branch_dispatch_mode rejected")
 	}
 }
+
+func TestSettingsThemeModePersistenceAndValidation(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("DFS_FLOW_CONFIG_DIR", cfgDir)
+	indexPath := filepath.Join(cfgDir, "workbench-index.json")
+
+	// 1. 遗留 workbench-index.json 缺少 theme_mode 时可正常加载（SchemaVersion == 1）并默认解析为 "system"。
+	legacy := `{
+  "schema_version": 1,
+  "branch_dispatch_mode": "confirm",
+  "projects": [{"repo": "/tmp/repo", "name": "repo"}]
+}`
+	if err := os.WriteFile(indexPath, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := NewService()
+	idx, err := svc.indexStore.Load()
+	if err != nil {
+		t.Fatalf("Load legacy index failed: %v", err)
+	}
+	if idx.SchemaVersion != RunIndexSchemaVersion {
+		t.Fatalf("expected schema_version=%d, got %d", RunIndexSchemaVersion, idx.SchemaVersion)
+	}
+
+	got, err := svc.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings failed: %v", err)
+	}
+	if got.ThemeMode != ThemeSystem {
+		t.Fatalf("expected default ThemeMode=%q, got %q", ThemeSystem, got.ThemeMode)
+	}
+	if got.BranchDispatchMode != BranchDispatchConfirm {
+		t.Fatalf("expected preserved BranchDispatchMode=%q, got %q", BranchDispatchConfirm, got.BranchDispatchMode)
+	}
+
+	// 2. Round-trip light / dark / system 及空白规范化。
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "light", in: ThemeLight, want: ThemeLight},
+		{name: "dark", in: ThemeDark, want: ThemeDark},
+		{name: "system", in: ThemeSystem, want: ThemeSystem},
+		{name: "trimmed_light", in: "  light \t", want: ThemeLight},
+		{name: "empty_to_system", in: "", want: ThemeSystem},
+		{name: "whitespace_to_system", in: "   ", want: ThemeSystem},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := tc.in
+			updated, err := svc.UpdateSettings(UpdateSettingsRequest{ThemeMode: &in})
+			if err != nil {
+				t.Fatalf("UpdateSettings(%q) failed: %v", tc.in, err)
+			}
+			if updated.ThemeMode != tc.want {
+				t.Fatalf("UpdateSettings(%q).ThemeMode = %q, want %q", tc.in, updated.ThemeMode, tc.want)
+			}
+			reloaded, err := svc.GetSettings()
+			if err != nil {
+				t.Fatalf("GetSettings after %q failed: %v", tc.in, err)
+			}
+			if reloaded.ThemeMode != tc.want {
+				t.Fatalf("reloaded ThemeMode = %q, want %q", reloaded.ThemeMode, tc.want)
+			}
+			if reloaded.BranchDispatchMode != BranchDispatchConfirm {
+				t.Fatalf("partial ThemeMode update clobbered BranchDispatchMode: got %q", reloaded.BranchDispatchMode)
+			}
+		})
+	}
+
+	// 3. 部分更新：仅更新 BranchDispatchMode（ThemeMode == nil）时保留当前 ThemeMode。
+	dark := ThemeDark
+	if _, err := svc.UpdateSettings(UpdateSettingsRequest{ThemeMode: &dark}); err != nil {
+		t.Fatalf("setup dark mode failed: %v", err)
+	}
+	auto := BranchDispatchAuto
+	partial, err := svc.UpdateSettings(UpdateSettingsRequest{BranchDispatchMode: &auto})
+	if err != nil {
+		t.Fatalf("partial UpdateSettings(BranchDispatchMode=auto) failed: %v", err)
+	}
+	if partial.BranchDispatchMode != BranchDispatchAuto || partial.ThemeMode != ThemeDark {
+		t.Fatalf("partial update did not preserve ThemeMode: %+v", partial)
+	}
+
+	// 4. 非法 ThemeMode 应返回 input 错误，且不得修改或覆盖已有持久化设置。
+	for _, invalid := range []string{"sepia", "midnight", "LIGHT"} {
+		bad := invalid
+		_, err := svc.UpdateSettings(UpdateSettingsRequest{
+			BranchDispatchMode: strPtr(BranchDispatchConfirm),
+			ThemeMode:          &bad,
+		})
+		if err == nil {
+			t.Fatalf("expected invalid theme_mode %q to fail", invalid)
+		}
+		var ae *AppError
+		if !errors.As(err, &ae) || ae.Code != "input" {
+			t.Fatalf("expected input AppError for %q, got %v", invalid, err)
+		}
+		after, err := svc.GetSettings()
+		if err != nil {
+			t.Fatalf("GetSettings after rejected update failed: %v", err)
+		}
+		if after.ThemeMode != ThemeDark || after.BranchDispatchMode != BranchDispatchAuto {
+			t.Fatalf("rejected update mutated persisted settings: %+v", after)
+		}
+	}
+}
+
+func strPtr(v string) *string { return &v }

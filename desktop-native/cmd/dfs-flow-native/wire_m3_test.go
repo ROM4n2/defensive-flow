@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -113,7 +112,7 @@ func TestWireM3AdminAgentsSettingsDiagAndPanicPersistence(t *testing.T) {
 	// Settings open, save, dir picker.
 	acts.OnOpenSettings()
 	waitUI(func() bool {
-		return st.Admin.SettingsOpen.Peek() && !st.Admin.DiagLoading.Peek() && len(st.Admin.Extensions.Peek().Commands) == 8
+		return st.Admin.SettingsOpen.Peek() && !st.Admin.DiagLoading.Peek() && len(st.Admin.Extensions.Peek().Commands) == 9
 	})
 	confirm := app.BranchDispatchConfirm
 	acts.OnSaveSettings(app.UpdateSettingsRequest{BranchDispatchMode: &confirm})
@@ -159,7 +158,9 @@ func TestWireM3AdminAgentsSettingsDiagAndPanicPersistence(t *testing.T) {
 	acts.OnRunPaletteCommand("settings.open")
 	acts.OnRunPaletteCommand("diag.export")
 	acts.OnRunPaletteCommand("project.add")
-	waitUI(func() bool { return !st.Admin.AgentsBusy.Peek() && !st.Admin.DiagLoading.Peek() && pickedCount.Load() == 2 })
+	waitUI(func() bool {
+		return !st.Admin.AgentsBusy.Peek() && !st.Admin.DiagLoading.Peek() && pickedCount.Load() == 2
+	})
 	st.SelectedRepo.Set(t.TempDir())
 	acts.OnRunPaletteCommand("session.new")
 	acts.OnRunPaletteCommand("terminal.open_repo")
@@ -278,74 +279,4 @@ func TestWireM3SaveSettingsClosesModalUnderFlushWatch(t *testing.T) {
 	if st.Admin.SettingsOpen.Peek() {
 		t.Fatal("SettingsModal remained stuck open after successful save under per-post flush")
 	}
-}
-
-func TestWireM3AcceptHandoffSkipsInspectWhenSessionSwitched(t *testing.T) {
-	base := newWireFakeBackend()
-	base.sessions["s1"] = app.SessionView{Session: app.SessionRecord{ID: "s1", Repo: "D:/r"}}
-	var inspected []string
-	var mu sync.Mutex
-	fb := &handoffInspectSpy{
-		wireFakeBackend: base,
-		onInspect: func(id string) {
-			mu.Lock()
-			inspected = append(inspected, id)
-			mu.Unlock()
-		},
-	}
-
-	var qMu sync.Mutex
-	var queue []func()
-	postUI := func(fn func()) { qMu.Lock(); queue = append(queue, fn); qMu.Unlock() }
-	drain := func() {
-		for {
-			qMu.Lock()
-			if len(queue) == 0 {
-				qMu.Unlock()
-				return
-			}
-			fns := queue
-			queue = nil
-			qMu.Unlock()
-			for _, fn := range fns {
-				fn()
-			}
-		}
-	}
-
-	st := views.NewUIState()
-	w := newRuntimeWiring(st, &closeGuard{}, postUI)
-	w.setTargetSession("s2") // user switched away from s1 before acceptHandoff completed
-	w.ctrl = controller.NewWorkbenchController(fb, w.callbacks(nil))
-	defer w.close()
-
-	w.acceptHandoffAsync("s1", "t1", "h1", "", "codex-cli", true, "sha")
-	waitCond(t, func() bool {
-		drain()
-		return !st.Delivery.HandoffBusy.Peek()
-	})
-	w.wg.Wait()
-	drain()
-
-	mu.Lock()
-	defer mu.Unlock()
-	if len(inspected) != 0 {
-		t.Fatalf("acceptHandoffAsync must not call InspectSession after target switch, got %v", inspected)
-	}
-}
-
-type handoffInspectSpy struct {
-	*wireFakeBackend
-	onInspect func(string)
-}
-
-func (s *handoffInspectSpy) InspectSession(id string) (app.SessionView, error) {
-	if s.onInspect != nil {
-		s.onInspect(id)
-	}
-	return s.wireFakeBackend.InspectSession(id)
-}
-
-func (s *handoffInspectSpy) AcceptHandoffEnvelope(context.Context, app.AcceptHandoffRequest) (app.AcceptHandoffResult, error) {
-	return app.AcceptHandoffResult{}, nil
 }

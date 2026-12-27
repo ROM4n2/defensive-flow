@@ -55,11 +55,16 @@ func (sh *WorkbenchShell) renderMarkdownEditor(fileKey string, file app.FileCont
 		OnShortcut(ui.Cmd, ui.KeyS, save).
 		Children(func() {
 			ui.Row().Style(
-				s.Width(s.Fill), s.Padding(5, 10), s.Justify(s.SpaceBetween), s.Align(s.Center),
-				s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
+				s.Width(s.Fill), s.Padding(6, 10), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(6), s.Wrap(true),
+				stylePanelHeader,
 			).Children(func() {
 				if readOnly {
-					ui.Badge("只读预览")
+					ui.Badge("只读预览").Style(
+						s.Background(Semantic.SubtleBg),
+						s.TextColor(s.Palette.TextMuted),
+						s.BorderWidth(1),
+						s.BorderColor(s.Palette.Border),
+					)
 				} else {
 					ui.Segmented(insp.MdMode, "预览", "分屏", "源码").Label("Markdown 模式")
 					ui.Dynamic(func() {
@@ -68,18 +73,32 @@ func (sh *WorkbenchShell) renderMarkdownEditor(fileKey string, file app.FileCont
 						if !dirty && mode == 0 {
 							return
 						}
-						lbl := "已保存"
-						bg := s.Palette.Background
-						if saving {
-							lbl = "保存中…"
-						} else if dirty {
-							lbl = "保存 (Ctrl+S)"
-							bg = jadeBgSoft
-						}
-						ui.Button(lbl).
-							Disabled(!dirty || saving).
-							OnClick(save).
-							Style(s.Padding(2, 8), s.FontSize(11), s.Background(bg))
+						ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+							if dirty && !saving {
+								ui.Badge("未保存").Style(
+									s.Background(Semantic.WarningSoft),
+									s.TextColor(Semantic.WarningText),
+									s.BorderWidth(1),
+									s.BorderColor(Semantic.WarningBorder),
+								)
+							}
+							lbl := "已保存"
+							btnStyle := s.Of(
+								s.Padding(3, 9), s.FontSize(11), s.Radius(6),
+								s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted),
+								s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+							)
+							if saving {
+								lbl = "保存中…"
+							} else if dirty {
+								lbl = "保存 (Ctrl+S)"
+								btnStyle = s.Of(stylePrimaryBtn, s.Padding(3, 10), s.FontSize(11))
+							}
+							ui.Button(lbl).
+								Disabled(!dirty || saving).
+								OnClick(save).
+								Style(btnStyle)
+						})
 					})
 				}
 			})
@@ -90,7 +109,7 @@ func (sh *WorkbenchShell) renderMarkdownEditor(fileKey string, file app.FileCont
 					ui.TextArea(insp.MdDraft).
 						Label("Markdown 源码").
 						OnChange(onDraftChange).
-						Style(s.Grow(1), s.Height(s.Fill))
+						Style(s.Grow(1), s.Height(s.Fill), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
 					ui.ScrollView().Style(s.Grow(1), s.Height(s.Fill), s.Padding(10)).Children(func() {
 						// 仅预览区域订阅 MdDraft，输入时左侧 TextArea 绝不重建。
 						ui.Dynamic(func() {
@@ -122,7 +141,11 @@ func (sh *WorkbenchShell) renderMarkdownPreviewBody(raw string) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		if fm != "" {
 			ui.Collapsible("文档元信息（YAML Frontmatter）", sh.state.Inspector.MdFrontmatterOpen, func() {
-				ui.Text(fm).Style(s.FontSize(11), s.Padding(6), s.Radius(4), s.Background(s.Palette.Background))
+				ui.Text(fm).Style(
+					s.Font("monospace"), s.FontSize(11), s.Padding(8), s.Radius(6),
+					s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted),
+					s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+				)
 			})
 		}
 		markdown.View(body, &sh.state.MDOptions)

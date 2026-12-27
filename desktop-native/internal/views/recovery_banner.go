@@ -44,40 +44,44 @@ func (sh *WorkbenchShell) renderRecoveryActionBanner(trib workflow.TributarySnap
 	}
 
 	accPassed := trib.Acceptance != nil && trib.Acceptance.AllRequiredPassed
-	accLabel, accBg := "尚未通过独立验收", amberBgSoft
+	accLabel, accBg, accFg := "尚未通过独立验收", Semantic.WarningSoft, Semantic.WarningText
 	if accPassed {
-		accLabel, accBg = "独立验收通过", jadeBgSoft
+		accLabel, accBg, accFg = "独立验收通过", Semantic.SuccessSoft, Semantic.Success
 	}
 
 	ui.Column().Style(
 		s.Width(s.Fill),
-		s.Padding(8, 12),
-		s.Gap(6),
-		s.Background(dangerSoft),
+		s.Padding(10, 14),
+		s.Gap(8),
+		s.Background(Semantic.DangerSoft),
 		s.BorderWidth(0, 0, 1, 0),
-		s.BorderColor(s.Palette.Danger),
+		s.BorderColor(Semantic.DangerBorder),
 	).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Wrap(true), s.Gap(6)).Children(func() {
-			prefix := "▸ "
+			chevron := iconChevronRight
 			if expanded {
-				prefix = "▾ "
+				chevron = iconChevronDown
 			}
-			ui.Button(prefix+headline).
+			ui.ButtonBase().
 				Label("展开恢复现场").
 				OnClick(func() {
 					next := cloneBoolMap(deliv.RecoveryExpanded.Peek())
 					next[trib.TributaryID] = !expanded
 					deliv.RecoveryExpanded.Set(next)
-				}).Style(s.Padding(2, 4), s.FontSize(12), s.FontWeight(s.Semibold))
+				}).Style(styleRowHover, s.Padding(3, 6), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer)).
+				Children(func() {
+					ui.Icon(chevron).Style(s.Width(13), s.Height(13), s.TextColor(Semantic.Danger))
+					ui.Text(headline).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+				})
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				if trib.ExecutorExited {
 					out := trib.ExecutorOutcome
 					if out == "" {
 						out = "exited"
 					}
-					ui.Badge(fmt.Sprintf("执行器已退出（%s）", out))
+					ui.Badge(fmt.Sprintf("执行器已退出（%s）", out)).Style(s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted))
 				}
-				ui.Badge(accLabel).Style(s.Background(accBg))
+				ui.Badge(accLabel).Style(s.Background(accBg), s.TextColor(accFg))
 			})
 		})
 
@@ -92,42 +96,42 @@ func (sh *WorkbenchShell) renderRecoveryActionBanner(trib workflow.TributarySnap
 					if sh.actions.OnClaimRecoveredCandidate != nil {
 						sh.actions.OnClaimRecoveredCandidate(trib.TributaryID, rec.AttemptID)
 					}
-				}).Style(s.Padding(3, 8), s.FontSize(11), s.Background(jadeBgSoft), s.TextColor(jadeColor))
+				}).Style(styleSoftAccentBtn, s.Padding(4, 10), s.FontSize(11))
 			}
 			if !isIncompat && !isCorrupt {
 				ui.Button("重新核对").Disabled(busy).OnClick(func() {
 					if sh.actions.OnReconcileTributary != nil {
 						sh.actions.OnReconcileTributary(trib.TributaryID)
 					}
-				}).Style(s.Padding(3, 8), s.FontSize(11))
+				}).Style(s.Padding(4, 10), s.FontSize(11), s.Radius(6))
 			}
 			if rec.WorktreePath != "" {
 				ui.Button("打开目录人工处理").OnClick(func() {
 					if sh.actions.OnOpenTerminal != nil {
 						sh.actions.OnOpenTerminal(rec.WorktreePath)
 					}
-				}).Style(s.Padding(3, 8), s.FontSize(11))
+				}).Style(s.Padding(4, 10), s.FontSize(11), s.Radius(6))
 			}
 			if !isIncompat && !isCorrupt {
 				ui.Button("放弃旧尝试").Disabled(busy).OnClick(func() {
 					if sh.actions.OnAbandonAttempt != nil {
 						sh.actions.OnAbandonAttempt(trib.TributaryID, rec.AttemptID)
 					}
-				}).Style(s.Padding(3, 8), s.FontSize(11))
+				}).Style(styleSoftDangerBtn, s.Padding(4, 10), s.FontSize(11))
 			}
 		})
 
 		if !expanded {
 			return
 		}
-		ui.Column().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(2), s.Radius(6), s.Background(s.Palette.Surface)).Children(func() {
-			ui.Text("预期分支："+fallbackDash(rec.ExpectedBranch)).Style(s.FontSize(11))
-			ui.Text("实际分支："+fallbackDash(rec.ActualBranch)).Style(s.FontSize(11))
-			ui.Text("起始提交："+shortAcceptSHA(rec.StartSHA)).Style(s.FontSize(11))
-			ui.Text("当前 HEAD："+shortAcceptSHA(rec.HeadSHA)).Style(s.FontSize(11))
+		ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(8, 10), s.Gap(3), s.Radius(8)).Children(func() {
+			ui.Text("预期分支："+fallbackDash(rec.ExpectedBranch)).Style(s.FontSize(11), s.TextColor(s.Palette.Text))
+			ui.Text("实际分支："+fallbackDash(rec.ActualBranch)).Style(s.FontSize(11), s.TextColor(s.Palette.Text))
+			ui.Text("起始提交："+shortAcceptSHA(rec.StartSHA)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+			ui.Text("当前 HEAD："+shortAcceptSHA(rec.HeadSHA)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 			if len(rec.DirtyPaths) > 0 {
 				limit := min(len(rec.DirtyPaths), 6)
-				ui.Text("未提交文件："+strings.Join(rec.DirtyPaths[:limit], ", ")).Style(s.FontSize(11))
+				ui.Text("未提交文件："+strings.Join(rec.DirtyPaths[:limit], ", ")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 			}
 		})
 	})

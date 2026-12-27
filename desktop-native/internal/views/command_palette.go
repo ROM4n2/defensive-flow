@@ -1,8 +1,6 @@
 package views
 
 import (
-	"fmt"
-
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -64,48 +62,60 @@ func (sh *WorkbenchShell) renderCommandPalette() {
 	})
 
 	ui.Dialog(admin.PaletteOpen, func(panel ui.Element) {
-		panel.Style(s.Width(580), s.MaxWidth(700), s.MaxHeight(520), s.Padding(12), s.Gap(8), s.Radius(10), s.Background(s.Palette.Surface))
+		panel.Style(styleModalPanel, s.Width(600), s.MaxWidth(720), s.MaxHeight(520), s.Padding(14), s.Gap(10))
 
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
-			ui.Text("命令面板").Style(s.FontSize(13), s.FontWeight(s.Semibold))
-			ui.Button("ESC").Label("关闭命令面板").OnClick(func() {
-				admin.PaletteOpen.Set(false)
-			}).Style(s.Padding(2, 6), s.FontSize(10))
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Icon(iconCommand).Style(s.Width(14), s.Height(14), s.TextColor(Semantic.Accent))
+				ui.Text("命令面板").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+			})
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text("ESC").Style(styleKeycap)
+				iconButton(iconClose, "关闭命令面板", func() {
+					admin.PaletteOpen.Set(false)
+				})
+			})
 		})
 
-		ui.TextInput(admin.PaletteQuery).
-			Placeholder("搜索命令、设置或切换项目…").
-			Label("命令搜索框").
-			OnKey(func(k ui.KeyEvent) bool {
-				items := sh.filteredPaletteItemsPeek()
-				switch k.Key {
-				case ui.KeyEscape:
-					admin.PaletteOpen.Set(false)
-					return true
-				case ui.KeyDown:
-					if len(items) > 0 {
-						admin.PaletteSelectedIdx.Set((admin.PaletteSelectedIdx.Peek() + 1) % len(items))
-					}
-					return true
-				case ui.KeyUp:
-					if len(items) > 0 {
-						admin.PaletteSelectedIdx.Set((admin.PaletteSelectedIdx.Peek() - 1 + len(items)) % len(items))
-					}
-					return true
-				case ui.KeyEnter:
-					if len(items) > 0 {
-						idx := admin.PaletteSelectedIdx.Peek()
-						if idx < 0 || idx >= len(items) {
-							idx = 0
+		ui.Row().Style(
+			s.Width(s.Fill), s.Padding(4, 10), s.Gap(8), s.Align(s.Center),
+			s.Radius(8), s.Background(Semantic.SubtleBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		).Children(func() {
+			ui.Icon(iconSearch).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.TextMuted))
+			ui.TextInput(admin.PaletteQuery).
+				Placeholder("搜索命令、设置或切换项目…").
+				Label("命令搜索框").
+				OnKey(func(k ui.KeyEvent) bool {
+					items := sh.filteredPaletteItemsPeek()
+					switch k.Key {
+					case ui.KeyEscape:
+						admin.PaletteOpen.Set(false)
+						return true
+					case ui.KeyDown:
+						if len(items) > 0 {
+							admin.PaletteSelectedIdx.Set((admin.PaletteSelectedIdx.Peek() + 1) % len(items))
 						}
-						sh.dispatchPaletteItem(items[idx])
+						return true
+					case ui.KeyUp:
+						if len(items) > 0 {
+							admin.PaletteSelectedIdx.Set((admin.PaletteSelectedIdx.Peek() - 1 + len(items)) % len(items))
+						}
+						return true
+					case ui.KeyEnter:
+						if len(items) > 0 {
+							idx := admin.PaletteSelectedIdx.Peek()
+							if idx < 0 || idx >= len(items) {
+								idx = 0
+							}
+							sh.dispatchPaletteItem(items[idx])
+						}
+						return true
+					default:
+						return false
 					}
-					return true
-				default:
-					return false
-				}
-			}).
-			Style(s.Width(s.Fill))
+				}).
+				Style(s.Grow(1))
+		})
 
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			ui.Dynamic(func() {
@@ -131,22 +141,33 @@ func (sh *WorkbenchShell) renderCommandPalette() {
 						it := item
 						if it.Category != lastCat {
 							lastCat = it.Category
-							ui.Text(lastCat).Style(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted), s.Padding(4, 6, 1, 6))
+							ui.Text(lastCat).Style(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted), s.Padding(6, 6, 2, 6))
 						}
-						bg := s.Palette.Background
+						rowStyle := s.Of(styleRowHover, s.Width(s.Fill), s.Padding(7, 10), s.BorderWidth(1), s.BorderColor(s.Palette.Surface), s.Cursor(s.CursorPointer))
 						if i == selIdx {
-							bg = jadeBgSoft
+							rowStyle = s.Of(s.Width(s.Fill), s.Padding(7, 10), s.Radius(6), s.Background(Semantic.AccentSoft), s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder), s.Cursor(s.CursorPointer))
 						}
-						lbl := it.Title
-						if it.Kind == controller.PaletteItemProject && it.Repo != "" {
-							lbl = fmt.Sprintf("%s  ·  %s", it.Title, it.Repo)
-						} else if it.Shortcut != "" {
-							lbl = fmt.Sprintf("%s  [%s]", it.Title, it.Shortcut)
-						}
-						ui.Button(lbl).
-							Label("命令项:"+it.ID).
+						ui.ButtonBase().
+							Label("命令项:" + it.ID).
 							OnClick(func() { sh.dispatchPaletteItem(it) }).
-							Style(s.Width(s.Fill), s.Padding(6, 10), s.FontSize(12), s.Background(bg))
+							Style(rowStyle).
+							Children(func() {
+								ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(8)).Children(func() {
+									ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Grow(1)).Children(func() {
+										if it.Kind == controller.PaletteItemProject {
+											ui.Icon(iconFolder).Style(s.Width(13), s.Height(13), s.TextColor(Semantic.Accent))
+										} else {
+											ui.Icon(iconCommand).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+										}
+										ui.Text(it.Title).Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+									})
+									if it.Kind == controller.PaletteItemProject && it.Repo != "" {
+										ui.Text(it.Repo).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+									} else if it.Shortcut != "" {
+										ui.Text(it.Shortcut).Style(styleKeycap)
+									}
+								})
+							})
 					}
 				})
 			})

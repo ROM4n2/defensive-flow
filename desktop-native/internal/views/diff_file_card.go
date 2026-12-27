@@ -82,9 +82,13 @@ func (sh *WorkbenchShell) renderDiffBody() {
 			return
 		}
 		if truncated {
-			ui.Text("补丁超过单次上限，已按安全边界截断显示。").Style(
-				s.Padding(5, 8), s.Radius(4), s.Background(amberBgSoft), s.FontSize(11),
-			)
+			ui.Row().Style(
+				s.Width(s.Fill), s.Padding(6, 10), s.Gap(6), s.Align(s.Center), s.Radius(6),
+				s.Background(Semantic.WarningSoft), s.BorderWidth(1), s.BorderColor(Semantic.WarningBorder),
+			).Children(func() {
+				ui.Icon(iconAlert).Style(s.Width(13), s.Height(13), s.TextColor(Semantic.WarningText))
+				ui.Text("补丁超过单次上限，已按安全边界截断显示。").Style(s.FontSize(11), s.TextColor(Semantic.WarningText))
+			})
 		}
 		for idx, ent := range entries {
 			sh.renderDiffFileCard(ent, idx, isWorking, layout, candidateSHA, patchMap[ent.Path], closed, discarding)
@@ -114,30 +118,47 @@ func (sh *WorkbenchShell) renderDiffFileCard(
 	cacheKey := fmt.Sprintf("%s:%d:%s", modeTag, layout, ent.Path)
 	hasPatch := len(fp.Hunks) > 0 && !ent.Binary && !fp.Binary
 
+	chevron := iconChevronDown
+	if isClosed {
+		chevron = iconChevronRight
+	}
+	headerAttrs := []s.Attr{
+		s.Width(s.Fill), s.Padding(7, 10), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(6),
+		s.Background(Semantic.SubtleBg),
+	}
+	if !isClosed {
+		headerAttrs = append(headerAttrs, s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
+	}
+
 	ui.Column().Style(
 		s.Width(s.Fill),
-		s.Radius(6),
-		s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border),
-		s.Background(s.Palette.Background),
+		styleCard,
+		s.Radius(8),
+		s.Overflow(s.Clip),
 	).Children(func() {
-		ui.Row().Style(
-			s.Width(s.Fill), s.Padding(6, 8), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(6),
-		).Children(func() {
-			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer)).
-				OnClick(func() {
-					next := cloneBoolMap(insp.DiffClosedFiles.Peek())
-					next[ent.Path] = !isClosed
-					insp.DiffClosedFiles.Set(next)
-				}).Children(func() {
-				ui.Badge(diffStatusBadge(ent.Status, ent.Untracked))
-				ui.Text(ent.Path).Style(s.FontSize(12), s.MaxLines(1), s.TextColor(s.Palette.Text))
+		ui.Row().Style(headerAttrs...).Children(func() {
+			ui.Row().Style(
+				s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Grow(1),
+			).OnClick(func() {
+				next := cloneBoolMap(insp.DiffClosedFiles.Peek())
+				next[ent.Path] = !isClosed
+				insp.DiffClosedFiles.Set(next)
+			}).Children(func() {
+				ui.Icon(chevron).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+				ui.Badge(diffStatusBadge(ent.Status, ent.Untracked)).Style(diffStatusBadgeStyle(ent.Status, ent.Untracked))
+				ui.Text(ent.Path).Style(s.FontSize(12), s.FontWeight(s.Medium), s.MaxLines(1), s.TextColor(s.Palette.Text))
 				if ent.Binary || fp.Binary {
-					ui.Badge("二进制")
+					ui.Badge("二进制").Style(
+						s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted),
+						s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+					)
 				}
-				ui.Text(fmt.Sprintf("+%d -%d", ent.Additions, ent.Deletions)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					ui.Text(fmt.Sprintf("+%d", ent.Additions)).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(Semantic.Success))
+					ui.Text(fmt.Sprintf("-%d", ent.Deletions)).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(Semantic.Danger))
+				})
 			})
-			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				if hasPatch {
 					ui.Button("引用到对话").
 						Label("引用:"+ent.Path).
@@ -151,7 +172,7 @@ func (sh *WorkbenchShell) renderDiffFileCard(
 								sel, hasSel = ds.SelectedLines()
 							}
 							sh.actions.OnQuoteEvidence(buildDiffQuote(ent.Path, candidateSHA, fp, sel, hasSel))
-						}).Style(s.Padding(2, 6), s.FontSize(11))
+						}).Style(styleSoftAccentBtn, s.Padding(2, 7), s.FontSize(11))
 				}
 				if isWorking && sh.actions.OnDiscardWorkingTreeFile != nil {
 					lbl := "回滚"
@@ -164,7 +185,7 @@ func (sh *WorkbenchShell) renderDiffFileCard(
 						OnClick(func() {
 							insp.PendingDiscardPath.Set(ent.Path)
 							insp.DiscardDialogOpen.Set(true)
-						}).Style(s.Padding(2, 6), s.FontSize(11))
+						}).Style(styleSoftDangerBtn, s.Padding(2, 7), s.FontSize(11))
 				}
 			})
 		})

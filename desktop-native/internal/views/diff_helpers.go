@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -61,6 +62,21 @@ func diffStatusBadge(status string, untracked bool) string {
 		return "R"
 	default:
 		return "M"
+	}
+}
+
+func diffStatusBadgeStyle(status string, untracked bool) s.Attr {
+	switch diffStatusBadge(status, untracked) {
+	case "A":
+		return s.Of(s.Background(Semantic.SuccessSoft), s.TextColor(Semantic.Success))
+	case "D":
+		return s.Of(s.Background(Semantic.DangerSoft), s.TextColor(Semantic.Danger))
+	case "R":
+		return s.Of(s.Background(Semantic.AccentSoft), s.TextColor(Semantic.Accent))
+	case "?":
+		return s.Of(s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+	default:
+		return s.Of(s.Background(Semantic.WarningSoft), s.TextColor(Semantic.WarningText))
 	}
 }
 

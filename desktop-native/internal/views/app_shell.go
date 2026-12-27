@@ -1,6 +1,7 @@
 package views
 
 import (
+	"github.com/ROM4n2/defensive-flow/internal/app"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -24,63 +25,80 @@ func (sh *WorkbenchShell) State() *UIState { return sh.state }
 
 // Render 渲染完整工作台根视图。
 func (sh *WorkbenchShell) Render() {
-	ui.Column().Style(
+	ui.Themed(func() *ui.Theme {
+		mode := sh.state.ThemeMode.Get()
+		var prefs ui.Preferences
+		var systemDark bool
+		if ctx := ui.Current(); ctx != nil {
+			prefs = ctx.Preferences()
+			if mode == app.ThemeSystem || (mode != app.ThemeLight && mode != app.ThemeDark) {
+				systemDark = ctx.Theme().Dark
+			}
+		}
+		return BuildTheme(mode, systemDark, prefs)
+	}).Style(
 		s.Width(s.Fill),
 		s.Height(s.Fill),
 		s.Background(s.Palette.Background),
 	).Children(func() {
-		sh.renderTopBanners()
+		ui.Column().Style(
+			s.Width(s.Fill),
+			s.Height(s.Fill),
+			s.Background(s.Palette.Background),
+		).Children(func() {
+			sh.renderTopBanners()
 
-		ui.Split(sh.state.SidebarWidth, sh.renderSidebar, func() {
-			SafeRender(sh.state, sh.actions.OnRenderPanic, sh.renderCenterPane)
-		}).
-			Collapsed(sh.state.LeftCollapsed).
-			Limits(ui.SplitLimits{FirstMin: 210, FirstMax: 360}).
-			Reset(264).
-			Style(s.Grow(1), s.Width(s.Fill))
+			ui.Split(sh.state.SidebarWidth, sh.renderSidebar, func() {
+				SafeRender(sh.state, sh.actions.OnRenderPanic, sh.renderCenterPane)
+			}).
+				Collapsed(sh.state.LeftCollapsed).
+				Limits(ui.SplitLimits{FirstMin: 210, FirstMax: 360}).
+				Reset(264).
+				Style(s.Grow(1), s.Width(s.Fill))
 
-		sh.renderAppOverlays()
-	})
+			sh.renderAppOverlays()
+		})
 
-	sh.renderAcceptanceDrawer()
-	sh.renderHandoffMenuDialog()
-	sh.renderHandoffPreviewModal()
+		sh.renderAcceptanceDrawer()
+		sh.renderHandoffMenuDialog()
+		sh.renderHandoffPreviewModal()
 
-	var buttonHandled bool
-	ui.AlertDialog(
-		sh.state.CloseConfirmOpen,
-		"确认关闭工作台",
-		"当前有执行中的步骤，关闭窗口将中止本轮、保存停止状态并释放目录锁。确认关闭？",
-		ui.AlertButton{
-			Label: "继续等待",
-			OnClick: func() {
-				buttonHandled = true
-				if sh.actions.OnCancelClose != nil {
-					sh.actions.OnCancelClose()
-				}
+		var buttonHandled bool
+		ui.AlertDialog(
+			sh.state.CloseConfirmOpen,
+			"确认关闭工作台",
+			"当前有执行中的步骤，关闭窗口将中止本轮、保存停止状态并释放目录锁。确认关闭？",
+			ui.AlertButton{
+				Label: "继续等待",
+				OnClick: func() {
+					buttonHandled = true
+					if sh.actions.OnCancelClose != nil {
+						sh.actions.OnCancelClose()
+					}
+				},
 			},
-		},
-		ui.AlertButton{
-			Label:       "中止并关闭",
-			Destructive: true,
-			OnClick: func() {
-				buttonHandled = true
-				if sh.actions.OnConfirmClose != nil {
-					sh.actions.OnConfirmClose()
-				}
+			ui.AlertButton{
+				Label:       "中止并关闭",
+				Destructive: true,
+				OnClick: func() {
+					buttonHandled = true
+					if sh.actions.OnConfirmClose != nil {
+						sh.actions.OnConfirmClose()
+					}
+				},
 			},
-		},
-	)
+		)
 
-	// Escape 被动关闭 AlertDialog 不会触发按钮 OnClick，此处仅在非按钮关闭时回调 OnCancelClose。
-	ui.Watch(sh.state.CloseConfirmOpen.Get, func(open, prev bool) {
-		if open {
-			buttonHandled = false
-			return
-		}
-		if prev && !buttonHandled && sh.actions.OnCancelClose != nil {
-			sh.actions.OnCancelClose()
-		}
+		// Escape 被动关闭 AlertDialog 不会触发按钮 OnClick，此处仅在非按钮关闭时回调 OnCancelClose。
+		ui.Watch(sh.state.CloseConfirmOpen.Get, func(open, prev bool) {
+			if open {
+				buttonHandled = false
+				return
+			}
+			if prev && !buttonHandled && sh.actions.OnCancelClose != nil {
+				sh.actions.OnCancelClose()
+			}
+		})
 	})
 }
 

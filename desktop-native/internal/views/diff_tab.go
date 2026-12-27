@@ -33,12 +33,20 @@ func (sh *WorkbenchShell) renderDiffTab() {
 			if wtCount > 0 {
 				wtText = fmt.Sprintf("未提交改动 (%d)", wtCount)
 			}
-			workBg := s.Palette.Background
-			cmpBg := s.Palette.Background
+			activeBtnStyle := s.Of(
+				s.Padding(3, 9), s.FontSize(11), s.Radius(6),
+				s.Background(Semantic.AccentSoft), s.TextColor(Semantic.Accent),
+				s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder),
+			)
+			idleBtnStyle := s.Of(
+				s.Padding(3, 9), s.FontSize(11), s.Radius(6),
+				s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted),
+				s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+				styleRowHover,
+			)
+			workStyle, cmpStyle := idleBtnStyle, activeBtnStyle
 			if isWorking {
-				workBg = jadeBgSoft
-			} else {
-				cmpBg = jadeBgSoft
+				workStyle, cmpStyle = activeBtnStyle, idleBtnStyle
 			}
 			ui.Row().Style(
 				s.Width(s.Fill),
@@ -47,14 +55,13 @@ func (sh *WorkbenchShell) renderDiffTab() {
 				s.Align(s.Center),
 				s.Gap(6),
 				s.Wrap(true),
-				s.BorderWidth(0, 0, 1, 0),
-				s.BorderColor(s.Palette.Border),
+				stylePanelHeader,
 			).Children(func() {
 				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 					ui.Button(wtText).OnClick(func() { insp.DiffSourceMode.Set("working") }).
-						Style(s.Padding(3, 8), s.FontSize(11), s.Background(workBg))
+						Style(workStyle)
 					ui.Button("支流 / 提交").OnClick(func() { insp.DiffSourceMode.Set("compare") }).
-						Style(s.Padding(3, 8), s.FontSize(11), s.Background(cmpBg))
+						Style(cmpStyle)
 				})
 				ui.Segmented(insp.DiffLayout, "统一", "分栏").Label("Diff 布局")
 			})
@@ -130,24 +137,32 @@ func (sh *WorkbenchShell) renderDiffCompareBar() {
 		s.Width(s.Fill),
 		s.Padding(5, 10),
 		s.Gap(6),
+		s.Wrap(true),
 		s.Align(s.Center),
-		s.Background(s.Palette.Background),
+		s.Background(Semantic.SubtleBg),
 		s.BorderWidth(0, 0, 1, 0),
 		s.BorderColor(s.Palette.Border),
 	).Children(func() {
 		ui.Text("基准").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		ui.Select(insp.SelectedFromSHA, opts).Label("基准提交")
-		ui.Button("⇄").Label("对调基准与目标").OnClick(func() {
-			from := insp.SelectedFromSHA.Peek()
-			to := insp.SelectedToSHA.Peek()
-			if from != "" && to != "" {
-				insp.SelectedFromSHA.Set(to)
-				insp.SelectedToSHA.Set(from)
-				if sh.actions.OnCompareCommits != nil {
-					sh.actions.OnCompareCommits(to, from)
+		ui.Button("⇄").
+			Label("对调基准与目标").
+			Tooltip("对调基准与目标").
+			OnClick(func() {
+				from := insp.SelectedFromSHA.Peek()
+				to := insp.SelectedToSHA.Peek()
+				if from != "" && to != "" {
+					insp.SelectedFromSHA.Set(to)
+					insp.SelectedToSHA.Set(from)
+					if sh.actions.OnCompareCommits != nil {
+						sh.actions.OnCompareCommits(to, from)
+					}
 				}
-			}
-		}).Style(s.Padding(2, 6), s.FontSize(11))
+			}).Style(
+			s.Padding(2, 7), s.FontSize(11), s.Radius(6),
+			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			styleRowHover,
+		)
 		ui.Text("目标").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		ui.Select(insp.SelectedToSHA, opts).Label("目标提交")
 		ui.Button("对比").OnClick(func() {
@@ -156,7 +171,7 @@ func (sh *WorkbenchShell) renderDiffCompareBar() {
 			if from != "" && to != "" && sh.actions.OnCompareCommits != nil {
 				sh.actions.OnCompareCommits(from, to)
 			}
-		}).Style(s.Padding(2, 8), s.FontSize(11))
+		}).Style(styleSoftAccentBtn, s.Padding(3, 10), s.FontSize(11))
 	})
 }
 

@@ -20,13 +20,13 @@ func (sh *WorkbenchShell) renderTributaryHandoffButton(sessionID, tribID, curren
 			if sh.actions.OnListHandoffs != nil {
 				sh.actions.OnListHandoffs(sessionID, tribID)
 			}
-		}).Style(s.Padding(3, 8), s.FontSize(11))
+		}).Style(s.Padding(3, 8), s.FontSize(11), s.Radius(6))
 }
 
 func (sh *WorkbenchShell) renderHandoffMenuDialog() {
 	deliv := sh.state.Delivery
 	ui.Dialog(deliv.HandoffMenuOpen, func(panel ui.Element) {
-		panel.Style(s.Width(480), s.MaxWidth(560), s.Padding(14), s.Gap(10), s.Radius(10), s.Background(s.Palette.Surface))
+		panel.Style(styleModalPanel, s.Width(480), s.MaxWidth(560), s.Padding(16), s.Gap(10))
 		ui.Dynamic(func() {
 			sid := deliv.HandoffMenuSessionID.Get()
 			tid := deliv.HandoffMenuTribID.Get()
@@ -41,25 +41,31 @@ func (sh *WorkbenchShell) renderHandoffMenuDialog() {
 			}
 
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
-				ui.Text("跨 Agent 交接信封").Style(s.FontSize(14), s.FontWeight(s.Bold))
-				ui.Button("×").Label("关闭交接菜单").OnClick(func() {
+				ui.Text("跨 Agent 交接信封").Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
+				iconButton(iconClose, "关闭交接菜单", func() {
 					deliv.HandoffMenuOpen.Set(false)
-				}).Style(s.Padding(2, 8))
+				})
 			})
 
-			ui.Button("导出并预览换执行器交接").OnClick(func() {
-				deliv.HandoffMenuOpen.Set(false)
-				if sh.actions.OnExportAndPreviewHandoff != nil {
-					sh.actions.OnExportAndPreviewHandoff(sid, tid, defaultTarget)
-				}
-			}).Style(s.Width(s.Fill), s.Padding(6, 10), s.Background(jadeBgSoft), s.TextColor(jadeColor))
+			ui.ButtonBase().
+				Label("导出并预览换执行器交接").
+				OnClick(func() {
+					deliv.HandoffMenuOpen.Set(false)
+					if sh.actions.OnExportAndPreviewHandoff != nil {
+						sh.actions.OnExportAndPreviewHandoff(sid, tid, defaultTarget)
+					}
+				}).Style(styleSoftAccentBtn, s.Width(s.Fill), s.Padding(7, 12), s.Gap(6), s.Justify(s.Center), s.Align(s.Center)).
+				Children(func() {
+					ui.Icon(iconSend).Style(s.Width(13), s.Height(13))
+					ui.Text("导出并预览换执行器交接").Style(s.FontSize(12), s.FontWeight(s.Semibold))
+				})
 
 			ui.Button("导入离线信封 JSON 预览…").OnClick(func() {
 				deliv.HandoffMenuOpen.Set(false)
 				if sh.actions.OnImportOfflineHandoff != nil {
 					sh.actions.OnImportOfflineHandoff(sid, tid)
 				}
-			}).Style(s.Width(s.Fill), s.Padding(6, 10))
+			}).Style(s.Width(s.Fill), s.Padding(7, 12), s.Radius(6))
 
 			ui.Text("最近交接信封").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 			if deliv.HandoffLoadingList.Get() {
@@ -85,8 +91,9 @@ func (sh *WorkbenchShell) renderHandoffMenuDialog() {
 				shown++
 				acc, accepted := accByID[env.HandoffID]
 				ui.Row().Style(
-					s.Width(s.Fill), s.Padding(6, 8), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(6),
-					s.Radius(6), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+					styleCard, styleRowHover,
+					s.Width(s.Fill), s.Padding(8, 10), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(6),
+					s.Radius(8),
 				).Children(func() {
 					ui.Column().Style(s.Grow(1), s.Gap(2), s.Cursor(s.CursorPointer)).
 						OnClick(func() {
@@ -96,13 +103,13 @@ func (sh *WorkbenchShell) renderHandoffMenuDialog() {
 							}
 						}).Children(func() {
 						ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-							ui.Text(env.HandoffID).Style(s.FontSize(11), s.FontWeight(s.Semibold))
-							ui.Badge(string(env.Kind))
+							ui.Text(env.HandoffID).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+							ui.Badge(string(env.Kind)).Style(s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted))
 							if accepted {
 								if acc.Revoked {
-									ui.Badge("已撤销").Style(s.Background(dangerSoft))
+									ui.Badge("已撤销").Style(s.Background(Semantic.DangerSoft), s.TextColor(Semantic.Danger))
 								} else {
-									ui.Badge("已接纳").Style(s.Background(jadeBgSoft))
+									ui.Badge("已接纳").Style(s.Background(Semantic.SuccessSoft), s.TextColor(Semantic.Success))
 								}
 							}
 						})
@@ -114,7 +121,7 @@ func (sh *WorkbenchShell) renderHandoffMenuDialog() {
 							Disabled(deliv.HandoffBusy.Get()).
 							OnClick(func() {
 								sh.actions.OnRevokeHandoff(sid, tid, env.HandoffID)
-							}).Style(s.Padding(2, 6), s.FontSize(10))
+							}).Style(styleSoftDangerBtn, s.Padding(3, 8), s.FontSize(10))
 					}
 				})
 			}

@@ -24,6 +24,7 @@ type AdminActions struct {
 	OnExportDiagLog     func()
 	OnOpenPalette       func()
 	OnRunPaletteCommand func(commandID string)
+	OnToggleTheme       func()
 	OnRenderPanic       func(message, stack string)
 }
 
@@ -50,6 +51,7 @@ type AdminState struct {
 	SettingsOpen         *ui.Signal[bool]
 	Settings             *ui.Signal[*app.WorkbenchSettings]
 	SettingsDispatchMode *ui.Signal[int]
+	SettingsThemeMode    *ui.Signal[int]
 	SettingsSaving       *ui.Signal[bool]
 	SettingsCustomDir    *ui.Signal[string]
 	Extensions           *ui.Signal[app.ExtensionCatalog]
@@ -91,6 +93,7 @@ func NewAdminState() *AdminState {
 		SettingsOpen:         ui.NewSignal(false),
 		Settings:             ui.NewSignalFunc[*app.WorkbenchSettings](nil, nil),
 		SettingsDispatchMode: ui.NewSignal(0),
+		SettingsThemeMode:    ui.NewSignal(0),
 		SettingsSaving:       ui.NewSignal(false),
 		SettingsCustomDir:    ui.NewSignal(""),
 		Extensions:           ui.NewSignalFunc(app.ExtensionCatalog{}, nil),
@@ -133,7 +136,7 @@ func (a *AdminState) ResetAgentForm() {
 	a.FormArgs.Set("")
 }
 
-// SyncSettings 同步工作台偏好设置与派发模式分段控件索引。
+// SyncSettings 同步工作台偏好设置与派发模式、主题模式分段控件索引。
 func (a *AdminState) SyncSettings(ws app.WorkbenchSettings) {
 	cp := ws
 	a.Settings.Set(&cp)
@@ -141,5 +144,13 @@ func (a *AdminState) SyncSettings(ws app.WorkbenchSettings) {
 		a.SettingsDispatchMode.Set(1)
 	} else {
 		a.SettingsDispatchMode.Set(0)
+	}
+	switch ws.ThemeMode {
+	case app.ThemeLight:
+		a.SettingsThemeMode.Set(1)
+	case app.ThemeDark:
+		a.SettingsThemeMode.Set(2)
+	default:
+		a.SettingsThemeMode.Set(0)
 	}
 }

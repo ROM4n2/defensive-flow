@@ -89,20 +89,32 @@ func renderPanicFallback(message string, onRecover func()) {
 		s.Width(s.Fill),
 		s.Height(s.Fill),
 		s.Padding(28),
-		s.Gap(10),
 		s.Justify(s.Center),
 		s.Align(s.Center),
 		s.Background(s.Palette.Background),
 	).Children(func() {
-		ui.Text("界面遇到渲染异常").Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(s.Palette.Danger))
-		if message != "" {
-			ui.Text(message).Style(s.FontSize(12), s.TextColor(s.Palette.Text), s.MaxLines(4))
-		}
-		ui.Text("错误堆栈已写入诊断日志，可点击下方按钮恢复界面。").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-		ui.Button("恢复界面").OnClick(func() {
-			if onRecover != nil {
-				onRecover()
+		ui.Column().Style(styleCardRaised, s.Width(480), s.MaxWidth(560), s.Padding(24), s.Gap(12), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(
+				s.Padding(10), s.Radius(999),
+				s.Background(Semantic.DangerSoft), s.BorderWidth(1), s.BorderColor(Semantic.DangerBorder),
+			).Children(func() {
+				ui.Icon(iconAlert).Style(s.Width(22), s.Height(22), s.TextColor(Semantic.Danger))
+			})
+			ui.Text("界面遇到渲染异常").Style(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(Semantic.Danger))
+			if message != "" {
+				ui.Column().Style(
+					s.Width(s.Fill), s.Padding(8, 12), s.Radius(6),
+					s.Background(Semantic.SubtleBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+				).Children(func() {
+					ui.Text(message).Style(s.FontSize(12), s.TextColor(s.Palette.Text), s.MaxLines(4))
+				})
 			}
-		}).Style(s.Padding(6, 16), s.FontSize(12), s.Background(jadeBgSoft), s.TextColor(jadeColor))
+			ui.Text("错误堆栈已写入诊断日志，可点击下方按钮恢复界面。").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Button("恢复界面").OnClick(func() {
+				if onRecover != nil {
+					onRecover()
+				}
+			}).Style(stylePrimaryBtn, s.Padding(7, 18), s.FontSize(12))
+		})
 	})
 }

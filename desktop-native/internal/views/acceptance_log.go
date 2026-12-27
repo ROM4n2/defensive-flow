@@ -32,18 +32,15 @@ func (sh *WorkbenchShell) renderAcceptanceLogPanelView(logView app.AcceptanceCri
 		exitText = fmt.Sprintf("%d", *logView.ExitCode)
 	}
 
-	ui.Column().Style(
-		s.Width(s.Fill), s.Padding(8), s.Gap(6), s.Radius(8),
-		s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-	).Children(func() {
+	ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(10), s.Gap(8)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Text(logView.CriterionID).Style(s.FontSize(12), s.FontWeight(s.Semibold))
-				stLabel, stBg := criterionStatusLabel(logView.Status)
-				ui.Badge(stLabel).Style(s.Background(stBg))
-				ui.Badge(string(logView.Kind))
+				ui.Text(logView.CriterionID).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+				stLabel, stBg, stFg := criterionStatusLabel(logView.Status)
+				ui.Badge(stLabel).Style(s.Background(stBg), s.TextColor(stFg))
+				ui.Badge(string(logView.Kind)).Style(s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted))
 			})
-			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Button("引用到对话").
 					Label("引用验收日志").
 					OnClick(func() {
@@ -52,10 +49,10 @@ func (sh *WorkbenchShell) renderAcceptanceLogPanelView(logView app.AcceptanceCri
 						}
 						q := extractEditorQuote(ed, controller.QuoteSourceLog, logView.CriterionID, logView.CandidateSHA, fullText, "log:"+logView.CriterionID)
 						sh.actions.OnQuoteEvidence(q)
-					}).Style(s.Padding(2, 8), s.FontSize(11))
+					}).Style(styleSoftAccentBtn, s.Padding(3, 8), s.FontSize(11))
 				ui.Button("收起日志").OnClick(func() {
 					deliv.AcceptanceLog.Set(nil)
-				}).Style(s.Padding(2, 8), s.FontSize(11))
+				}).Style(s.Padding(3, 8), s.FontSize(11), s.Radius(6))
 			})
 		})
 
@@ -76,7 +73,7 @@ func (sh *WorkbenchShell) renderAcceptanceLogPanelView(logView app.AcceptanceCri
 				Style(s.Grow(1))
 			ui.Button("查找").OnClick(func() {
 				ed.Find(deliv.AcceptanceLogQuery.Peek())
-			}).Style(s.Padding(2, 8), s.FontSize(11))
+			}).Style(s.Padding(4, 10), s.FontSize(11), s.Radius(6))
 		})
 
 		// 只读 editor.View 承载万行日志：原生虚拟化、多行拖选、Ctrl+C 与 Find()，规避 #1471。
