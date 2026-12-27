@@ -194,6 +194,20 @@ func TestM2DirtyTreeOpenAndEscapeClearPendingSwitch(t *testing.T) {
 	if !hasCachedTab || st.Inspector.ActiveFileKey.Peek() != "repo:cached.md" {
 		t.Fatalf("expected cached.md re-added to OpenTabs and active, tabs=%+v active=%q", st.Inspector.OpenTabs.Peek(), st.Inspector.ActiveFileKey.Peek())
 	}
+
+	// 5. Closing the last remaining tab must clear FileError.
+	st.Inspector.OpenTabs.Set([]OpenFileTab{{Scope: "repo", Path: "cached.md", Name: "cached.md"}})
+	st.Inspector.ActiveFileKey.Set("repo:cached.md")
+	st.Inspector.FileError.Set("stale read error")
+	st.Inspector.MdDirty.Set(false)
+	tt.Frame()
+	if err := tt.Click("关闭文件:cached.md"); err != nil {
+		t.Fatalf("click close last tab failed: %v", err)
+	}
+	tt.Frame()
+	if st.Inspector.FileError.Peek() != "" || st.Inspector.ActiveFileKey.Peek() != "" {
+		t.Fatalf("closing last tab must clear FileError and ActiveFileKey, err=%q active=%q", st.Inspector.FileError.Peek(), st.Inspector.ActiveFileKey.Peek())
+	}
 }
 
 func TestM2AcceptanceDrawerManualBusyEscapeLockAndSelectedQuote(t *testing.T) {
@@ -262,5 +276,4 @@ func TestM2AcceptanceDrawerManualBusyEscapeLockAndSelectedQuote(t *testing.T) {
 	if qt.EndLine != 3 {
 		t.Fatalf("expected trailing newline trimmed so EndLine=3, got %d", qt.EndLine)
 	}
-	_ = workflow.SnapshotSchemaVersion
 }

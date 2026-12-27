@@ -37,6 +37,15 @@ type fakeBackend struct {
 	claimFn         func(ctx context.Context, req app.ClaimRecoveredCandidateRequest) (app.ReconcileTributaryResult, error)
 	abandonFn       func(ctx context.Context, req app.AbandonUnconfirmedAttemptRequest) (app.ReconcileTributaryResult, error)
 	acceptHandoffFn func(ctx context.Context, req app.AcceptHandoffRequest) (app.AcceptHandoffResult, error)
+	listAgentsFn    func(ctx context.Context) (app.AgentsCatalogResult, error)
+	refreshAgentsFn func(ctx context.Context) (app.AgentsCatalogResult, error)
+	saveAgentFn     func(ctx context.Context, prof app.AgentProfile) (app.AgentsCatalogResult, error)
+	delAgentFn      func(ctx context.Context, id string) (app.AgentsCatalogResult, error)
+	rolesFn         func(ctx context.Context, roles workflow.RoleBindings) (app.AgentsCatalogResult, error)
+	updateSettingsFn func(req app.UpdateSettingsRequest) (app.WorkbenchSettings, error)
+	recordDiagFn    func(entry app.DiagLogEntry)
+	readDiagFn      func(req app.DiagLogReadRequest) (app.DiagLogView, error)
+	exportDiagFn    func(destPath string) (app.DiagLogExportResult, error)
 	closed          atomic.Int32
 }
 

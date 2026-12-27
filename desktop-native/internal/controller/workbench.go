@@ -30,6 +30,8 @@ type ControllerCallbacks struct {
 	OnProjects         func(app.ListProjectsResult)
 	OnSessions         func([]app.SessionSummary)
 	OnAgents           func([]app.AgentAvailability)
+	OnAgentsCatalog    func(app.AgentsCatalogResult)
+	OnSettings         func(app.WorkbenchSettings)
 	OnSessionUpdated   func(app.SessionView)
 	OnTributaryUpdated func(app.TributaryView)
 	OnLaneStream       func(laneKey string, state LaneStreamState)

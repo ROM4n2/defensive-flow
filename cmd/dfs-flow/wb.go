@@ -251,6 +251,18 @@ func writeAgentsText(out io.Writer, avail []app.AgentAvailability) error {
 			status = "ok"
 			detail = a.ResolvedPath
 		}
+		if a.Diagnostic != nil {
+			diagSummary := string(a.Diagnostic.State)
+			if a.Diagnostic.Version != "" {
+				diagSummary += " (" + a.Diagnostic.Version + ")"
+			} else if a.Diagnostic.ActionableReason != "" {
+				diagSummary += " (" + a.Diagnostic.ActionableReason + ")"
+			}
+			if _, err := fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\t%s\n", a.Profile.ID, a.Profile.Protocol, a.Profile.Driver, status, detail, diagSummary); err != nil {
+				return err
+			}
+			continue
+		}
 		if _, err := fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\n", a.Profile.ID, a.Profile.Protocol, a.Profile.Driver, status, detail); err != nil {
 			return err
 		}

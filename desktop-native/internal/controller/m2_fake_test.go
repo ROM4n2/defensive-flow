@@ -134,3 +134,65 @@ func (f *fakeBackend) AbandonUnconfirmedAttempt(ctx context.Context, req app.Aba
 	}
 	return app.ReconcileTributaryResult{}, nil
 }
+
+func (f *fakeBackend) ListAgents(ctx context.Context) (app.AgentsCatalogResult, error) {
+	if f.listAgentsFn != nil {
+		return f.listAgentsFn(ctx)
+	}
+	return app.AgentsCatalogResult{}, nil
+}
+
+func (f *fakeBackend) RefreshAgents(ctx context.Context) (app.AgentsCatalogResult, error) {
+	if f.refreshAgentsFn != nil {
+		return f.refreshAgentsFn(ctx)
+	}
+	return app.AgentsCatalogResult{}, nil
+}
+
+func (f *fakeBackend) SaveCustomAgent(ctx context.Context, prof app.AgentProfile) (app.AgentsCatalogResult, error) {
+	if f.saveAgentFn != nil {
+		return f.saveAgentFn(ctx, prof)
+	}
+	return app.AgentsCatalogResult{}, nil
+}
+
+func (f *fakeBackend) DeleteCustomAgent(ctx context.Context, id string) (app.AgentsCatalogResult, error) {
+	if f.delAgentFn != nil {
+		return f.delAgentFn(ctx, id)
+	}
+	return app.AgentsCatalogResult{}, nil
+}
+
+func (f *fakeBackend) UpdateDefaultRoles(ctx context.Context, roles workflow.RoleBindings) (app.AgentsCatalogResult, error) {
+	if f.rolesFn != nil {
+		return f.rolesFn(ctx, roles)
+	}
+	return app.AgentsCatalogResult{}, nil
+}
+
+func (f *fakeBackend) UpdateSettings(req app.UpdateSettingsRequest) (app.WorkbenchSettings, error) {
+	if f.updateSettingsFn != nil {
+		return f.updateSettingsFn(req)
+	}
+	return f.settings, nil
+}
+
+func (f *fakeBackend) RecordDiagEvent(entry app.DiagLogEntry) {
+	if f.recordDiagFn != nil {
+		f.recordDiagFn(entry)
+	}
+}
+
+func (f *fakeBackend) ReadDiagLog(req app.DiagLogReadRequest) (app.DiagLogView, error) {
+	if f.readDiagFn != nil {
+		return f.readDiagFn(req)
+	}
+	return app.DiagLogView{}, nil
+}
+
+func (f *fakeBackend) ExportDiagLog(destPath string) (app.DiagLogExportResult, error) {
+	if f.exportDiagFn != nil {
+		return f.exportDiagFn(destPath)
+	}
+	return app.DiagLogExportResult{}, nil
+}

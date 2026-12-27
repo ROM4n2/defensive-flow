@@ -38,11 +38,12 @@ type AgentConfig struct {
 
 // AgentEntry 聚合单个 AgentProfile 的内置标记与本机连通性探测结果。
 type AgentEntry struct {
-	Profile      AgentProfile `json:"profile"`
-	Builtin      bool         `json:"builtin"`
-	Available    bool         `json:"available"`
-	ResolvedPath string       `json:"resolved_path,omitempty"`
-	Error        string       `json:"error,omitempty"`
+	Profile      AgentProfile     `json:"profile"`
+	Builtin      bool             `json:"builtin"`
+	Available    bool             `json:"available"`
+	ResolvedPath string           `json:"resolved_path,omitempty"`
+	Error        string           `json:"error,omitempty"`
+	Diagnostic   *AgentDiagnostic `json:"diagnostic,omitempty"`
 }
 
 // AgentsCatalogResult 返回全部已注册 Agent（内置 + 自定义）、默认角色绑定与配置文件路径。
@@ -190,14 +191,33 @@ func (s *Service) syncCustomAgentsIntoRegistry(cfg AgentConfig) {
 	}
 }
 
-// ListAgents 返回全部内置与自定义 Agent（含本机探测状态）及默认角色绑定。
+// ListAgents 返回全部内置与自定义 Agent（含本机探测状态与缓存诊断）及默认角色绑定。
 func (s *Service) ListAgents(ctx context.Context) (AgentsCatalogResult, error) {
+	return s.listAgents(ctx, false)
+}
+
+// RefreshAgents 失效探测缓存并强制重新执行有界只读探测（并发上限 2）。
+func (s *Service) RefreshAgents(ctx context.Context) (AgentsCatalogResult, error) {
+	s.profiles.InvalidateProbeCache()
+	return s.listAgents(ctx, true)
+}
+
+func (s *Service) listAgents(ctx context.Context, forceRefresh bool) (AgentsCatalogResult, error) {
 	cfg, err := s.loadAgentConfig()
 	if err != nil {
 		return AgentsCatalogResult{}, err
 	}
 	s.syncCustomAgentsIntoRegistry(cfg)
-	probed := s.profiles.Probe(ctx)
+	var cfgPath string
+	if s.agentStore != nil {
+		cfgPath = s.agentStore.Path()
+	}
+	probed := s.profiles.ProbeDetailed(ctx, executor.ProbeOptions{
+		Runner:       s.proc,
+		ForceRefresh: forceRefresh,
+		ConfigPath:   cfgPath,
+		Now:          s.now,
+	})
 	entries := make([]AgentEntry, 0, len(probed))
 	for _, item := range probed {
 		entries = append(entries, AgentEntry{
@@ -206,11 +226,8 @@ func (s *Service) ListAgents(ctx context.Context) (AgentsCatalogResult, error) {
 			Available:    item.Available,
 			ResolvedPath: item.ResolvedPath,
 			Error:        item.Error,
+			Diagnostic:   item.Diagnostic,
 		})
-	}
-	var cfgPath string
-	if s.agentStore != nil {
-		cfgPath = s.agentStore.Path()
 	}
 	return AgentsCatalogResult{
 		Agents:       entries,

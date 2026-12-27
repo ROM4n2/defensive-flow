@@ -46,7 +46,12 @@ func (sh *WorkbenchShell) renderSidebar() {
 
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
 					ui.Button("命令面板 · Ctrl+K").OnClick(func() {
-						sh.notifyPlaceholder("命令面板将在 Wave M3 开放")
+						sh.state.Admin.PaletteQuery.Set("")
+						sh.state.Admin.PaletteSelectedIdx.Set(0)
+						if sh.actions.OnOpenPalette != nil {
+							sh.actions.OnOpenPalette()
+						}
+						sh.state.Admin.PaletteOpen.Set(true)
 					}).Style(s.Grow(1))
 				})
 
@@ -60,7 +65,11 @@ func (sh *WorkbenchShell) renderSidebar() {
 					}
 					return fmt.Sprintf("Agents 管理 (%d/%d)", avail, len(agents))
 				}).OnClick(func() {
-					sh.notifyPlaceholder("Agents 管理与诊断 (#26) 将在 Wave M3 开放")
+					if sh.actions.OnOpenAgents != nil {
+						sh.actions.OnOpenAgents()
+						return
+					}
+					sh.state.Admin.ActiveView.Set("agents")
 				}).Style(s.Width(s.Fill))
 
 				ui.Button("插件 · 预留").Disabled(true).Tooltip("插件扩展槽位已按 ADR-0009/0011 预留").Style(s.Width(s.Fill))
@@ -86,7 +95,7 @@ func (sh *WorkbenchShell) renderSidebar() {
 			})
 		})
 
-		// 底部设置占位入口。
+		// 底部设置入口。
 		ui.Row().Style(
 			s.Width(s.Fill),
 			s.Padding(8, 10),
@@ -94,7 +103,11 @@ func (sh *WorkbenchShell) renderSidebar() {
 			s.BorderColor(s.Palette.Border),
 		).Children(func() {
 			ui.Button("设置与诊断").OnClick(func() {
-				sh.notifyPlaceholder("设置与诊断将在 Wave M3 开放")
+				if sh.actions.OnOpenSettings != nil {
+					sh.actions.OnOpenSettings()
+					return
+				}
+				sh.state.Admin.SettingsOpen.Set(true)
 			}).Style(s.Width(s.Fill))
 		})
 	})

@@ -279,4 +279,19 @@ func TestWireM2AsyncCrossRepoLoadsGraphAndWTDiff(t *testing.T) {
 		wt := st.Inspector.WTDiff.Peek()
 		return g != nil && wt != nil && g.Repo == "D:/repo-c" && wt.Repo == "D:/repo-c"
 	})
+
+	// Cross-repo OnAddProject under queued async postUI must not drop Graph/WTDiff loads.
+	w = newRuntimeWiring(st, &closeGuard{}, postUI)
+	w.ctrl = controller.NewWorkbenchController(fb, w.callbacks(func(string) (string, error) {
+		return "D:/repo-added", nil
+	}))
+	defer w.close()
+	acts = w.actions()
+	acts.OnAddProject()
+	waitCond(t, func() bool {
+		drain()
+		g := st.Inspector.Graph.Peek()
+		wt := st.Inspector.WTDiff.Peek()
+		return g != nil && wt != nil && g.Repo == "D:/repo-added" && wt.Repo == "D:/repo-added"
+	})
 }

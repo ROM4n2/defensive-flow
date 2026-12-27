@@ -48,6 +48,37 @@ func runSelfTestWithPost(sh *views.WorkbenchShell, wrap func(func()), started ti
 	ok := len(untracked) == 0 && len(owned) == 0 &&
 		tt.HasText("dfs-flow") && tt.HasText("运行中支流") &&
 		tt.HasText("改动 Diff") && tt.HasText("L2 · 需主河道共议")
+
+	// Wave M3 自检：验证 AgentsView、SettingsModal、CommandPalette 与 SafeRender 零泄漏。
+	if ok {
+		sh.State().Admin.ActiveView.Set("agents")
+		tt.Frame()
+		ok = ok && tt.HasText("已就绪") && tt.HasText("已发现未验证")
+		sh.State().Admin.ActiveView.Set("workbench")
+		sh.State().Admin.SettingsOpen.Set(true)
+		tt.Frame()
+		ok = ok && tt.HasText("工作台设置")
+		sh.State().Admin.SettingsOpen.Set(false)
+		sh.State().Admin.PaletteOpen.Set(true)
+		tt.Frame()
+		ok = ok && tt.HasText("命令面板")
+		sh.State().Admin.PaletteOpen.Set(false)
+		tt.Frame()
+		untracked = tt.Untracked()
+		owned = tt.OwnedWrites()
+		ok = ok && len(untracked) == 0 && len(owned) == 0
+	}
+	if ok {
+		panicCaught := false
+		panicTT := ui.NewTester(func() {
+			views.SafeRender(sh.State(), func(_, _ string) { panicCaught = true }, func() {
+				panic("selftest-panic")
+			})
+		}, 640, 400)
+		panicTT.Frame()
+		ok = panicCaught && panicTT.HasText("界面遇到渲染异常") && len(panicTT.Untracked()) == 0 && len(panicTT.OwnedWrites()) == 0
+		panicTT.Close()
+	}
 	rep := selfTestReport{
 		OK:           ok,
 		StateVersion: sh.State().Snapshot.Peek().StateVersion,
@@ -118,7 +149,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	w := newRuntimeWiring(st, guard, nil)
 	w.copyTextFn = mygo.Clipboard.WriteText
 
-	w.ctrl = controller.NewWorkbenchController(svc, w.callbacks(func(title string) (string, error) {
+	pickDir := func(title string) (string, error) {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:    winRef.Load(),
 			Title:     title,
@@ -128,7 +159,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return "", err
 		}
 		return paths[0], nil
-	}, func(title string) (string, error) {
+	}
+	w.pickDirFn = pickDir
+	w.ctrl = controller.NewWorkbenchController(svc, w.callbacks(pickDir, func(title string) (string, error) {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent: winRef.Load(),
 			Title:  title,
@@ -158,15 +191,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 			}
 		})
 		loadOnce.Do(func() {
+			w.loadAgentsInitialAsync()
 			w.runAsync(func() {
 				_, _ = w.ctrl.RefreshProjects("")
 				_, _ = w.ctrl.RefreshSessions("")
-				_ = w.ctrl.ProbeAgents()
+				_, _ = w.ctrl.GetSettings()
 				cat := w.ctrl.ListExtensions()
-				w.post(func() { st.Inspector.Panels.Set(cat.Panels) })
+				w.post(func() {
+					st.Inspector.Panels.Set(cat.Panels)
+					st.Admin.Extensions.Set(cat)
+				})
 			})
 		})
-		sh.Render()
+		views.SafeRender(st, w.actions().OnRenderPanic, sh.Render)
 	}
 
 	mygo.App.WhenReady(func() {

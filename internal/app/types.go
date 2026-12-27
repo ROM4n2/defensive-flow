@@ -34,8 +34,30 @@ func (e *AppError) Error() string {
 type RepoInfo = workspace.RepoHead
 
 // AgentProfile 与 AgentAvailability 对入口层重导出执行器类型。
+type Protocol = executor.Protocol
 type AgentProfile = executor.AgentProfile
 type AgentAvailability = executor.AgentAvailability
+type AgentDiagnostic = executor.AgentDiagnostic
+type ReadinessState = executor.ReadinessState
+type CapabilityState = executor.CapabilityState
+type AgentCapabilities = executor.AgentCapabilities
+type AgentConfigSource = executor.AgentConfigSource
+type ProbeMetrics = executor.ProbeMetrics
+
+// 重导出执行器诊断状态枚举常量，避免上层入口穿透引用 L1 internal/executor。
+const (
+	ReadinessNotInstalled           = executor.ReadinessNotInstalled
+	ReadinessFoundUnverified        = executor.ReadinessFoundUnverified
+	ReadinessProbedReady            = executor.ReadinessProbedReady
+	ReadinessIncompatible           = executor.ReadinessIncompatible
+	ReadinessProbeError             = executor.ReadinessProbeError
+	CapabilityUnknown               = executor.CapabilityUnknown
+	CapabilitySupported             = executor.CapabilitySupported
+	CapabilityUnsupported           = executor.CapabilityUnsupported
+	AgentConfigSourceBuiltin        = executor.AgentConfigSourceBuiltin
+	AgentConfigSourceFlowManaged    = executor.AgentConfigSourceFlowManaged
+	AgentConfigSourceNativeReadonly = executor.AgentConfigSourceNativeReadonly
+)
 
 // DiffFileStat 描述单个受影响文件的变更类型与行数统计。
 type DiffFileStat = workspace.DiffFileStat

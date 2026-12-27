@@ -48,6 +48,7 @@ type Actions struct {
 	OnPlaceholder     func(feature string)
 	InspectorActions
 	DeliveryActions
+	AdminActions
 }
 
 // UIState 集中持有 Wave M1/M2 原生桌面视图的全部响应式信号与滚动/Markdown 状态。
@@ -100,6 +101,7 @@ type UIState struct {
 	ChatScroll *ui.ScrollState
 	Inspector  *InspectorState
 	Delivery   *DeliveryState
+	Admin      *AdminState
 }
 
 // NewUIState 创建初始化完备的 UIState 实例。
@@ -152,6 +154,7 @@ func NewUIState() *UIState {
 		ChatScroll: ui.NewScrollState(),
 		Inspector:  NewInspectorState(),
 		Delivery:   NewDeliveryState(),
+		Admin:      NewAdminState(),
 	}
 }
 

@@ -64,6 +64,10 @@ func (c *Codex) invalidateProbe(bin string) {
 	delete(c.probeCache, bin)
 }
 
+func isValidCodexVersion(version string) bool {
+	return strings.HasPrefix(version, "codex-cli ") && len(version) <= 120 && !strings.ContainsAny(version, "\r\n")
+}
+
 func codexBinary(cmd string) (string, error) {
 	if cmd != "" && cmd != "codex" {
 		return resolveCommandPath(cmd)
@@ -112,7 +116,7 @@ func (c *Codex) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, er
 			return InvokeResult{}, fmtExecErr("codex version", res, err)
 		}
 		version = strings.TrimSpace(versionOut.String())
-		if !strings.HasPrefix(version, "codex-cli ") || len(version) > 120 || strings.ContainsAny(version, "\r\n") {
+		if !isValidCodexVersion(version) {
 			return InvokeResult{}, fmt.Errorf("unexpected codex version: %q", version)
 		}
 		if res, err = c.runner.Run(ctx, proc.Spec{

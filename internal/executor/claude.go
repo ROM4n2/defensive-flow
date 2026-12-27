@@ -61,6 +61,10 @@ func (c *Claude) invalidateProbe(bin string) {
 	delete(c.probeCache, bin)
 }
 
+func isValidClaudeVersion(version string) bool {
+	return strings.HasSuffix(version, " (Claude Code)") && len(version) <= 120 && !strings.ContainsAny(version, "\r\n")
+}
+
 func claudeBinary(cmd string) (string, error) {
 	if cmd != "" && cmd != "claude" {
 		return resolveCommandPath(cmd)
@@ -147,7 +151,7 @@ func (c *Claude) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, e
 			return InvokeResult{}, fmtExecErr("claude version", res, err)
 		}
 		version = strings.TrimSpace(versionOut.String())
-		if !strings.HasSuffix(version, " (Claude Code)") || len(version) > 120 || strings.ContainsAny(version, "\r\n") {
+		if !isValidClaudeVersion(version) {
 			return InvokeResult{}, fmt.Errorf("unexpected Claude Code version: %q", version)
 		}
 

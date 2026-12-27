@@ -95,10 +95,7 @@ func buildDiffQuote(filePath, candidateSHA string, fp editor.FilePatch, sel edit
 			if ln == "" || strings.HasPrefix(ln, "\\") {
 				continue
 			}
-			prefix := byte(' ')
-			if len(ln) > 0 {
-				prefix = ln[0]
-			}
+			prefix := ln[0]
 			if hasSel {
 				match := false
 				matchedFileLn := 0

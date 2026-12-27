@@ -125,3 +125,29 @@ func TestAgentConfigCorruptJSONRefused(t *testing.T) {
 		t.Fatal("expected UpdateDefaultRoles to refuse overwriting corrupt agents.json")
 	}
 }
+
+func TestRefreshAgentsBypassesCache(t *testing.T) {
+	cfgDir := filepath.Join(t.TempDir(), "cfg")
+	t.Setenv("DFS_FLOW_CONFIG_DIR", cfgDir)
+
+	reg := executor.NewProfileRegistry(
+		executor.AgentProfile{ID: "agy-acp", Label: "AGY", Protocol: executor.ProtocolACP, Driver: "acp", Command: os.Args[0], Roles: []workflow.Role{workflow.RolePlanner}},
+	)
+	svc := NewServiceWithDeps(Dependencies{Profiles: reg})
+
+	first, err := svc.ListAgents(t.Context())
+	if err != nil || len(first.Agents) != 1 || first.Agents[0].Diagnostic == nil {
+		t.Fatalf("expected diagnostic in ListAgents, got %+v err=%v", first, err)
+	}
+	if first.Agents[0].Diagnostic.State != ReadinessFoundUnverified {
+		t.Fatalf("expected found_unverified, got %+v", first.Agents[0].Diagnostic)
+	}
+
+	refreshed, err := svc.RefreshAgents(t.Context())
+	if err != nil || len(refreshed.Agents) != 1 || refreshed.Agents[0].Diagnostic == nil {
+		t.Fatalf("expected diagnostic in RefreshAgents, got %+v err=%v", refreshed, err)
+	}
+	if refreshed.Agents[0].Diagnostic.Metrics.CacheHit {
+		t.Fatalf("RefreshAgents must not return cache hit: %+v", refreshed.Agents[0].Diagnostic.Metrics)
+	}
+}

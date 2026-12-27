@@ -318,5 +318,6 @@ func (w *runtimeWiring) actions() views.Actions {
 		},
 		InspectorActions: w.inspectorActions(),
 		DeliveryActions:  w.deliveryActions(),
+		AdminActions:     w.adminActions(),
 	}
 }

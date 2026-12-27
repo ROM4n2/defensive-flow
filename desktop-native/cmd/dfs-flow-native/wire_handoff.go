@@ -165,7 +165,9 @@ func (w *runtimeWiring) acceptHandoffAsync(sessionID, tribID, handoffID, envelop
 			deliv.HandoffPreviewOpen.Set(false)
 			w.st.StatusNotice.Set("已接纳交接信封并启动新尝试")
 		})
-		_, _ = w.ctrl.InspectSession(sessionID)
+		if w.targetSession() == sessionID {
+			_, _ = w.ctrl.InspectSession(sessionID)
+		}
 		_, _ = w.ctrl.RefreshSessions("")
 	})
 }
