@@ -22,6 +22,7 @@ jobs:
       go: ${{ steps.paths.outputs.go }}
       lock: ${{ steps.paths.outputs.lock }}
       desktop: ${{ steps.paths.outputs.desktop }}
+      native: ${{ steps.paths.outputs.native }}
     steps:
       - uses: actions/checkout@v4
         if: github.event_name == 'pull_request'
@@ -38,8 +39,9 @@ jobs:
           go=false
           lock=false
           desktop=false
+          native=false
           case "$EVENT" in
-            workflow_dispatch) go=true; lock=true; desktop=true ;;
+            workflow_dispatch) go=true; lock=true; desktop=true; native=true ;;
             push) ;; # Only the main branch smoke runs after merge.
             pull_request)
               test "$(git rev-parse HEAD^1)" = "$PR_BASE"
@@ -47,17 +49,18 @@ jobs:
               while IFS= read -r -d '' path; do
                 case "$path" in
                   .github/workflows/*|go.mod|go.sum|go.work|go.work.sum)
-                    go=true; lock=true; desktop=true ;;
+                    go=true; lock=true; desktop=true; native=true ;;
                   *.md|LICENSE|.gitignore) ;;
+                  desktop-native/*) go=true; native=true ;;
                   desktop/*) desktop=true ;;
-                  internal/*) go=true; lock=true; desktop=true ;;
+                  internal/*) go=true; lock=true; desktop=true; native=true ;;
                   cmd/*) go=true; lock=true ;;
                   *) go=true ;;
                 esac
               done < "$RUNNER_TEMP/flow-paths"
               ;;
           esac
-          printf 'go=%s\nlock=%s\ndesktop=%s\n' "$go" "$lock" "$desktop" >> "$GITHUB_OUTPUT"
+          printf 'go=%s\nlock=%s\ndesktop=%s\nnative=%s\n' "$go" "$lock" "$desktop" "$native" >> "$GITHUB_OUTPUT"
 
   gate:
     needs: changes
@@ -124,3 +127,22 @@ jobs:
       - name: Verify desktop bridge
         working-directory: desktop
         run: go test -v -count=1 -timeout=2m ./bridge
+
+  desktop-native:
+    name: Desktop native (windows-latest)
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop-native/go.mod
+          cache-dependency-path: desktop-native/go.sum
+      - name: Test desktop-native (-race)
+        working-directory: desktop-native
+        run: go test -race -count=1 -timeout=3m ./...
+      - name: Build and verify desktop-native (CGO_ENABLED=0 + --self-test)
+        shell: pwsh
+        run: pwsh -NoProfile -File desktop-native/scripts/build-windows.ps1

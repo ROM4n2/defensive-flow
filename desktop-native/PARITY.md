@@ -8,9 +8,9 @@
 
 - **Wave M0（底座与护栏前置）**：5 / 5（已合入 `main @ 67590f3`）
 - **Wave M1（主河道与会话核心闭环）**：9 / 9（已合入 `main @ 25864b5`）
-- **Wave M2（检查器、Diff、独立验收、交接与 `#11`）**：13 / 13（本分支 `feat/adr0014-wave-m2-inspector-delivery`）
-- **Wave M3（Agent 诊断 `#26`、命令面板、设置与发布打包）**：6 / 7（第 7/7 项 `.github/workflows/ci.yml` 拆分至合入后独立授权小 PR）
-- **Wave M4（Wails 整块退场与 Windows 真窗 HITL 门禁）**：0 / 9
+- **Wave M2（检查器、Diff、独立验收、交接与 `#11`）**：13 / 13（已合入 `main @ f668115`）
+- **Wave M3（Agent 诊断 `#26`、命令面板、设置与发布打包）**：7 / 7（应用侧 PR `#36` `4840fff` + 本分支 `windows-latest` CI 泳道）
+- **Wave M4（Wails 整块退场与 Windows 真窗 HITL 门禁）**：1 / 9（仅余 Windows 真窗 HITL 与退场门禁）
 
 ---
 
@@ -54,7 +54,7 @@
 - [x] 权威快照调和接线（直连 L0 `workflow.ApplyStateDelta`、缺口自动只读重同步、候选 SHA 变动作废旧审批、零自动合并）。
 - [x] **`FLOW-C1 / #11`**：Diff / 日志 / 验证输出有界引用到草稿（`1,200` 字符 / `24` 行上限、保留用户输入、绝不自动发送、候选推进标 **`旧候选`**；已在原生 UI 落地）。
 
-## Wave M3：Agent 诊断 `#26`、命令面板、设置与发布打包（6 / 7）
+## Wave M3：Agent 诊断 `#26`、命令面板、设置与发布打包（7 / 7）
 
 - [x] `AgentsView`（Agent 探测列表、启用/默认配置）。
 - [x] **`#26` Agent 就绪 / 能力 / 配置来源诊断**（已在原生 UI 与只读探测层落地）。
@@ -62,13 +62,13 @@
 - [x] `CommandPalette`（键盘快捷唤起与命令派发）。
 - [x] `TopBanners` / `AppOverlays` / `ErrorBoundary`（全局告警、状态提示与错误分类边界）。
 - [x] `CGO_ENABLED=0 go tool mygo build -skip-installer` 与 `--self-test` 打包流水线打通（`desktop-native/scripts/build-windows.ps1`）。
-- [ ] `.github/workflows/ci.yml` 增补 `desktop-native` `windows-latest` CI 泳道（受保护路径，拆分至本分支合入后的独立授权小 PR）。
+- [x] `.github/workflows/ci.yml` 增补 `desktop-native` `windows-latest` CI 泳道（已授权接入）。
 
 ## Wave M4：Wails 整块退场与 Windows 真窗 HITL 门禁
 
 > 以下门禁**全部满足**后，才允许以单个 PR 移除 Wails/React（`desktop/frontend/`、Wails 入口、`internal/frontend_css_test.go` 与对应 CI 步骤）并在 `internal/arch_test.go` 增补退场防回归护栏。
 
-- [ ] 上述 Wave M1–M3 项 **100% 勾选**（无遗留未豁免项）。
+- [x] 上述 Wave M1–M3 项 **100% 勾选**（无遗留未豁免项）。
 - [ ] **Windows 真窗 HITL — IME**：中文输入法组合态、候选窗跟随、提交与取消无丢字或错位。
 - [ ] **Windows 真窗 HITL — OLE 粘贴**：多行文本、中文与代码剪贴板粘贴无乱码或吞换行。
 - [ ] **Windows 真窗 HITL — DPI**：`100%` / `150%` 清晰度与跨屏切换核对（留意上游 `#4234`）。
