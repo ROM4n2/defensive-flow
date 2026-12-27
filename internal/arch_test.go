@@ -56,11 +56,9 @@ func listPackages(t *testing.T, dir string, patterns ...string) []listedPackage 
 func TestArchitectureGuardrails(t *testing.T) {
 	root := repoRoot(t)
 	rootPkgs := listPackages(t, root, "./internal/...", "./cmd/...")
-	desktopPkgs := listPackages(t, filepath.Join(root, "desktop"), "./bridge/...")
 	nativePkgs := listPackages(t, filepath.Join(root, "desktop-native"), "./...")
 
-	allPkgs := append(slices.Clone(rootPkgs), desktopPkgs...)
-	allPkgs = append(allPkgs, nativePkgs...)
+	allPkgs := append(slices.Clone(rootPkgs), nativePkgs...)
 	if len(allPkgs) == 0 {
 		t.Fatal("expected non-empty package list")
 	}
@@ -92,14 +90,21 @@ func TestArchitectureGuardrails(t *testing.T) {
 			violations = append(violations, "legacy package must not exist: "+p.ImportPath)
 		}
 
-		// 规则 2：入口层（cmd/dfs-flow、desktop/bridge、desktop-native 及其子包）禁止穿透依赖底层适配器包。
+		// 规则 2：入口层（cmd/dfs-flow、desktop-native 及其子包）禁止穿透依赖底层适配器包。
 		if p.ImportPath == modulePrefix+"cmd/dfs-flow" || strings.HasPrefix(p.ImportPath, modulePrefix+"cmd/dfs-flow/") ||
-			p.ImportPath == modulePrefix+"desktop/bridge" || strings.HasPrefix(p.ImportPath, modulePrefix+"desktop/bridge/") ||
 			p.ImportPath == modulePrefix+"desktop-native" || strings.HasPrefix(p.ImportPath, modulePrefix+"desktop-native/") {
 			for _, imp := range p.Imports {
 				if isPkgOrSubpkg(imp, forbiddenEntryImports) {
 					violations = append(violations, p.ImportPath+" must not import "+imp)
 				}
+			}
+		}
+
+		// 规则 9（ADR-0014 Wave M4 Wails 退场护栏）：严禁重新引入 desktop/* 或 Wails 依赖。
+		for _, imp := range p.Imports {
+			if imp == modulePrefix+"desktop" || strings.HasPrefix(imp, modulePrefix+"desktop/") ||
+				imp == "github.com/wailsapp/wails" || strings.HasPrefix(imp, "github.com/wailsapp/wails/") {
+				violations = append(violations, p.ImportPath+" must not import decommissioned Wails/desktop package "+imp)
 			}
 		}
 
@@ -142,6 +147,21 @@ func TestArchitectureGuardrails(t *testing.T) {
 	for _, rel := range decommissionedPaths {
 		if _, err := os.Stat(filepath.Join(root, rel)); !os.IsNotExist(err) {
 			violations = append(violations, "M6 decommissioned legacy file must not exist: "+filepath.ToSlash(rel))
+		}
+	}
+
+	// 规则 9（ADR-0014 Wave M4 Wails/React 退场护栏）：禁止 Wails 入口、桥接与前端目录回归。
+	decommissionedWailsPaths := []string{
+		filepath.Join("desktop", "go.mod"),
+		filepath.Join("desktop", "main.go"),
+		filepath.Join("desktop", "bridge", "service.go"),
+		filepath.Join("desktop", "frontend", "package.json"),
+		filepath.Join("desktop", "frontend", "src", "App.tsx"),
+		filepath.Join("internal", "frontend_css_test.go"),
+	}
+	for _, rel := range decommissionedWailsPaths {
+		if _, err := os.Stat(filepath.Join(root, rel)); !os.IsNotExist(err) {
+			violations = append(violations, "ADR-0014 Wave M4 decommissioned Wails/React file must not exist: "+filepath.ToSlash(rel))
 		}
 	}
 

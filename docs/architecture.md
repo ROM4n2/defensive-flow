@@ -1,18 +1,18 @@
 # 架构与模块化宪章（Architecture & Modularity Charter）
 
-> 基准日期：`2026-12-22` | 定位：`dfs-flow` 模块分层、领域结构/接口归属、扩展插槽、反上帝文件预算与 ADR/SPEC 前置门禁的**单一真源（SSOT）**。
+> 基准日期：`2026-12-27` | 定位：`dfs-flow` 模块分层、领域结构/接口归属、扩展插槽、反上帝文件预算与 ADR/SPEC 前置门禁的**单一真源（SSOT）**。
 >
 > **强制约定**：后续任何会话在起草 **ADR、SPEC 或跨模块计划** 前，必须先阅读本文与 [docs/research/README.md](research/README.md)，不得重复推导或绕开已锁定的分层与接口边界。
 
 ## 1. 五层单向依赖 DAG
 
-所有生产代码严格遵守自上而下的五层单向依赖；`internal/arch_test.go` 静态守护依赖 DAG、`os/exec` 唯一出口与 M6 退场护栏，`internal/frontend_css_test.go` 静态守护前端根视口与 CSS 契约。
+所有生产代码严格遵守自上而下的五层单向依赖；`internal/arch_test.go` 静态守护依赖 DAG、`os/exec` 唯一出口、Zero-Patch Gate、M6 与 ADR-0014 Wave M4 Wails 退场护栏。
 
 ```mermaid
 flowchart TD
-    L4["L4 表现层: desktop/frontend/src (React 19 + Hooks + 渐进式组件)"]
+    L4["L4 表现层: desktop-native/internal/views (纯 Go MyGo 原生 UI)"]
     L3C["L3 入口层: cmd/dfs-flow (CLI wb --json Envelope v1)"]
-    L3D["L3 入口层: desktop/bridge (Wails v3 薄适配层)"]
+    L3D["L3 入口层: desktop-native/cmd + internal/controller (MyGo 薄编排层)"]
     L2["L2 编排层: internal/app (Dependencies Ports 注入与用例编排)"]
     L1P["L1 叶子层: internal/proc (受控子进程 / Job Object)"]
     L1W["L1 叶子层: internal/workspace (Git 探测 / Worktree / Diff / Graph)"]
@@ -42,9 +42,8 @@ flowchart TD
 ```
 
 > **静态机械护栏**：
-> - `internal/arch_test.go`：禁止 `cmd/dfs-flow` 与 `desktop/bridge` 导入任何 L1 叶子包；禁止 L1 叶子包反向导入 `internal/app`；禁止 `internal/workflow` 引入 I/O 包；业务包仅 `internal/proc` 可导入 `os/exec`；禁止未审视的根 `go.mod` `replace` 与 M6 退场文件回归。
-> - `internal/frontend_css_test.go`：守护 `app-root` / `shell` / `shell-group` / `panel-sep` 根视口锁与 JSX `className` ↔ CSS `.class` 一致性。
-> - **已批准演进（[ADR-0014](adr/0014-mygo-native-desktop-migration.md)，`accepted`）**：计划在 Wave M0 新增隔离 L3 子模块 `desktop-native`（MyGo，禁穿透 L1 叶子包、禁 `os/exec`、禁指向 MyGo 的 `replace`）并将 `ApplyStateDelta` 收口至 L0 `internal/workflow`；Wave M4 验收前 Wails 维持唯一生产入口。
+> - `internal/arch_test.go`：禁止 `cmd/dfs-flow` 与 `desktop-native` 导入任何 L1 叶子包；禁止 L1 叶子包反向导入 `internal/app`；禁止 `internal/workflow` 引入 I/O 包；业务包仅 `internal/proc` 可导入 `os/exec`；禁止未审视的根 `go.mod` `replace`、禁止根模块引入 MyGo、禁止 `desktop-native/go.mod` 指向 MyGo 的 `replace`（Zero-Patch Gate）；守护 M6 遗留文件与 ADR-0014 Wave M4 已退场 Wails/React（`desktop/`、`internal/frontend_css_test.go`）不回归。
+> - **已完成迁移（[ADR-0014](adr/0014-mygo-native-desktop-migration.md)，`accepted`）**：Wave M0–M4 已将 `ApplyStateDelta` 收口至 L0 `internal/workflow`，以隔离 L3 子模块 `desktop-native`（纯 Go MyGo `v1.0.0-beta.16` 零补丁）替代 Wails v3 + React 19 作为唯一正式桌面入口。
 
 ## 2. 核心 Struct 与接口 Port 归属矩阵（SSOT）
 
@@ -57,8 +56,8 @@ flowchart TD
 | **L1 `internal/verifier`** | `verifier.go`、`command.go`、`gotest.go`（`Verifier`、`CommandVerifier`、`GoTestVerifier`） | `criterion.go`、`command_checker.go`、`artifact_checker.go`、`suite_evaluator.go`（A1：`CriterionChecker` 插件接口与注册表） | 不感知 `Session`/`Tributary` 或调用 Git；干净检出目录由 L2 经 `workspace.Session.Checkout` 传入 |
 | **L1 `internal/executor`** | `executor.go`、`session_runtime.go`、`acp.go`、`acp_containment.go`、`policy.go`、`stream.go`、`claude.go`、`codex.go`（`AgentProfile`、`SessionRuntime`、`StreamEvent`） | `strict_guard.go`、`env_sanitize.go`（B2）；`lifecycle.go`（B3：ACP/CLI 归一化生命周期事件） | 不读写会话/支流元数据，不裁定验收通过或失败 |
 | **L2 `internal/app`** | `service.go`、`types.go`、`session.go`、`tributary.go`、`tributary_exec.go`、`tributary_dispatch.go`、`coordinator_mcp.go`、`fsutil.go`、`extensions.go`、`hooks.go`、`detector.go`、`terminal.go` | `acceptance.go`、`acceptance_verify.go`（A1）；`checkpoint.go`（B1）；`snapshot.go`（B3） | 经 `Dependencies` Ports 组合 L1 叶子包；禁止将新子系统逻辑堆入既有大文件 |
-| **L3 `cmd/dfs-flow`、`desktop/bridge`** | `wb.go`、`main.go`；`service.go`、`session.go`、`tributary.go`、`workbench_ext.go` | `bridge/acceptance.go`（A1）；`wb.go` 只读验收子命令 | 仅依赖 `internal/app` 与 `internal/workflow`，禁穿透 L1；不自行计算闸门或通过状态 |
-| **L4 `desktop/frontend/src`** | `App.tsx`、`CoordinatorChat.tsx`、`RightInspector.tsx`、`DiffViewerTab.tsx`、`ConfluenceCardView.tsx`、`hooks/` | `hooks/useAcceptanceEvidence.ts`、`components/AcceptanceSpecCard.tsx`、`components/AcceptanceEvidenceDrawer.tsx`（A1） | 只负责渲染与动作派发，**不自算验收通过与否或审批资格** |
+| **L3 `cmd/dfs-flow`、`desktop-native/cmd`、`desktop-native/internal/controller`** | `wb.go`、`main.go`；`ports.go`、`workbench.go`、`actions.go`、`sync.go`、`inspector.go`、`acceptance_ctrl.go`、`guard_recovery_ctrl.go`、`handoff_ctrl.go`、`quote.go`、`agents_ctrl.go`、`settings_ctrl.go`、`palette.go` | `wire_admin.go`、`wire_delivery.go`、`wire_handoff.go`、`wire_inspector.go` | 仅依赖 `internal/app` 与 `internal/workflow`，禁穿透 L1；不自行计算闸门或通过状态 |
+| **L4 `desktop-native/internal/views`** | `app_shell.go`、`sidebar.go`、`chat_pane.go`、`composer.go`、`inspector_shell.go`、`diff_tab.go`、`git_graph_tab.go`、`files_tab.go`、`acceptance_drawer.go`、`handoff_modal.go`、`agents_view.go`、`settings_modal.go`、`command_palette.go` | `error_boundary.go`、`top_banners.go`、`app_overlays.go` | 纯 Go MyGo 原生渲染与动作派发，**不自算验收通过与否或审批资格**；文件严守 `<= 250` 行软预算、`<= 350` 行硬上限 |
 
 ## 3. 扩展插槽注册表（Extension Slots）
 
@@ -82,8 +81,7 @@ flowchart TD
 | --- | ---: | --- |
 | `internal/app/tributary_exec.go` | 708 | A1 起仅通过窄方法委托 `acceptance_verify.go`，顺手抽离验证职责，禁止继续膨胀 |
 | `internal/app/session.go` | 667 | B1/B3 分别落在独立 `checkpoint.go` / `snapshot.go`，不往 `session.go` 堆状态机 |
-| `desktop/frontend/src/components/CoordinatorChat.tsx` | 654 | A1 卡片与抽屉独立为 `AcceptanceSpecCard.tsx` / `AcceptanceEvidenceDrawer.tsx` |
-| `desktop/frontend/src/App.tsx` | 464 | 新异步状态一律抽入 `desktop/frontend/src/hooks/`，不在 `App.tsx` 内联业务状态 |
+| `desktop-native/**/*.go` | `<= 350`（硬上限） | 软预算 `<= 250` 行，按视图/控制器职责拆分为同包兄弟文件，禁止堆成上帝文件 |
 
 ## 5. 渐进式披露契约
 

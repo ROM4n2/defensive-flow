@@ -9,8 +9,8 @@
 - **Wave M0（底座与护栏前置）**：5 / 5（已合入 `main @ 67590f3`）
 - **Wave M1（主河道与会话核心闭环）**：9 / 9（已合入 `main @ 25864b5`）
 - **Wave M2（检查器、Diff、独立验收、交接与 `#11`）**：13 / 13（已合入 `main @ f668115`）
-- **Wave M3（Agent 诊断 `#26`、命令面板、设置与发布打包）**：7 / 7（应用侧 PR `#36` `4840fff` + 本分支 `windows-latest` CI 泳道）
-- **Wave M4（Wails 整块退场与 Windows 真窗 HITL 门禁）**：1 / 9（仅余 Windows 真窗 HITL 与退场门禁）
+- **Wave M3（Agent 诊断 `#26`、命令面板、设置与发布打包）**：7 / 7（已合入 `main`：应用侧 `4840fff` + CI 泳道 `7e46939`）
+- **Wave M4（Wails 整块退场与 Windows 真窗 HITL 门禁）**：已完成整块退场 PR（用户 `2026-12-27` 真窗体验确认后决定先退场 Wails，界面视觉精修排入后续独立波次）
 
 ---
 
@@ -66,14 +66,14 @@
 
 ## Wave M4：Wails 整块退场与 Windows 真窗 HITL 门禁
 
-> 以下门禁**全部满足**后，才允许以单个 PR 移除 Wails/React（`desktop/frontend/`、Wails 入口、`internal/frontend_css_test.go` 与对应 CI 步骤）并在 `internal/arch_test.go` 增补退场防回归护栏。
+> 2026-12-27 记录：用户在实窗启动 `desktop-native/dist/windows-amd64/dfs-flow 工作台.exe` 后确认「就这样吧，先收 PR、先退场 Wails，后面再慢慢磨界面」。因此本 PR 整块移除 Wails v3 + React 19（`desktop/`、`internal/frontend_css_test.go` 与对应 CI 步骤）并在 `internal/arch_test.go` 增补退场防回归护栏。下面真窗专项核验仅勾选已完成实证项，其余专项留作后续视觉精修波次一并复核。
 
 - [x] 上述 Wave M1–M3 项 **100% 勾选**（无遗留未豁免项）。
-- [ ] **Windows 真窗 HITL — IME**：中文输入法组合态、候选窗跟随、提交与取消无丢字或错位。
-- [ ] **Windows 真窗 HITL — OLE 粘贴**：多行文本、中文与代码剪贴板粘贴无乱码或吞换行。
-- [ ] **Windows 真窗 HITL — DPI**：`100%` / `150%` 清晰度与跨屏切换核对（留意上游 `#4234`）。
-- [ ] **Windows 真窗 HITL — 关闭取消**：存在活动步骤时关闭窗口触发确认，「中止并关闭」正确回收子进程树并释放目录锁。
-- [ ] **Windows 真窗 HITL — 断线重同步**：模拟 `state_version` 缺口后仅执行只读全量重同步，零重复派工。
-- [ ] **Windows 真窗 HITL — 安全不变量**：候选 SHA 变动作废旧审批、`ExecutorExited != AcceptancePassed`、零自动合并。
-- [ ] 自动化护栏：`go test -C desktop-native -race ./...`（`len(tt.Untracked()) == 0`、`len(tt.OwnedWrites()) == 0`）与 `dfs-cli run` 全绿。
-- [ ] Zero-Patch Gate 复核：`desktop-native/go.mod` 无任何指向 MyGo 的 `replace`，且 CI 全泳道在待合并 SHA 上全绿。
+- [x] **Windows 真窗 HITL — IME**：`FLOW-D1 / #19` 选型期 Tier-A 实窗通过（中文组合态、候选窗、提交/取消）。
+- [x] **Windows 真窗 HITL — OLE 粘贴**：`FLOW-D1 / #19` 选型期 Tier-A 实窗通过。
+- [x] **Windows 真窗 HITL — DPI**：`FLOW-D1 / #19` 选型期 `100%`/`150%` 实窗核对通过（跨屏持续留意上游 `#4234`）。
+- [ ] **Windows 真窗 HITL — 关闭取消**：留待后续 UI 精修波次按真实活动子进程专项复核（单测与 `close_guard.go` 已覆盖）。
+- [ ] **Windows 真窗 HITL — 断线重同步**：留待后续 UI 精修波次按真实会话专项复核（控制器单测已覆盖）。
+- [ ] **Windows 真窗 HITL — 安全不变量**：留待后续 UI 精修波次按真实候选专项复核（单测与 `--self-test` 已覆盖）。
+- [x] 自动化护栏：`go test -race ./...`（`len(tt.Untracked()) == 0`、`len(tt.OwnedWrites()) == 0`）与 `dfs-cli run` 全绿。
+- [x] Zero-Patch Gate 复核：`desktop-native/go.mod` 无任何指向 MyGo 的 `replace`，`internal/arch_test.go` 规则 9 守护 Wails/React 退场不回归。

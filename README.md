@@ -4,19 +4,15 @@
 
 ## 快速开始
 
-需要 Go 1.26+ 与 Node/pnpm（前端依赖严格项目级安装）：
+需要 Go 1.27.3+（纯 Go 原生桌面端，无需 Node/pnpm）：
 
 ```sh
-# 后端全量测试 + desktop/bridge（或直接运行 dfs-cli run）
+# 后端全量测试（或直接运行 dfs-cli run）
 go test ./...
-cd desktop && go test -count=1 ./...
 
-# 前端类型检查与构建
-pnpm -C desktop/frontend exec tsc --noEmit
-pnpm -C desktop/frontend run build
-
-# 构建独立桌面应用
-cd desktop && go build -o ../bin/dfs-flow-desktop.exe .
+# 纯 Go MyGo 原生桌面端测试与打包（Windows，含 --self-test 自检）
+cd desktop-native && go test -race -count=1 ./...
+pwsh -NoProfile -File desktop-native/scripts/build-windows.ps1
 ```
 
 ## CLI 入口（`wb` · Envelope v1）
@@ -34,11 +30,11 @@ go run ./cmd/dfs-flow wb diff --repo REPO [--from SHA --to SHA] [--path P] [--st
 ## 架构概览
 
 - `cmd/dfs-flow/`：薄 CLI 入口（仅依赖 `internal/app`）。
-- `desktop/`：独立 Wails v3 桌面应用（`desktop/bridge` 薄适配层 + `desktop/frontend` React 19 / Vite 6）。
+- `desktop-native/`：独立纯 Go MyGo 原生桌面工作台（ADR-0014，零补丁 `github.com/egoist/mygo@v1.0.0-beta.16`，替代已退场的 Wails v3 + React 19 前端）。
 - `internal/app/`：单一规则真源与共享编排层（会话、并行支流、临时 MCP 派工、项目注册、扩展注册表、生命周期钩子、诊断日志、Diff/Graph/Files/Terminal）。
 - `internal/workflow/`：纯零 I/O 跨层值类型与校验规则。
 - `internal/evidence/`、`internal/verifier/`：可选后台安全带（按需触发）。
 - `internal/proc/`、`internal/workspace/`、`internal/executor/`：子进程运行时、Git Worktree 隔离、ACP/CLI 执行器与只读权限策略。
 - `internal/arch_test.go`：静态包依赖 DAG、`os/exec` 出口、`go.mod` `replace` 与 M6 退场护栏。
 
-更多设计文档见 [演进路线图](docs/roadmap.md)、[ADR 0010](docs/adr/0010-conversational-coordinator-architecture.md)、[ADR 0011](docs/adr/0011-river-flow-parallel-tributaries-and-confluence.md) 与 [ADR 0012](docs/adr/0012-coordinator-containment-ephemeral-mcp-and-working-tree-diff.md)。
+更多设计文档见 [演进路线图](docs/roadmap.md)、[ADR 0010](docs/adr/0010-conversational-coordinator-architecture.md)、[ADR 0011](docs/adr/0011-river-flow-parallel-tributaries-and-confluence.md)、[ADR 0012](docs/adr/0012-coordinator-containment-ephemeral-mcp-and-working-tree-diff.md) 与 [ADR 0014](docs/adr/0014-mygo-native-desktop-migration.md)。
