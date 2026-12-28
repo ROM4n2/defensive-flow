@@ -89,7 +89,7 @@ func (osRunner) Start(ctx context.Context, spec Spec) (Process, error) {
 		_ = stderrW.Close()
 	}
 
-	mon := NewMonitor(ctx, spec.IdleTimeout, spec.CeilingTimeout)
+	mon := newProcessMonitor(ctx, spec.IdleTimeout, spec.CeilingTimeout, nil)
 	cmd := exec.Command(spec.Path, spec.Args...)
 	cmd.Dir = spec.Dir
 	cmd.Env = spec.Env
@@ -104,6 +104,7 @@ func (osRunner) Start(ctx context.Context, spec Spec) (Process, error) {
 		closeAllPipes()
 		return nil, err
 	}
+	mon.startIdle()
 	// 子进程已继承子端描述符；父端立即关闭以便子进程树退出后正确传播 EOF。
 	_ = stdinR.Close()
 	_ = stdoutW.Close()

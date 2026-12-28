@@ -93,7 +93,7 @@ func (osRunner) Run(ctx context.Context, spec Spec) (Result, error) {
 		grace = DefaultGracePeriod
 	}
 
-	mon := NewMonitor(ctx, spec.IdleTimeout, spec.CeilingTimeout)
+	mon := newProcessMonitor(ctx, spec.IdleTimeout, spec.CeilingTimeout, nil)
 	defer mon.Stop()
 
 	cmd := exec.Command(spec.Path, spec.Args...)
@@ -108,6 +108,7 @@ func (osRunner) Run(ctx context.Context, spec Spec) (Result, error) {
 	if err != nil {
 		return Result{Fault: FaultProcess}, err
 	}
+	mon.startIdle()
 
 	waitCh := make(chan error, 1)
 	go func() {
