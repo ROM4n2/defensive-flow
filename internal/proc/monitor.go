@@ -34,7 +34,7 @@ type Timer interface {
 
 type realClock struct{}
 
-func (realClock) Now() time.Time                         { return time.Now() }
+func (realClock) Now() time.Time                            { return time.Now() }
 func (realClock) AfterFunc(d time.Duration, f func()) Timer { return time.AfterFunc(d, f) }
 
 // Monitor 基于输出活跃度与绝对上限派生受监控的上下文。
@@ -60,6 +60,13 @@ func NewMonitor(parent context.Context, idle, ceiling time.Duration) *Monitor {
 
 // NewMonitorWithClock 创建使用自定义时钟的 Monitor（clk == nil 使用真实时钟）。
 func NewMonitorWithClock(parent context.Context, idle, ceiling time.Duration, clk Clock) *Monitor {
+	m := newProcessMonitor(parent, idle, ceiling, clk)
+	m.startIdle()
+	return m
+}
+
+// 启动阶段只计算绝对上限。进程成功启动后才可能输出或接收活动通知。
+func newProcessMonitor(parent context.Context, idle, ceiling time.Duration, clk Clock) *Monitor {
 	if clk == nil {
 		clk = realClock{}
 	}
@@ -69,16 +76,21 @@ func NewMonitorWithClock(parent context.Context, idle, ceiling time.Duration, cl
 		return m
 	}
 	m.ctx, m.cancel = context.WithCancelCause(parent)
-	m.last.Store(clk.Now().UnixNano())
-	m.mu.Lock()
-	if idle > 0 {
-		m.idleTimer = clk.AfterFunc(idle, m.checkIdle)
-	}
 	if ceiling > 0 {
 		m.ceilTimer = clk.AfterFunc(ceiling, func() { m.cancel(ErrCeiling) })
 	}
-	m.mu.Unlock()
 	return m
+}
+
+// startIdle 在监控器交付调用方前调用一次。
+func (m *Monitor) startIdle() {
+	if m.idle <= 0 {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.Touch()
+	m.idleTimer = m.clock.AfterFunc(m.idle, m.checkIdle)
 }
 
 // Context 返回受监控上下文；未启用任何维度时原样返回 parent。
