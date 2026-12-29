@@ -62,6 +62,7 @@ func (sh *WorkbenchShell) Render() {
 		sh.renderAcceptanceDrawer()
 		sh.renderHandoffMenuDialog()
 		sh.renderHandoffPreviewModal()
+		sh.renderModelPickerDialog()
 
 		var buttonHandled bool
 		ui.AlertDialog(

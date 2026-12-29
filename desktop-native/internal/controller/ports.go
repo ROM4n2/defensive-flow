@@ -93,6 +93,17 @@ type SessionControlsBackend interface {
 	SubscribePermissionPrompts(sessionID string) (<-chan []workflow.PermissionPrompt, func())
 }
 
+// SpeechBackend 收窄语音听写可用性、录音控制、转写与本地模型管理端口。
+type SpeechBackend interface {
+	SpeechAvailability(sessionID, laneID string) workflow.SpeechStatus
+	StartVoiceRecording(ctx context.Context, sessionID, laneID string, onLevel func(float32)) (string, error)
+	StopVoiceRecordingAndTranscribe(ctx context.Context, recID string) (workflow.SpeechTranscribeResult, error)
+	CancelVoiceRecording(recID string)
+	ListSpeechModels() []workflow.SpeechModelInfo
+	DownloadSpeechModel(ctx context.Context, modelID string, onProgress func(workflow.SpeechDownloadProgress)) (workflow.SpeechModelInfo, error)
+	DeleteSpeechModel(modelID string) error
+}
+
 // Backend 组合控制器依赖的全部 L2 app.Service 端口，严禁穿透 L1 叶子包。
 type Backend interface {
 	ProjectSessionBackend
@@ -100,6 +111,7 @@ type Backend interface {
 	DeliveryBackend
 	AdminBackend
 	SessionControlsBackend
+	SpeechBackend
 }
 
 var _ Backend = (*app.Service)(nil)

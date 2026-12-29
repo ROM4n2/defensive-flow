@@ -30,6 +30,8 @@ func TestMain(m *testing.M) {
 		os.Exit(runFakeACPStopReasonAgent())
 	case mode == "acp-controls" || mode == "acp-controls-legacy":
 		os.Exit(runFakeControlsACPAgent(mode))
+	case mode == "acp-audio-ok" || mode == "acp-audio-off":
+		os.Exit(runFakeAudioACPAgent(mode == "acp-audio-ok"))
 	case mode == "acp-perm":
 		os.Exit(runFakePermACPAgent())
 	case strings.HasPrefix(mode, "acp-"):

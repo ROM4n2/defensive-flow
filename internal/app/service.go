@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/ROM4n2/defensive-flow/internal/executor"
 	"github.com/ROM4n2/defensive-flow/internal/proc"
+	"github.com/ROM4n2/defensive-flow/internal/speech"
 	"github.com/ROM4n2/defensive-flow/internal/verifier"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	"github.com/ROM4n2/defensive-flow/internal/workspace"
@@ -46,6 +49,11 @@ type Service struct {
 	handoffSaveLedger     func(tribDir string, ledger workflow.HandoffLedger) error
 	handoffSaveTributary  func(tribDir string, rec TributaryRecord) error
 	beforeRoleHandoffLock func()
+	speechRecorder        speech.Recorder
+	speechTranscribers    *speech.Registry
+	speechModels          *speech.ModelManager
+	speechMu              sync.Mutex
+	activeRec             *activeVoiceRecording
 }
 
 // NewService 使用默认生产适配器创建共享应用服务。
@@ -111,6 +119,21 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 	if extensions == nil {
 		extensions = DefaultWorkbenchExtensionRegistry()
 	}
+	modelsDir := filepath.Join(os.TempDir(), "dfs-flow-speech-models")
+	if p := strings.TrimSpace(idxStore.Path()); p != "" {
+		modelsDir = filepath.Join(filepath.Dir(p), "speech-models")
+	}
+	speechModels := speech.NewModelManager(modelsDir)
+	if deps.SpeechRecorder == nil {
+		deps.SpeechRecorder = speech.NewDefaultRecorder()
+	}
+	if deps.SpeechTranscribers == nil {
+		deps.SpeechTranscribers = speech.NewRegistry(
+			speech.NewLocalWhisperTranscriber(runner, speechModels),
+			speech.NewOpenAICompatTranscriber(nil),
+			speech.NewLocalCommandTranscriber(runner),
+		)
+	}
 	svc := &Service{
 		workspaces:     ws,
 		profiles:       profiles,
@@ -131,8 +154,11 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 		stateBus:       newStateEventBus(),
 		controlsBus:    newControlsEventBus(),
 		permHub:        newPermissionApprovalHub(),
-		now:            func() time.Time { return time.Now().UTC() },
-		diffTimeout:    defaultDiffTimeout,
+		now:                func() time.Time { return time.Now().UTC() },
+		diffTimeout:        defaultDiffTimeout,
+		speechRecorder:     deps.SpeechRecorder,
+		speechTranscribers: deps.SpeechTranscribers,
+		speechModels:       speechModels,
 	}
 	svc.hydrateCustomAgents()
 	return svc

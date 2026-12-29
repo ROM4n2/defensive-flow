@@ -6,6 +6,7 @@ import (
 
 	"github.com/ROM4n2/defensive-flow/internal/executor"
 	"github.com/ROM4n2/defensive-flow/internal/proc"
+	"github.com/ROM4n2/defensive-flow/internal/speech"
 	"github.com/ROM4n2/defensive-flow/internal/verifier"
 	"github.com/ROM4n2/defensive-flow/internal/workspace"
 )
@@ -93,4 +94,6 @@ type Dependencies struct {
 	RepoDetectors       []RepoDetector
 	Extensions          *WorkbenchExtensionRegistry
 	Hooks               []LifecycleHook
+	SpeechRecorder      speech.Recorder
+	SpeechTranscribers  *speech.Registry
 }

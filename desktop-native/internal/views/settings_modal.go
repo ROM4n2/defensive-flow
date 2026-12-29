@@ -39,6 +39,7 @@ func syncSettingsDraftFromPersisted(admin *AdminState) {
 		admin.SettingsThemeMode.Set(0)
 		admin.SettingsMainReadOnly.Set(false)
 		admin.SettingsCoordinatorMCP.Set(false)
+		admin.Speech.SyncFromConfig(admin.Speech.BuildConfig())
 		return
 	}
 	dispatchIdx := 0
@@ -55,6 +56,7 @@ func syncSettingsDraftFromPersisted(admin *AdminState) {
 	admin.SettingsThemeMode.Set(themeIdx)
 	admin.SettingsMainReadOnly.Set(ws.ExperimentalMainReadOnly)
 	admin.SettingsCoordinatorMCP.Set(ws.CoordinatorMCPEnabled)
+	admin.Speech.SyncFromConfig(ws.Speech)
 }
 
 func (sh *WorkbenchShell) renderSettingsModal() {
@@ -164,6 +166,7 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 				})
 
 				sh.renderDiagLogSection()
+				sh.renderSpeechSettingsSection()
 			})
 		})
 
@@ -182,12 +185,14 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 				themeMode := themeModeFromIndex(admin.SettingsThemeMode.Peek())
 				mainRO := admin.SettingsMainReadOnly.Peek()
 				coordMCP := admin.SettingsCoordinatorMCP.Peek()
+				speechCfg := admin.Speech.BuildConfig()
 				if sh.actions.OnSaveSettings != nil {
 					sh.actions.OnSaveSettings(app.UpdateSettingsRequest{
 						BranchDispatchMode:       &dispatchMode,
 						ThemeMode:                &themeMode,
 						ExperimentalMainReadOnly: &mainRO,
 						CoordinatorMCPEnabled:    &coordMCP,
+						Speech:                   &speechCfg,
 					})
 				}
 			}).Style(stylePrimaryBtn, s.Padding(6, 16), s.FontSize(12))

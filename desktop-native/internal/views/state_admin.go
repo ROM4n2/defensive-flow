@@ -26,6 +26,7 @@ type AdminActions struct {
 	OnRunPaletteCommand func(commandID string)
 	OnToggleTheme       func()
 	OnRenderPanic       func(message, stack string)
+	SpeechSettingsActions
 }
 
 // AdminState 持有 Wave M3 管理视图、设置弹窗、诊断日志、命令面板与错误边界状态信号。
@@ -55,6 +56,7 @@ type AdminState struct {
 	SettingsMainReadOnly   *ui.Signal[bool]
 	SettingsCoordinatorMCP *ui.Signal[bool]
 	SettingsSaving         *ui.Signal[bool]
+	Speech                 *SpeechSettingsState
 	SettingsCustomDir    *ui.Signal[string]
 	Extensions           *ui.Signal[app.ExtensionCatalog]
 	DiagLog              *ui.Signal[*app.DiagLogView]
@@ -99,6 +101,7 @@ func NewAdminState() *AdminState {
 		SettingsMainReadOnly:   ui.NewSignal(false),
 		SettingsCoordinatorMCP: ui.NewSignal(false),
 		SettingsSaving:         ui.NewSignal(false),
+		Speech:                 NewSpeechSettingsState(),
 		SettingsCustomDir:    ui.NewSignal(""),
 		Extensions:           ui.NewSignalFunc(app.ExtensionCatalog{}, nil),
 		DiagLog:              ui.NewSignalFunc[*app.DiagLogView](nil, nil),
@@ -159,4 +162,5 @@ func (a *AdminState) SyncSettings(ws app.WorkbenchSettings) {
 	}
 	a.SettingsMainReadOnly.Set(ws.ExperimentalMainReadOnly)
 	a.SettingsCoordinatorMCP.Set(ws.CoordinatorMCPEnabled)
+	a.Speech.SyncFromConfig(ws.Speech)
 }

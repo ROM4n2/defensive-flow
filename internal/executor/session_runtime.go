@@ -553,7 +553,7 @@ func (p *SessionPool) openACPSession(
 			MCPAttached:     len(acpMCPServers) > 0,
 		}
 	}
-	client.seedControlsFromSetup(setup, containmentMode)
+	client.seedControlsFromSetup(setup, containmentMode, initResp.AgentCapabilities.PromptCapabilities.Audio)
 	pr.TouchActivity()
 	return sess, nil
 }

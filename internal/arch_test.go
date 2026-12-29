@@ -69,6 +69,7 @@ func TestArchitectureGuardrails(t *testing.T) {
 		modulePrefix + "internal/executor",
 		modulePrefix + "internal/verifier",
 		modulePrefix + "internal/evidence",
+		modulePrefix + "internal/speech",
 	}
 	leafPrefixes := []string{
 		modulePrefix + "internal/proc",
@@ -76,6 +77,7 @@ func TestArchitectureGuardrails(t *testing.T) {
 		modulePrefix + "internal/workspace",
 		modulePrefix + "internal/executor",
 		modulePrefix + "internal/verifier",
+		modulePrefix + "internal/speech",
 	}
 	pureWorkflowAllow := map[string]bool{
 		"cmp": true, "errors": true, "fmt": true, "maps": true,

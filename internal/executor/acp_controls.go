@@ -170,13 +170,14 @@ func (c *acpClient) setControlsHandler(onControls func(workflow.SessionControlsS
 	c.controlsMu.Unlock()
 }
 
-func (c *acpClient) seedControlsFromSetup(setup acpSessionSetupResult, containmentMode string) {
+func (c *acpClient) seedControlsFromSetup(setup acpSessionSetupResult, containmentMode string, audioSupported bool) {
 	var (
 		snap workflow.SessionControlsSnapshot
 		cb   func(workflow.SessionControlsSnapshot)
 	)
 	c.controlsMu.Lock()
 	c.controls.Connected = true
+	c.controls.AudioInputSupported = audioSupported
 	if len(setup.configOptions) > 0 {
 		c.controls.ConfigOptions = convertConfigOptions(setup.configOptions)
 	}
