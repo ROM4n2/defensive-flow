@@ -5,9 +5,51 @@ import (
 	"strings"
 
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
+	"github.com/ROM4n2/defensive-flow/internal/app"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui/editor"
 )
+
+func truncateRunes(text string, limit int) string {
+	r := []rune(strings.TrimSpace(text))
+	if limit <= 0 || len(r) <= limit {
+		return string(r)
+	}
+	if limit == 1 {
+		return "…"
+	}
+	return string(r[:limit-1]) + "…"
+}
+
+// formatDiffCommitLabel 将提交 SHA 格式化为可读的短哈希 + 分支/支流 + 提交标题。
+func formatDiffCommitLabel(sha string, nodeMap map[string]app.GitGraphNode, tribMap map[string]string) string {
+	sha = strings.TrimSpace(sha)
+	short := truncateRunes(sha, 7)
+	if len([]rune(sha)) > 7 {
+		short = string([]rune(sha)[:7])
+	}
+	node, hasNode := nodeMap[sha]
+	if hasNode && strings.TrimSpace(node.ShortSHA) != "" {
+		short = strings.TrimSpace(node.ShortSHA)
+	}
+	tribTitle := strings.TrimSpace(tribMap[sha])
+	prefix := short
+	if tribTitle != "" {
+		prefix = "[支流] " + short
+	}
+	if hasNode {
+		if len(node.Refs) > 0 && strings.TrimSpace(node.Refs[0]) != "" {
+			prefix += " (" + truncateRunes(node.Refs[0], 14) + ")"
+		}
+		if subj := strings.TrimSpace(node.Subject); subj != "" {
+			return prefix + " · " + truncateRunes(subj, 34)
+		}
+	}
+	if tribTitle != "" {
+		return prefix + " · " + truncateRunes(tribTitle, 30)
+	}
+	return prefix
+}
 
 func splitPatchByFile(patch string) map[string]editor.FilePatch {
 	out := make(map[string]editor.FilePatch)

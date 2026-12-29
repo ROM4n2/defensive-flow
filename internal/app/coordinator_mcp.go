@@ -132,13 +132,30 @@ func bearerAuthMiddleware(expectedToken string, next http.Handler) http.Handler 
 	})
 }
 
+func (s *Service) coordinatorMCPEnabled() bool {
+	if s == nil {
+		return false
+	}
+	ws, err := s.GetSettings()
+	if err != nil {
+		return false
+	}
+	return ws.CoordinatorMCPEnabled
+}
+
 func (s *Service) ensureCoordinatorMCP(sessionID string) (*coordinatorMCPEndpoint, error) {
 	key := strings.TrimSpace(sessionID)
 	if existing, ok := s.sessionMCPs.Load(key); ok {
 		return existing.(*coordinatorMCPEndpoint), nil
 	}
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	listenFn := s.listenMCP
+	if listenFn == nil {
+		listenFn = func() (net.Listener, error) {
+			return net.Listen("tcp", "127.0.0.1:0")
+		}
+	}
+	ln, err := listenFn()
 	if err != nil {
 		return nil, fmt.Errorf("listen coordinator mcp: %w", err)
 	}

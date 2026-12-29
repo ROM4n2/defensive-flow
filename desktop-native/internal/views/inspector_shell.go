@@ -17,16 +17,17 @@ func (sh *WorkbenchShell) renderRightInspector() {
 		s.BorderWidth(0, 0, 0, 1),
 		s.BorderColor(s.Palette.Border),
 	).Children(func() {
-		// 顶部标签与工具栏：统一使用 ui.Segmented 规避 MyGo #4487。
+		// 顶部标签与工具栏：统一使用 ui.Segmented 规避 MyGo #4487，并允许换行防止窄栏重叠。
 		ui.Row().Style(
 			s.Width(s.Fill),
 			s.Padding(6, 10),
 			s.Justify(s.SpaceBetween),
 			s.Align(s.Center),
-			s.Gap(8),
+			s.Gap(6),
+			s.Wrap(true),
 			stylePanelHeader,
 		).Children(func() {
-			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				ui.Segmented(insp.ActiveTab, "Git Graph", "改动 Diff", "项目文件").Label("检查器标签")
 				ui.Dynamic(func() {
 					if wt := insp.WTDiff.Get(); wt != nil && len(wt.Files) > 0 {
@@ -39,20 +40,21 @@ func (sh *WorkbenchShell) renderRightInspector() {
 					}
 				})
 			})
-			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				ui.Dynamic(func() {
 					refreshing := insp.GraphLoading.Get() || insp.DiffLoading.Get() || insp.WTLoading.Get()
 					stamp := insp.LastRefreshedAt.Get()
+					tip := "刷新当前面板"
 					if refreshing {
-						ui.Text("刷新中…").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+						tip = "刷新中…"
 					} else if stamp != "" {
-						ui.Text("同步 "+stamp).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+						tip = "刷新当前面板（同步 " + stamp + "）"
 					}
 					iconButton(iconRefresh, "刷新当前面板", func() {
 						if sh.actions.OnRefreshInspector != nil {
 							sh.actions.OnRefreshInspector()
 						}
-					}, s.TextColor(s.Palette.TextMuted)).Disabled(refreshing)
+					}, s.TextColor(s.Palette.TextMuted)).Tooltip(tip).Disabled(refreshing)
 				})
 				ui.Dynamic(func() {
 					maxed := insp.Maximized.Get()

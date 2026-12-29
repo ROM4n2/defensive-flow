@@ -494,7 +494,7 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 		mcpEP      *coordinatorMCPEndpoint
 		mcpServers []executor.MCPServerEndpoint
 	)
-	if prof.Protocol == executor.ProtocolACP || prof.Driver == "acp" {
+	if (prof.Protocol == executor.ProtocolACP || prof.Driver == "acp") && s.coordinatorMCPEnabled() {
 		if ep, mErr := s.ensureCoordinatorMCP(rec.ID); mErr == nil {
 			mcpEP = ep
 			mcpEP.beginTurn()

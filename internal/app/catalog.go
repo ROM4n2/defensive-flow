@@ -30,12 +30,13 @@ const (
 
 // RunIndex 描述本地版本化工作台索引、已注册项目与用户偏好（忽略已退役的 entries/hidden_runs 等遗留字段）。
 type RunIndex struct {
-	SchemaVersion      int            `json:"schema_version"`
-	DefaultRunsDir     string         `json:"default_runs_dir,omitempty"`
-	ScanRoots          []string       `json:"scan_roots,omitempty"`
+	SchemaVersion            int            `json:"schema_version"`
+	DefaultRunsDir           string         `json:"default_runs_dir,omitempty"`
+	ScanRoots                []string       `json:"scan_roots,omitempty"`
 	BranchDispatchMode       string         `json:"branch_dispatch_mode,omitempty"`
 	ThemeMode                string         `json:"theme_mode,omitempty"`
 	ExperimentalMainReadOnly bool           `json:"experimental_main_read_only,omitempty"`
+	CoordinatorMCPEnabled    bool           `json:"coordinator_mcp_enabled,omitempty"`
 	Projects                 []ProjectEntry `json:"projects,omitempty"`
 }
 
@@ -44,6 +45,7 @@ type WorkbenchSettings struct {
 	BranchDispatchMode       string `json:"branch_dispatch_mode"`
 	ThemeMode                string `json:"theme_mode"`
 	ExperimentalMainReadOnly bool   `json:"experimental_main_read_only,omitempty"`
+	CoordinatorMCPEnabled    bool   `json:"coordinator_mcp_enabled,omitempty"`
 	IndexPath                string `json:"index_path,omitempty"`
 }
 
@@ -52,6 +54,7 @@ type UpdateSettingsRequest struct {
 	BranchDispatchMode       *string `json:"branch_dispatch_mode,omitempty"`
 	ThemeMode                *string `json:"theme_mode,omitempty"`
 	ExperimentalMainReadOnly *bool   `json:"experimental_main_read_only,omitempty"`
+	CoordinatorMCPEnabled    *bool   `json:"coordinator_mcp_enabled,omitempty"`
 }
 
 // ProjectGroup 按源仓库路径聚合项目元信息，直接支撑左侧栏 Project -> Session 树状视图。
@@ -152,6 +155,7 @@ func (s *Service) buildSettings(idx RunIndex) WorkbenchSettings {
 		BranchDispatchMode:       mode,
 		ThemeMode:                themeMode,
 		ExperimentalMainReadOnly: idx.ExperimentalMainReadOnly,
+		CoordinatorMCPEnabled:    idx.CoordinatorMCPEnabled,
 		IndexPath:                s.indexStore.Path(),
 	}
 }
@@ -193,6 +197,9 @@ func (s *Service) UpdateSettings(req UpdateSettingsRequest) (WorkbenchSettings, 
 	}
 	if req.ExperimentalMainReadOnly != nil {
 		idx.ExperimentalMainReadOnly = *req.ExperimentalMainReadOnly
+	}
+	if req.CoordinatorMCPEnabled != nil {
+		idx.CoordinatorMCPEnabled = *req.CoordinatorMCPEnabled
 	}
 	if err := s.indexStore.Save(idx); err != nil {
 		return WorkbenchSettings{}, err

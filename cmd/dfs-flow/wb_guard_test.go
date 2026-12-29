@@ -13,6 +13,7 @@ import (
 )
 
 func TestWBGuardJSONEnvelope(t *testing.T) {
+	t.Setenv("DFS_FLOW_CONFIG_DIR", filepath.Join(t.TempDir(), "cfg"))
 	sessionsDir := t.TempDir()
 	svc := app.NewServiceWithDeps(app.Dependencies{SessionsDir: sessionsDir})
 

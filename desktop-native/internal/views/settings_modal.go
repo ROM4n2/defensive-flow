@@ -38,6 +38,7 @@ func syncSettingsDraftFromPersisted(admin *AdminState) {
 		admin.SettingsDispatchMode.Set(0)
 		admin.SettingsThemeMode.Set(0)
 		admin.SettingsMainReadOnly.Set(false)
+		admin.SettingsCoordinatorMCP.Set(false)
 		return
 	}
 	dispatchIdx := 0
@@ -53,6 +54,7 @@ func syncSettingsDraftFromPersisted(admin *AdminState) {
 	admin.SettingsDispatchMode.Set(dispatchIdx)
 	admin.SettingsThemeMode.Set(themeIdx)
 	admin.SettingsMainReadOnly.Set(ws.ExperimentalMainReadOnly)
+	admin.SettingsCoordinatorMCP.Set(ws.CoordinatorMCPEnabled)
 }
 
 func (sh *WorkbenchShell) renderSettingsModal() {
@@ -66,7 +68,7 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 	}
 
 	ui.Dialog(admin.SettingsOpen, func(panel ui.Element) {
-		panel.Style(styleModalPanel, s.Width(680), s.MaxWidth(820), s.MaxHeight(720), s.Padding(16), s.Gap(12))
+		panel.Style(styleModalPanel, s.Width(680), s.MaxWidth(820), s.MaxHeight(820), s.Padding(14), s.Gap(10))
 
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -77,8 +79,8 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 		})
 
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-				ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(12), s.Gap(8)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(10), s.Gap(6)).Children(func() {
 					ui.Text("外观主题").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
 					ui.Segmented(admin.SettingsThemeMode, "跟随系统", "浅色", "深色").Label("外观主题")
 					ui.Dynamic(func() {
@@ -93,7 +95,7 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 					})
 				})
 
-				ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(12), s.Gap(8)).Children(func() {
+				ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(10), s.Gap(6)).Children(func() {
 					ui.Text("协调者派发并行支流模式（branch_dispatch_mode）").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
 					ui.Segmented(admin.SettingsDispatchMode, "全自动派发 (auto)", "半自动确认 (confirm)").Label("支流派发模式")
 					ui.Dynamic(func() {
@@ -105,11 +107,12 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 					})
 				})
 
-				ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(12), s.Gap(6)).Children(func() {
-					ui.Text("主河道只读 / 计划模式（试验）").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
-					ui.Checkbox(admin.SettingsMainReadOnly, "启用主河道只读 / 计划模式（试验）").Label("主河道只读试验开关")
-					ui.Text("默认关闭：主河道作为原生 Agent 外壳，依赖交互式权限审批与 Working-Tree Diff 兜底。开启后恢复只读策略并尝试切到 plan/ask 模式（部分 Agent 可能不支持）。").
-						Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(10), s.Gap(4)).Children(func() {
+					ui.Text("试验开关（默认关闭）").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+					ui.Checkbox(admin.SettingsMainReadOnly, "主河道只读 / 计划模式（依赖 Agent 支持）").Label("主河道只读试验开关")
+					ui.Checkbox(admin.SettingsCoordinatorMCP, "本地协调者 MCP（127.0.0.1，可能触发防火墙）").Label("本地协调者 MCP 开关")
+					ui.Text("默认零端口监听、不弹防火墙；并行支流可用「+ 新支流」或 /branch 启动。").
+						Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 				})
 
 				ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(12), s.Gap(6)).Children(func() {
@@ -178,11 +181,13 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 				}
 				themeMode := themeModeFromIndex(admin.SettingsThemeMode.Peek())
 				mainRO := admin.SettingsMainReadOnly.Peek()
+				coordMCP := admin.SettingsCoordinatorMCP.Peek()
 				if sh.actions.OnSaveSettings != nil {
 					sh.actions.OnSaveSettings(app.UpdateSettingsRequest{
 						BranchDispatchMode:       &dispatchMode,
 						ThemeMode:                &themeMode,
 						ExperimentalMainReadOnly: &mainRO,
+						CoordinatorMCPEnabled:    &coordMCP,
 					})
 				}
 			}).Style(stylePrimaryBtn, s.Padding(6, 16), s.FontSize(12))

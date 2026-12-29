@@ -3,6 +3,7 @@ package views
 import (
 	"cmp"
 	"slices"
+	"strings"
 
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	s "github.com/egoist/mygo/style"
@@ -17,8 +18,12 @@ func configOptionOrder(opt workflow.SessionConfigOption) int {
 		return 1
 	case opt.Category == "mode" || opt.ID == "mode":
 		return 2
-	default:
+	case opt.ID == "speed" || strings.EqualFold(opt.Name, "speed"):
 		return 3
+	case opt.ID == "collaboration_mode" || strings.EqualFold(opt.Name, "collaboration mode"):
+		return 4
+	default:
+		return 5
 	}
 }
 
@@ -30,6 +35,10 @@ func configOptionLabel(opt workflow.SessionConfigOption) string {
 		return "思考"
 	case opt.Category == "mode" || opt.ID == "mode":
 		return "模式"
+	case opt.ID == "speed" || strings.EqualFold(opt.Name, "speed"):
+		return "速度"
+	case opt.ID == "collaboration_mode" || strings.EqualFold(opt.Name, "collaboration mode"):
+		return "协作"
 	case opt.Name != "":
 		return opt.Name
 	default:
@@ -43,19 +52,10 @@ func (sh *WorkbenchShell) renderComposerControls(sessionID, activeLane string) {
 
 	ui.Dynamic(func() {
 		snap := sh.state.Controls.Snapshot.Get()
-		loading := sh.state.Controls.Loading.Get()
 		busy := sh.state.Controls.Busy.Get()
 		sending := sh.state.MainSending.Get()[sessionID]
 		if !isMain {
 			sending = sh.state.TribSending.Get()[laneKey]
-		}
-
-		// 若尚未连接且正在静默建立 ACP 会话，显示轻量状态提示。
-		if loading && !snap.Connected {
-			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-				ui.Text("连接中…").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-			})
-			return
 		}
 		if !snap.Connected {
 			return
@@ -104,8 +104,8 @@ func (sh *WorkbenchShell) renderComposerControls(sessionID, activeLane string) {
 				}
 			})
 			labelText := configOptionLabel(cfg)
-			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-				ui.Text(labelText).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				ui.Text(labelText).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1), s.NoShrink(true))
 				ui.SelectNamed(optSig, values, func(v string) string {
 					if l := labels[v]; l != "" {
 						return l
@@ -143,8 +143,8 @@ func (sh *WorkbenchShell) renderComposerControls(sessionID, activeLane string) {
 						sh.actions.OnSetMode(next)
 					}
 				})
-				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-					ui.Text("模式").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					ui.Text("模式").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1), s.NoShrink(true))
 					ui.SelectNamed(modeSig, values, func(v string) string {
 						if l := labels[v]; l != "" {
 							return l
@@ -154,8 +154,20 @@ func (sh *WorkbenchShell) renderComposerControls(sessionID, activeLane string) {
 				})
 			}
 		}
+	})
+}
 
-		// 渲染最新 usage_update 驱动的上下文窗口用量指示器。
+func (sh *WorkbenchShell) renderComposerContextFooter() {
+	ui.Dynamic(func() {
+		snap := sh.state.Controls.Snapshot.Get()
+		loading := sh.state.Controls.Loading.Get()
+		if loading && !snap.Connected {
+			ui.Text("连接中…").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1), s.NoShrink(true))
+			return
+		}
+		if !snap.Connected {
+			return
+		}
 		renderContextUsage(snap)
 	})
 }
