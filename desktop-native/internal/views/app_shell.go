@@ -139,8 +139,8 @@ func (sh *WorkbenchShell) renderCenterPane() {
 		ui.Split(insp.Width, renderCenter, sh.renderRightInspector).
 			Second().
 			Collapsed(insp.Collapsed).
-			Limits(ui.SplitLimits{SecondMin: 280, SecondMax: 920}).
-			Reset(430).
+			Limits(ui.SplitLimits{SecondMin: 320, SecondMax: 920}).
+			Reset(440).
 			Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
 	})
 }

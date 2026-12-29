@@ -2,16 +2,81 @@ package app
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ROM4n2/defensive-flow/internal/executor"
 )
+
+type memAddr string
+
+func (a memAddr) Network() string { return "tcp" }
+func (a memAddr) String() string  { return string(a) }
+
+// memListener 基于 net.Pipe 的进程内监听器，避免单测绑定 OS 端口触发防火墙弹窗。
+type memListener struct {
+	addr   memAddr
+	conns  chan net.Conn
+	done   chan struct{}
+	once   sync.Once
+}
+
+func newMemListener() *memListener {
+	return &memListener{
+		addr:  memAddr("127.0.0.1:0"),
+		conns: make(chan net.Conn),
+		done:  make(chan struct{}),
+	}
+}
+
+func (l *memListener) Accept() (net.Conn, error) {
+	select {
+	case <-l.done:
+		return nil, net.ErrClosed
+	default:
+	}
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.done:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *memListener) Close() error {
+	l.once.Do(func() { close(l.done) })
+	return nil
+}
+
+func (l *memListener) Addr() net.Addr { return l.addr }
+
+func (l *memListener) dial(ctx context.Context, _, _ string) (net.Conn, error) {
+	select {
+	case <-l.done:
+		return nil, net.ErrClosed
+	default:
+	}
+	server, client := net.Pipe()
+	select {
+	case l.conns <- server:
+		return client, nil
+	case <-l.done:
+		_ = server.Close()
+		_ = client.Close()
+		return nil, net.ErrClosed
+	case <-ctx.Done():
+		_ = server.Close()
+		_ = client.Close()
+		return nil, ctx.Err()
+	}
+}
 
 type bearerRoundTripper struct {
 	token string
@@ -35,6 +100,15 @@ func TestCoordinatorMCPEndpointAuthToolsAndShutdown(t *testing.T) {
 		return executor.InvokeResult{Text: "ok"}, nil
 	})
 	svc, _ := newSessionTestService(t, rt)
+	memLn := newMemListener()
+	svc.listenMCP = func() (net.Listener, error) { return memLn, nil }
+	httpTransport := &http.Transport{
+		DialContext:       memLn.dial,
+		DisableKeepAlives: true,
+	}
+	t.Cleanup(httpTransport.CloseIdleConnections)
+	httpClient := &http.Client{Transport: httpTransport}
+
 	created, err := svc.CreateSession(t.Context(), CreateSessionRequest{Repo: repo, ProfileID: "opencode-acp"})
 	if err != nil {
 		t.Fatalf("CreateSession failed: %v", err)
@@ -48,7 +122,7 @@ func TestCoordinatorMCPEndpointAuthToolsAndShutdown(t *testing.T) {
 
 	// 1. 缺少或错误 Bearer Token 必须返回 401。
 	reqNoAuth, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, ep.url, strings.NewReader(`{}`))
-	respNoAuth, err := http.DefaultClient.Do(reqNoAuth)
+	respNoAuth, err := httpClient.Do(reqNoAuth)
 	if err != nil {
 		t.Fatalf("request without auth failed: %v", err)
 	}
@@ -62,7 +136,7 @@ func TestCoordinatorMCPEndpointAuthToolsAndShutdown(t *testing.T) {
 	session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{
 		Endpoint: ep.url,
 		HTTPClient: &http.Client{
-			Transport: bearerRoundTripper{token: ep.token},
+			Transport: bearerRoundTripper{token: ep.token, base: httpTransport},
 		},
 	}, nil)
 	if err != nil {
@@ -119,7 +193,7 @@ func TestCoordinatorMCPEndpointAuthToolsAndShutdown(t *testing.T) {
 	svc.closeCoordinatorMCP(t.Context(), created.Session.ID)
 	reqAfter, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, ep.url, strings.NewReader(`{}`))
 	reqAfter.Header.Set("Authorization", "Bearer "+ep.token)
-	if _, err := http.DefaultClient.Do(reqAfter); err == nil {
+	if _, err := httpClient.Do(reqAfter); err == nil {
 		t.Fatal("expected connection error after MCP server shutdown")
 	}
 }
@@ -128,8 +202,8 @@ func TestSendSessionMessagePassesMCPAndDetectsUnexpectedDirtyFiles(t *testing.T)
 	runParallel(t)
 	repo, _, _ := makeRepoFixture(t)
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
-		if len(req.MCPServers) != 1 || !strings.HasPrefix(req.MCPServers[0].URL, "http://127.0.0.1:") {
-			t.Fatalf("expected 1 loopback MCP server in SessionTurnRequest, got %+v", req.MCPServers)
+		if len(req.MCPServers) != 0 {
+			t.Fatalf("expected 0 MCP servers by default (no listener/firewall), got %+v", req.MCPServers)
 		}
 		// 模拟越界写盘：直接改动主仓库文件。
 		if err := os.WriteFile(filepath.Join(repo, "unexpected.txt"), []byte("oops\n"), 0o600); err != nil {
@@ -153,6 +227,35 @@ func TestSendSessionMessagePassesMCPAndDetectsUnexpectedDirtyFiles(t *testing.T)
 	}
 	if len(res.Message.UnexpectedDirtyFiles) != 1 || res.Message.UnexpectedDirtyFiles[0] != "unexpected.txt" {
 		t.Fatalf("expected unexpected.txt flagged, got %+v", res.Message.UnexpectedDirtyFiles)
+	}
+}
+
+func TestSendSessionMessageAttachesMCPWhenOptedIn(t *testing.T) {
+	runParallel(t)
+	repo, _, _ := makeRepoFixture(t)
+	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
+		if len(req.MCPServers) != 1 || !strings.HasPrefix(req.MCPServers[0].URL, "http://127.0.0.1:") {
+			t.Fatalf("expected 1 loopback MCP server when opted in, got %+v", req.MCPServers)
+		}
+		return executor.InvokeResult{Text: "done"}, nil
+	})
+	svc, _ := newSessionTestService(t, rt)
+	svc.listenMCP = func() (net.Listener, error) { return newMemListener(), nil }
+	t.Cleanup(func() { svc.CloseSessions(context.Background()) })
+
+	enabled := true
+	if _, err := svc.UpdateSettings(UpdateSettingsRequest{CoordinatorMCPEnabled: &enabled}); err != nil {
+		t.Fatalf("UpdateSettings failed: %v", err)
+	}
+	created, err := svc.CreateSession(t.Context(), CreateSessionRequest{Repo: repo, ProfileID: "opencode-acp"})
+	if err != nil {
+		t.Fatalf("CreateSession failed: %v", err)
+	}
+	if _, err := svc.SendSessionMessage(t.Context(), SendSessionMessageRequest{
+		SessionID: created.Session.ID,
+		Message:   "帮我看看仓库",
+	}); err != nil {
+		t.Fatalf("SendSessionMessage failed: %v", err)
 	}
 }
 

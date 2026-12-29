@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -22,9 +23,10 @@ type Service struct {
 	invoker        executor.Invoker
 	sessions       executor.SessionRuntime
 	sessionsDir    string
-	sessionLocks   sync.Map
-	sessionMCPs    sync.Map
-	verifiers      verifier.Verifier
+	sessionLocks          sync.Map
+	sessionMCPs           sync.Map
+	listenMCP             func() (net.Listener, error)
+	verifiers             verifier.Verifier
 	acceptanceEval *verifier.SuiteEvaluator
 	proc           proc.Runner
 	starter        proc.Starter

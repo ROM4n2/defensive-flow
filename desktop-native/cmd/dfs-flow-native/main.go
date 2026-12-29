@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -148,7 +149,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		defer os.RemoveAll(tmpDir)
-		svc := app.NewServiceWithDeps(app.Dependencies{SessionsDir: tmpDir})
+		cfgDir := filepath.Join(tmpDir, "cfg")
+		svc := app.NewServiceWithDeps(app.Dependencies{
+			SessionsDir: tmpDir,
+			IndexStore:  app.NewFileRunIndexStore(filepath.Join(cfgDir, "workbench-index.json")),
+			AgentStore:  app.NewFileAgentConfigStore(filepath.Join(cfgDir, "agents.json")),
+			DiagLog:     app.NewFileDiagLogStore(filepath.Join(cfgDir, "logs", "diag.log")),
+		})
 		st := views.NewUIState()
 		if err := seedSelfTestState(st); err != nil {
 			fmt.Fprintf(stderr, "seed self-test state failed: %v\n", err)

@@ -48,12 +48,13 @@ type AdminState struct {
 	PendingDeleteAgentID *ui.Signal[string]
 	DeleteConfirmOpen    *ui.Signal[bool]
 
-	SettingsOpen         *ui.Signal[bool]
-	Settings             *ui.Signal[*app.WorkbenchSettings]
-	SettingsDispatchMode *ui.Signal[int]
-	SettingsThemeMode    *ui.Signal[int]
-	SettingsMainReadOnly *ui.Signal[bool]
-	SettingsSaving       *ui.Signal[bool]
+	SettingsOpen           *ui.Signal[bool]
+	Settings               *ui.Signal[*app.WorkbenchSettings]
+	SettingsDispatchMode   *ui.Signal[int]
+	SettingsThemeMode      *ui.Signal[int]
+	SettingsMainReadOnly   *ui.Signal[bool]
+	SettingsCoordinatorMCP *ui.Signal[bool]
+	SettingsSaving         *ui.Signal[bool]
 	SettingsCustomDir    *ui.Signal[string]
 	Extensions           *ui.Signal[app.ExtensionCatalog]
 	DiagLog              *ui.Signal[*app.DiagLogView]
@@ -91,12 +92,13 @@ func NewAdminState() *AdminState {
 		FormRoleReviewer:     ui.NewSignal(true),
 		PendingDeleteAgentID: ui.NewSignal(""),
 		DeleteConfirmOpen:    ui.NewSignal(false),
-		SettingsOpen:         ui.NewSignal(false),
-		Settings:             ui.NewSignalFunc[*app.WorkbenchSettings](nil, nil),
-		SettingsDispatchMode: ui.NewSignal(0),
-		SettingsThemeMode:    ui.NewSignal(0),
-		SettingsMainReadOnly: ui.NewSignal(false),
-		SettingsSaving:       ui.NewSignal(false),
+		SettingsOpen:           ui.NewSignal(false),
+		Settings:               ui.NewSignalFunc[*app.WorkbenchSettings](nil, nil),
+		SettingsDispatchMode:   ui.NewSignal(0),
+		SettingsThemeMode:      ui.NewSignal(0),
+		SettingsMainReadOnly:   ui.NewSignal(false),
+		SettingsCoordinatorMCP: ui.NewSignal(false),
+		SettingsSaving:         ui.NewSignal(false),
 		SettingsCustomDir:    ui.NewSignal(""),
 		Extensions:           ui.NewSignalFunc(app.ExtensionCatalog{}, nil),
 		DiagLog:              ui.NewSignalFunc[*app.DiagLogView](nil, nil),
@@ -155,4 +157,6 @@ func (a *AdminState) SyncSettings(ws app.WorkbenchSettings) {
 	default:
 		a.SettingsThemeMode.Set(0)
 	}
+	a.SettingsMainReadOnly.Set(ws.ExperimentalMainReadOnly)
+	a.SettingsCoordinatorMCP.Set(ws.CoordinatorMCPEnabled)
 }

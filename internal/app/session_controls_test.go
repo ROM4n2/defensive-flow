@@ -128,7 +128,7 @@ func TestWarmSubscribeAndSwitchSessionControls(t *testing.T) {
 	if err != nil {
 		t.Fatalf("WarmSessionControls failed: %v", err)
 	}
-	if !warmed.Connected || len(warmed.Commands) != 1 || rt.lastReq.SessionKey != created.Session.ID || rt.lastReq.Permission != executor.PermNativeShell || len(rt.lastReq.MCPServers) != 1 {
+	if !warmed.Connected || len(warmed.Commands) != 1 || rt.lastReq.SessionKey != created.Session.ID || rt.lastReq.Permission != executor.PermNativeShell || len(rt.lastReq.MCPServers) != 0 {
 		t.Fatalf("unexpected warmed snapshot or request: snap=%+v req=%+v", warmed, rt.lastReq)
 	}
 	select {

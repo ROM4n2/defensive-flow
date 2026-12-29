@@ -97,11 +97,18 @@ func TestPermissionCardAndExperimentalReadOnlySetting(t *testing.T) {
 		t.Fatalf("click experimental read-only checkbox failed: %v", err)
 	}
 	tt.Frame()
+	if err := tt.Click("本地协调者 MCP 开关"); err != nil {
+		t.Fatalf("click coordinator mcp checkbox failed: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("保存设置"); err != nil {
 		t.Fatalf("click save settings failed: %v", err)
 	}
 	if savedReq == nil || savedReq.ExperimentalMainReadOnly == nil || !*savedReq.ExperimentalMainReadOnly {
 		t.Fatalf("expected ExperimentalMainReadOnly=true submitted, got %+v", savedReq)
+	}
+	if savedReq.CoordinatorMCPEnabled == nil || !*savedReq.CoordinatorMCPEnabled {
+		t.Fatalf("expected CoordinatorMCPEnabled=true submitted, got %+v", savedReq)
 	}
 
 	if u := tt.Untracked(); len(u) > 0 {

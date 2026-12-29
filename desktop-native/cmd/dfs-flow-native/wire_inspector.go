@@ -149,6 +149,9 @@ func (w *runtimeWiring) inspectorActions() views.InspectorActions {
 			switch tabID {
 			case "diff":
 				w.loadWTDiffAsync(repo)
+				if insp.Graph.Peek() == nil {
+					w.loadGraphAsync(repo)
+				}
 			case "files":
 				if _, ok := insp.DirCache.Peek()[""]; !ok {
 					w.loadDirAsync(repo, "")

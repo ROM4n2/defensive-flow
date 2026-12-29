@@ -110,7 +110,7 @@ type InspectorState struct {
 func NewInspectorState() *InspectorState {
 	return &InspectorState{
 		Collapsed:           ui.NewSignal(true),
-		Width:               ui.NewSignal[float32](430),
+		Width:               ui.NewSignal[float32](440),
 		Maximized:           ui.NewSignal(false),
 		ActiveTab:           ui.NewSignal(0),
 		Panels:              ui.NewSignalFunc([]app.PanelContribution{}, nil),

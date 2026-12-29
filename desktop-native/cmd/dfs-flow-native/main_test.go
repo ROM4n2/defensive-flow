@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -12,6 +14,34 @@ import (
 
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/views"
 )
+
+func TestMain(m *testing.M) {
+	tempRoot, err := os.MkdirTemp("", "dfs-flow-native-test-*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "create test temp root: %v\n", err)
+		os.Exit(1)
+	}
+	testHome := filepath.Join(tempRoot, "home")
+	if err := os.MkdirAll(testHome, 0o700); err != nil {
+		_ = os.RemoveAll(tempRoot)
+		fmt.Fprintf(os.Stderr, "create test home dir: %v\n", err)
+		os.Exit(1)
+	}
+	for _, kv := range [][2]string{
+		{"HOME", testHome},
+		{"USERPROFILE", testHome},
+		{"DFS_FLOW_CONFIG_DIR", filepath.Join(tempRoot, "default-cfg")},
+	} {
+		if err := os.Setenv(kv[0], kv[1]); err != nil {
+			_ = os.RemoveAll(tempRoot)
+			fmt.Fprintf(os.Stderr, "set %s: %v\n", kv[0], err)
+			os.Exit(1)
+		}
+	}
+	code := m.Run()
+	_ = os.RemoveAll(tempRoot)
+	os.Exit(code)
+}
 
 type errWriter struct{}
 
@@ -71,9 +101,11 @@ func TestCloseGuardDecisions(t *testing.T) {
 
 func TestRunSelfTestFullShellAndCleansTempDir(t *testing.T) {
 	isolatedTmp := t.TempDir()
+	cfgGuard := t.TempDir()
 	t.Setenv("TMP", isolatedTmp)
 	t.Setenv("TEMP", isolatedTmp)
 	t.Setenv("TMPDIR", isolatedTmp)
+	t.Setenv("DFS_FLOW_CONFIG_DIR", cfgGuard)
 
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"--self-test"}, &stdout, &stderr)
@@ -96,6 +128,13 @@ func TestRunSelfTestFullShellAndCleansTempDir(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("expected isolated temp dir empty after --self-test, leaked: %v", entries)
+	}
+	cfgEntries, err := os.ReadDir(cfgGuard)
+	if err != nil {
+		t.Fatalf("read cfg guard dir: %v", err)
+	}
+	if len(cfgEntries) != 0 {
+		t.Fatalf("expected --self-test not to touch DFS_FLOW_CONFIG_DIR, leaked: %v", cfgEntries)
 	}
 }
 
