@@ -237,7 +237,7 @@ func (a *fakeACPAgent) Prompt(ctx context.Context, req acp.PromptRequest) (acp.P
 					},
 				},
 			})
-			return acp.PromptResponse{}, nil
+			return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
 		}
 		a.mu.Unlock()
 		reply := fmt.Sprintf("pid=%d init=%d sess=%d prompt=%d msg=%s", os.Getpid(), iCount, sCount, pCount, promptText)
@@ -250,7 +250,7 @@ func (a *fakeACPAgent) Prompt(ctx context.Context, req acp.PromptRequest) (acp.P
 				},
 			},
 		})
-		return acp.PromptResponse{}, nil
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	}
 
 	if a.mode == "acp-crash-after-first" {
@@ -271,12 +271,12 @@ func (a *fakeACPAgent) Prompt(ctx context.Context, req acp.PromptRequest) (acp.P
 			time.Sleep(50 * time.Millisecond)
 			os.Exit(0)
 		}()
-		return acp.PromptResponse{}, nil
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	}
 
 	if a.mode == "acp-hang" {
 		<-time.After(30 * time.Second)
-		return acp.PromptResponse{}, nil
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	}
 
 	if a.mode == "acp-exit-nonzero" {
@@ -289,7 +289,7 @@ func (a *fakeACPAgent) Prompt(ctx context.Context, req acp.PromptRequest) (acp.P
 				},
 			},
 		})
-		return acp.PromptResponse{}, nil
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	}
 
 	if a.mode == "acp-readonly" {
@@ -354,7 +354,7 @@ func (a *fakeACPAgent) Prompt(ctx context.Context, req acp.PromptRequest) (acp.P
 				},
 			},
 		})
-		return acp.PromptResponse{}, nil
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	}
 
 	if a.mode == "acp-write" {
@@ -427,10 +427,10 @@ func (a *fakeACPAgent) Prompt(ctx context.Context, req acp.PromptRequest) (acp.P
 				},
 			},
 		})
-		return acp.PromptResponse{}, nil
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	}
 
-	return acp.PromptResponse{}, nil
+	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 }
 
 func selectedOption(resp acp.RequestPermissionResponse) string {

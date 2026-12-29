@@ -251,7 +251,7 @@ func (p *SessionPool) promptACP(ctx context.Context, key string, req SessionTurn
 	}()
 
 	sess.proc.TouchActivity()
-	_, promptErr := sess.conn.Prompt(turnCtx, acp.PromptRequest{
+	promptResp, promptErr := sess.conn.Prompt(turnCtx, acp.PromptRequest{
 		SessionId: sess.sessionID,
 		Prompt:    []acp.ContentBlock{acp.TextBlock(req.Prompt)},
 	})
@@ -275,13 +275,22 @@ func (p *SessionPool) promptACP(ctx context.Context, key string, req SessionTurn
 		return res, fmt.Errorf("acp prompt: %w", promptErr)
 	}
 
+	stopErr := acpPromptStopError(promptResp.StopReason)
+	if stopErr == errACPInvalidStopReason {
+		// 协议终态无效，不能将未知的回合边界复用于下一轮。
+		res := sess.client.result(sess.version, string(sess.sessionID))
+		p.evictACP(key, sess)
+		return res, stopErr
+	}
 	sess.stateMu.Lock()
-	sess.turns++
+	if stopErr == nil {
+		sess.turns++
+	}
 	containment := cloneContainmentInfo(sess.containment)
 	sess.stateMu.Unlock()
 	res := sess.client.result(sess.version, string(sess.sessionID))
 	res.Containment = containment
-	return res, nil
+	return res, stopErr
 }
 
 func (p *SessionPool) acquireACPSession(

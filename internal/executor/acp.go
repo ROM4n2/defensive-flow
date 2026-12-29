@@ -189,7 +189,7 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 	sessionID = sessResp.SessionId
 	p.TouchActivity()
 
-	_, promptErr := conn.Prompt(ctx, acp.PromptRequest{
+	promptResp, promptErr := conn.Prompt(ctx, acp.PromptRequest{
 		SessionId: sessionID,
 		Prompt:    []acp.ContentBlock{acp.TextBlock(req.Prompt)},
 	})
@@ -243,7 +243,7 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 		}
 		return client.result(version, string(sessionID)), classifyACPError("acp exit", waitOutcome.err, waitOutcome.res, waitOutcome.err)
 	}
-	return client.result(version, string(sessionID)), nil
+	return client.result(version, string(sessionID)), acpPromptStopError(promptResp.StopReason)
 }
 
 func classifyACPError(stage string, rpcErr error, waitRes proc.Result, waitErr error) error {

@@ -26,6 +26,8 @@ func TestMain(m *testing.M) {
 	}
 	args := os.Args[1:]
 	switch {
+	case mode == "acp-stop-reason":
+		os.Exit(runFakeACPStopReasonAgent())
 	case strings.HasPrefix(mode, "acp-"):
 		os.Exit(runFakeACPAgent(mode))
 	case strings.HasPrefix(mode, "claude-"):
