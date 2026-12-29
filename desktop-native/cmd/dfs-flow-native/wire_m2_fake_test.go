@@ -174,3 +174,20 @@ func (f *wireFakeBackend) SubscribePermissionPrompts(string) (<-chan []workflow.
 	close(ch)
 	return ch, func() {}
 }
+func (f *wireFakeBackend) SpeechAvailability(string, string) workflow.SpeechStatus {
+	return workflow.SpeechStatus{}
+}
+func (f *wireFakeBackend) StartVoiceRecording(context.Context, string, string, func(float32)) (string, error) {
+	return "rec-fake", nil
+}
+func (f *wireFakeBackend) StopVoiceRecordingAndTranscribe(context.Context, string) (workflow.SpeechTranscribeResult, error) {
+	return workflow.SpeechTranscribeResult{}, nil
+}
+func (f *wireFakeBackend) CancelVoiceRecording(string) {}
+func (f *wireFakeBackend) ListSpeechModels() []workflow.SpeechModelInfo {
+	return nil
+}
+func (f *wireFakeBackend) DownloadSpeechModel(context.Context, string, func(workflow.SpeechDownloadProgress)) (workflow.SpeechModelInfo, error) {
+	return workflow.SpeechModelInfo{}, nil
+}
+func (f *wireFakeBackend) DeleteSpeechModel(string) error { return nil }

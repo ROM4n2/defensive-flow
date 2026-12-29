@@ -1,7 +1,10 @@
 package main
 
 import (
+	"slices"
+
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/views"
+	"github.com/ROM4n2/defensive-flow/internal/app"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
@@ -93,6 +96,33 @@ func (w *runtimeWiring) controlsActions() views.ControlsActions {
 				_ = w.ctrl.RespondPermission(reqID, optionID, cancelled)
 			})
 		},
+		OnToggleVoice: w.toggleVoiceRecording,
+		OnCancelVoice: func() {
+			w.cancelActiveVoice()
+			w.post(func() {
+				w.st.Controls.VoicePhase.Set("idle")
+				w.st.Controls.VoiceLevel.Set(0)
+				w.st.Controls.VoiceElapsedSec.Set(0)
+			})
+		},
+		OnToggleFavoriteModel: func(modelValue string) {
+			if modelValue == "" {
+				return
+			}
+			cur := slices.Clone(w.st.Controls.FavoriteModels.Peek())
+			if idx := slices.Index(cur, modelValue); idx >= 0 {
+				cur = slices.Delete(cur, idx, idx+1)
+			} else {
+				cur = append(cur, modelValue)
+			}
+			next := slices.Clone(cur)
+			w.post(func() { w.st.Controls.FavoriteModels.Set(next) })
+			w.runAsync(func() {
+				if w.ctrl != nil {
+					_, _ = w.ctrl.UpdateSettings(app.UpdateSettingsRequest{FavoriteModels: &next})
+				}
+			})
+		},
 	}
 }
 
@@ -124,6 +154,7 @@ func (w *runtimeWiring) warmControlsAsync(sessionID, laneID, profileOverride str
 				return
 			}
 			w.st.Controls.Snapshot.Set(snap)
+			w.syncVoiceAvailability()
 		})
 	})
 }
@@ -149,6 +180,7 @@ func (w *runtimeWiring) applyControlsUpdate(sessionID, laneID string, snap workf
 	}
 	w.st.Controls.Loading.Set(false)
 	w.st.Controls.Snapshot.Set(snap)
+	w.syncVoiceAvailability()
 }
 
 func (w *runtimeWiring) applyPermissionsUpdate(sessionID string, prompts []workflow.PermissionPrompt) {

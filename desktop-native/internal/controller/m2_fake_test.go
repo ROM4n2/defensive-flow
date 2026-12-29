@@ -228,3 +228,20 @@ func (f *fakeBackend) SubscribePermissionPrompts(string) (<-chan []workflow.Perm
 	close(ch)
 	return ch, func() {}
 }
+func (f *fakeBackend) SpeechAvailability(string, string) workflow.SpeechStatus {
+	return workflow.SpeechStatus{}
+}
+func (f *fakeBackend) StartVoiceRecording(context.Context, string, string, func(float32)) (string, error) {
+	return "rec-fake", nil
+}
+func (f *fakeBackend) StopVoiceRecordingAndTranscribe(context.Context, string) (workflow.SpeechTranscribeResult, error) {
+	return workflow.SpeechTranscribeResult{}, nil
+}
+func (f *fakeBackend) CancelVoiceRecording(string) {}
+func (f *fakeBackend) ListSpeechModels() []workflow.SpeechModelInfo {
+	return nil
+}
+func (f *fakeBackend) DownloadSpeechModel(context.Context, string, func(workflow.SpeechDownloadProgress)) (workflow.SpeechModelInfo, error) {
+	return workflow.SpeechModelInfo{}, nil
+}
+func (f *fakeBackend) DeleteSpeechModel(string) error { return nil }

@@ -101,6 +101,7 @@ func (w *runtimeWiring) openSettingsAsync() {
 	admin.SettingsOpen.Set(true)
 	admin.DiagNotice.Set("")
 	admin.DiagError.Set("")
+	w.refreshSpeechModelsAsync()
 	seq := w.beginDiagOp()
 	w.runAsync(func() {
 		defer w.endDiagOp()
@@ -125,6 +126,7 @@ func (w *runtimeWiring) openSettingsAsync() {
 func (w *runtimeWiring) refreshDiagLogAsync() {
 	admin := w.st.Admin
 	admin.DiagError.Set("")
+	w.refreshSpeechModelsAsync()
 	seq := w.beginDiagOp()
 	w.runAsync(func() {
 		defer w.endDiagOp()
@@ -299,6 +301,12 @@ func (w *runtimeWiring) adminActions() views.AdminActions {
 					w.ctrl.RecordClientDiag("ui.panic_boundary", "render_error", message, stack)
 				}
 			})
+		},
+		SpeechSettingsActions: views.SpeechSettingsActions{
+			OnRefreshSpeechModels:  w.refreshSpeechModelsAsync,
+			OnDownloadSpeechModel:  w.downloadSpeechModelAsync,
+			OnCancelSpeechDownload: w.cancelSpeechDownload,
+			OnDeleteSpeechModel:    w.deleteSpeechModelAsync,
 		},
 	}
 }

@@ -93,6 +93,10 @@ func (sh *WorkbenchShell) renderComposerControls(sessionID, activeLane string) {
 			if len(values) == 0 {
 				continue
 			}
+			if cfg.Category == "model" || cfg.ID == "model" {
+				sh.renderModelPickerTrigger(cfg, sending || busy)
+				continue
+			}
 			curVal := cfg.CurrentValue
 			optSig := ui.NewSignal(curVal)
 			ui.Watch(optSig.Get, func(next, _ string) {

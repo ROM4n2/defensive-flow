@@ -34,6 +34,7 @@ func (w *runtimeWiring) applySettingsCallback(ws app.WorkbenchSettings) {
 		return
 	}
 	w.st.SyncSettings(ws)
+	w.syncVoiceAvailability()
 }
 
 func persistedThemeMode(st *views.UIState) string {

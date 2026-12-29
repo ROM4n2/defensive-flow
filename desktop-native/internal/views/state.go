@@ -260,4 +260,9 @@ func (u *UIState) SyncThemeMode(mode string) {
 func (u *UIState) SyncSettings(ws app.WorkbenchSettings) {
 	u.Admin.SyncSettings(ws)
 	u.SyncThemeMode(ws.ThemeMode)
+	if u.Controls != nil && u.Controls.FavoriteModels != nil {
+		favs := make([]string, len(ws.FavoriteModels))
+		copy(favs, ws.FavoriteModels)
+		u.Controls.FavoriteModels.Set(favs)
+	}
 }

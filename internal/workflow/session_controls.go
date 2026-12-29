@@ -40,16 +40,17 @@ type ContextWindowUsage struct {
 
 // SessionControlsSnapshot 描述单个会话/泳道实时观测到的原生控制能力快照。
 type SessionControlsSnapshot struct {
-	SessionKey     string                `json:"session_key,omitempty"`
-	LaneID         string                `json:"lane_id,omitempty"`
-	ProfileID      string                `json:"profile_id,omitempty"`
-	Connected      bool                  `json:"connected"`
-	Commands       []SlashCommand        `json:"commands,omitempty"`
-	ConfigOptions  []SessionConfigOption `json:"config_options,omitempty"`
-	CurrentMode    string                `json:"current_mode,omitempty"`
-	AvailableModes []ConfigOptionChoice  `json:"available_modes,omitempty"`
-	Usage          *ContextWindowUsage   `json:"usage,omitempty"`
-	UpdatedAt      time.Time             `json:"updated_at,omitzero"`
+	SessionKey          string                `json:"session_key,omitempty"`
+	LaneID              string                `json:"lane_id,omitempty"`
+	ProfileID           string                `json:"profile_id,omitempty"`
+	Connected           bool                  `json:"connected"`
+	AudioInputSupported bool                  `json:"audio_input_supported,omitempty"`
+	Commands            []SlashCommand        `json:"commands,omitempty"`
+	ConfigOptions       []SessionConfigOption `json:"config_options,omitempty"`
+	CurrentMode         string                `json:"current_mode,omitempty"`
+	AvailableModes      []ConfigOptionChoice  `json:"available_modes,omitempty"`
+	Usage               *ContextWindowUsage   `json:"usage,omitempty"`
+	UpdatedAt           time.Time             `json:"updated_at,omitzero"`
 }
 
 // CloneSessionControls 返回 SessionControlsSnapshot 的深拷贝，避免并发共享切片或指针。

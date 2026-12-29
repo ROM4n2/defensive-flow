@@ -183,18 +183,11 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 						ui.Text("协调者").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1), s.NoShrink(true))
 						ui.Select(sh.state.SelectedProfile, coordOpts).Disabled(sending).Label("协调者模型")
 					})
-					ui.Watch(sh.state.SelectedProfile.Get, func(next, prev string) {
-						if next == "" || next == prev {
-							return
-						}
-						if sh.actions.OnSelectProfile != nil {
-							sh.actions.OnSelectProfile(next)
-						}
-					})
 				})
 			}
 			renderActionButtons := func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					sh.renderComposerVoiceControl()
 					if isMain {
 						ui.ButtonBase().
 							Label("开启新支流").
@@ -270,6 +263,22 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 			})
 		})
 	})
+
+	if isMain {
+		profileWatchInit := false
+		ui.Watch(sh.state.SelectedProfile.Get, func(next, prev string) {
+			if !profileWatchInit {
+				profileWatchInit = true
+				return
+			}
+			if next == "" || next == prev {
+				return
+			}
+			if sh.actions.OnSelectProfile != nil {
+				sh.actions.OnSelectProfile(next)
+			}
+		})
+	}
 }
 
 func (sh *WorkbenchShell) currentTributariesPeek(sessionID string) []app.TributarySummary {
