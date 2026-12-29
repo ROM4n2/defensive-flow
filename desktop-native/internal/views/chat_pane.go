@@ -1,6 +1,8 @@
 package views
 
 import (
+	"fmt"
+
 	"github.com/ROM4n2/defensive-flow/internal/app"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	s "github.com/egoist/mygo/style"
@@ -71,13 +73,22 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 					if len(messages) == 0 {
 						sh.renderEmptyChatNotice(isMain, sv.Session.RepoName, laneKey)
 					} else {
+						lastUserPrompt := ""
 						for _, msg := range messages {
 							m := msg
+							retryPrompt := ""
+							if m.Sender == "user" {
+								if m.Content != "" {
+									lastUserPrompt = m.Content
+								}
+							} else {
+								retryPrompt = lastUserPrompt
+							}
 							fb := sv.Session.ProfileID
 							if !isMain && hasTribView && activeTribView.Tributary.WorkerProfile != "" {
 								fb = activeTribView.Tributary.WorkerProfile
 							}
-							sh.renderHistoryMessage(sessionID, activeLane, m, fb, builderIDs, defaultWorker)
+							sh.renderHistoryMessage(sessionID, activeLane, m, fb, builderIDs, defaultWorker, retryPrompt)
 						}
 					}
 					if isMain {
@@ -93,6 +104,27 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 			})
 		})
 
+		// 上滑离底时浮出「回到底部」快捷按钮；贴底时自动跟随新消息。
+		ui.Dynamic(func() {
+			if sh.state.UX.ChatAutoFollow.Get() || sh.state.ChatScroll.MaxY() <= 48 {
+				return
+			}
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(4, 16, 0, 16)).Children(func() {
+				ui.ButtonBase().
+					Label("回到底部").
+					OnClick(func() { sh.state.ScrollChatToBottom() }).
+					Style(
+						styleRowHover, s.Padding(4, 12), s.Gap(5), s.Align(s.Center), s.Radius(14),
+						s.Background(Semantic.CardBg), s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder),
+						s.Cursor(s.CursorPointer),
+					).
+					Children(func() {
+						ui.Icon(iconArrowDown).Style(s.Width(12), s.Height(12), s.TextColor(Semantic.Accent))
+						ui.Text("回到底部").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(Semantic.Accent))
+					})
+			})
+		})
+
 		// 交互式 ACP 权限审批卡片紧邻 Composer 上方。
 		sh.renderPermissionCard(sessionID)
 
@@ -102,6 +134,69 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 		}, func(activeLane string) {
 			sh.renderComposer(sessionID, activeLane)
 		})
+	})
+
+	// 仅在会话/泳道初次渲染、新消息到达或流式增量到来且处于贴底态时自动滚动；
+	// 展开历史消息的过程栏/工具详情不会误把视口拉到底部。
+	pendingScrollBottom := true
+	contentSigInit := false
+	contentSig := func() string {
+		activeLane := normalizeLane(sh.state.ActiveLane.Get())
+		laneKey := sessionID + ":" + activeLane
+		msgCount := 0
+		if sv := sh.state.ActiveSession.Get(); sv != nil && sv.Session.ID == sessionID {
+			if activeLane == "main" {
+				msgCount = len(sv.Messages)
+			} else if tv, ok := sh.state.TributaryViews.Get()[activeLane]; ok {
+				msgCount = len(tv.Messages)
+			}
+		}
+		opt := ""
+		if activeLane == "main" {
+			opt = sh.state.OptimisticMain.Get()[sessionID]
+		} else {
+			opt = sh.state.OptimisticTrib.Get()[laneKey]
+		}
+		st := sh.state.Streams.Get()[laneKey]
+		return fmt.Sprintf("%s|%d|%d|%s|%d|%d|%d", laneKey, msgCount, len(opt), st.MessageID, len(st.Text), len(st.Thinking), len(st.Tools))
+	}
+	ui.Watch(contentSig, func(_, _ string) {
+		if !contentSigInit {
+			contentSigInit = true
+			return
+		}
+		if sh.state.UX.ChatAutoFollow.Peek() {
+			pendingScrollBottom = true
+			if maxY := sh.state.ChatScroll.MaxY(); maxY > 0 {
+				sh.state.ChatScroll.ScrollTo(0, maxY)
+				pendingScrollBottom = false
+			}
+		}
+	})
+
+	ui.Watch(sh.state.ChatScroll.MaxY, func(nextMax, _ float32) {
+		if nextMax > 0 && pendingScrollBottom && sh.state.UX.ChatAutoFollow.Peek() {
+			sh.state.ChatScroll.ScrollTo(0, nextMax)
+			pendingScrollBottom = false
+		}
+	})
+
+	yWatchInit := false
+	ui.Watch(sh.state.ChatScroll.Y, func(nextY, _ float32) {
+		if !yWatchInit {
+			yWatchInit = true
+			return
+		}
+		maxY := sh.state.ChatScroll.MaxY()
+		if maxY <= 48 {
+			return
+		}
+		gap := maxY - nextY
+		if gap > 48 && sh.state.UX.ChatAutoFollow.Peek() {
+			sh.state.UX.ChatAutoFollow.Set(false)
+		} else if gap <= 24 && !sh.state.UX.ChatAutoFollow.Peek() {
+			sh.state.UX.ChatAutoFollow.Set(true)
+		}
 	})
 }
 

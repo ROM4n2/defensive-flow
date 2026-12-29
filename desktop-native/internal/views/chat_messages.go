@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-func (sh *WorkbenchShell) renderHistoryMessage(sessionID, laneID string, m app.SessionMessage, fallbackProfile string, builderIDs []string, defaultWorker string) {
+func (sh *WorkbenchShell) renderHistoryMessage(sessionID, laneID string, m app.SessionMessage, fallbackProfile string, builderIDs []string, defaultWorker, retryPrompt string) {
 	isUser := m.Sender == "user"
 	who := fallbackProfile
 	if isUser {
@@ -31,7 +31,7 @@ func (sh *WorkbenchShell) renderHistoryMessage(sessionID, laneID string, m app.S
 		border = Semantic.AccentBorder
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Align(align), s.Gap(6)).Children(func() {
-		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			if isUser {
 				ui.Badge(who).Style(
 					s.Background(Semantic.AccentSoft),
@@ -62,6 +62,7 @@ func (sh *WorkbenchShell) renderHistoryMessage(sessionID, laneID string, m app.S
 					s.BorderColor(Semantic.DangerBorder),
 				)
 			}
+			sh.renderMessageActionBar(laneID, m, isUser, retryPrompt)
 		})
 		ui.Column().Style(
 			s.MaxWidth(maxW),

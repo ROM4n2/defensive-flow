@@ -27,6 +27,18 @@ type CompletionItem struct {
 	InputHint   string
 	Source      string
 	TributaryID string
+	FilePath    string
+}
+
+const maxMentionFileItems = 12
+
+// ExtractMentionQuery 提取草稿末尾的 @ 查询词；未命中 @ 补全上下文时返回 ("", false)。
+func ExtractMentionQuery(draft string) (string, bool) {
+	match := mentionPattern.FindStringSubmatch(draft)
+	if len(match) < 2 {
+		return "", false
+	}
+	return match[1], true
 }
 
 // CompletionMenu 表示当前草稿命中的补全候选集合。
@@ -50,6 +62,11 @@ var (
 
 // ResolveCompletion 为主河道与支流输入框计算 / 指令（内置 + Agent 原生）与 @ 支流补全候选（纯函数）。
 func ResolveCompletion(mode, draft string, tributaries []app.TributarySummary, agentCommands ...workflow.SlashCommand) *CompletionMenu {
+	return ResolveCompletionWithFiles(mode, draft, tributaries, nil, agentCommands...)
+}
+
+// ResolveCompletionWithFiles 计算 / 指令与 @ 补全候选（主河道含支流 + 仓库文件，支流仅含仓库文件）。
+func ResolveCompletionWithFiles(mode, draft string, tributaries []app.TributarySummary, files []app.WorkspaceFileEntry, agentCommands ...workflow.SlashCommand) *CompletionMenu {
 	if match := slashPattern.FindStringSubmatch(draft); len(match) >= 2 {
 		q := strings.ToLower(match[1])
 		seen := make(map[string]bool, len(slashCommands)+len(agentCommands))
@@ -85,23 +102,43 @@ func ResolveCompletion(mode, draft string, tributaries []app.TributarySummary, a
 		return nil
 	}
 
-	if mode != "main" || len(tributaries) == 0 {
-		return nil
-	}
 	match := mentionPattern.FindStringSubmatch(draft)
 	if len(match) < 2 {
 		return nil
 	}
 	q := strings.ToLower(match[1])
 	var items []CompletionItem
-	for _, tr := range tributaries {
-		if strings.Contains(strings.ToLower(tr.ID), q) || strings.Contains(strings.ToLower(tr.Title), q) {
-			items = append(items, CompletionItem{
-				ID:          tr.ID,
-				Label:       "@" + tr.ID,
-				Description: tr.Title,
-				TributaryID: tr.ID,
-			})
+	if mode == "main" {
+		for _, tr := range tributaries {
+			if strings.Contains(strings.ToLower(tr.ID), q) || strings.Contains(strings.ToLower(tr.Title), q) {
+				items = append(items, CompletionItem{
+					ID:          tr.ID,
+					Label:       "@" + tr.ID,
+					Description: tr.Title,
+					Source:      "tributary",
+					TributaryID: tr.ID,
+				})
+			}
+		}
+	}
+	fileCount := 0
+	for _, f := range files {
+		if f.IsDir || f.Path == "" {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(f.Path), q) && !strings.Contains(strings.ToLower(f.Name), q) {
+			continue
+		}
+		items = append(items, CompletionItem{
+			ID:          "file:" + f.Path,
+			Label:       "@" + f.Path,
+			Description: "仓库文件",
+			Source:      "file",
+			FilePath:    f.Path,
+		})
+		fileCount++
+		if fileCount >= maxMentionFileItems {
+			break
 		}
 	}
 	if len(items) == 0 {
@@ -129,4 +166,15 @@ func ApplySlashCompletion(draft string, item CompletionItem) (nextDraft string, 
 // ApplyMentionCompletion 将草稿末尾的 @ 查询替换为 @<tributaryID> 并保留前文。
 func ApplyMentionCompletion(draft, tributaryID string) string {
 	return mentionReplace.ReplaceAllString(draft, "@"+tributaryID+" ")
+}
+
+// ApplyFileMentionCompletion 将草稿末尾的 @ 查询替换为 @<filePath> 并保留前文。
+func ApplyFileMentionCompletion(draft, filePath string) string {
+	if mentionPattern.MatchString(draft) {
+		return mentionReplace.ReplaceAllString(draft, "@"+filePath+" ")
+	}
+	if strings.TrimSpace(draft) == "" {
+		return "@" + filePath + " "
+	}
+	return strings.TrimRight(draft, " ") + " @" + filePath + " "
 }

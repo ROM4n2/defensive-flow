@@ -39,6 +39,7 @@ type Actions struct {
 	DeliveryActions
 	AdminActions
 	ControlsActions
+	UXActions
 }
 
 // UIState 集中持有 Wave M1/M2 原生桌面视图的全部响应式信号与滚动/Markdown 状态。
@@ -94,6 +95,7 @@ type UIState struct {
 	Delivery   *DeliveryState
 	Admin      *AdminState
 	Controls   *ControlsState
+	UX         *UXState
 }
 
 // NewUIState 创建初始化完备的 UIState 实例。
@@ -149,6 +151,7 @@ func NewUIState() *UIState {
 		Delivery:   NewDeliveryState(),
 		Admin:      NewAdminState(),
 		Controls:   NewControlsState(),
+		UX:         NewUXState(),
 	}
 }
 
@@ -216,8 +219,8 @@ func (u *UIState) SetLaneStream(laneKey string, st controller.LaneStreamState) {
 	u.Streams.Set(next)
 }
 
-// ResetChatScroll 在切换泳道或会话时将对话滚动容器复位到顶部。
-func (u *UIState) ResetChatScroll() { u.ChatScroll.ScrollTo(0, 0) }
+// ResetChatScroll 在切换泳道或会话时恢复贴底跟随并滚到对话流底部。
+func (u *UIState) ResetChatScroll() { u.ScrollChatToBottom() }
 
 // SwitchLane 保存当前支流草稿并切换至目标泳道（仅在事件处理器中调用）。
 func (u *UIState) SwitchLane(nextLane string) {

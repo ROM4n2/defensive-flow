@@ -25,6 +25,7 @@ func (sh *WorkbenchShell) State() *UIState { return sh.state }
 
 // Render 渲染完整工作台根视图。
 func (sh *WorkbenchShell) Render() {
+	sh.registerGlobalShortcuts()
 	ui.Themed(func() *ui.Theme {
 		mode := sh.state.ThemeMode.Get()
 		var prefs ui.Preferences
