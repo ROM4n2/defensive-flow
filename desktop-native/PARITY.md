@@ -83,3 +83,6 @@
 - [x] 上下文用量指示器（`internal/views/context_usage.go`：基于最新 `usage_update`、`50%/75%/90%` 三档着色、缺失显示 `上下文 未知`；headless `ui.NewTester` 已验证，三 Agent 真实窗口轮次推送待实测）。
 - [x] 真窗多控件布局、Diff 提交可读性、测试配置隔离与默认零端口 MCP（PR `#43`，`7050141`）。
 - [x] 双插槽语音听写与可搜索收藏模型选择器（PR `#44`，`6631384`；真窗听写与模型切换待实测）。
+- [x] Ubuntu CI 锁竞态根因修复与 PR `#42` 跟进项清债（PR `#45`，`3f413b1`）。
+- [x] Wave 1 日常高频交互打磨：意图驱动贴底跟随与「回到底部」、消息复制/编辑/重试、主河道草稿按会话隔离、`@file` 文件补全、全局快捷键、大输入框切换、侧栏筛选与注意力徽章（PR `#46`，`0e2fdb3`）。
+- [x] Wave 2 可选 `dfs-cli` 工具链联动（回执状态徽章、受白名单约束的 `run`/`check --mode ci`、Markdown 回执复制、`inspect --stats/--events` 只读诊断与脱敏上游 Issue 草稿、确认式 `.dfs.toml` 初始化）与 Diff 行内批注队列（上游增强提案 `ROM4n2/defensive-cli#143`）。

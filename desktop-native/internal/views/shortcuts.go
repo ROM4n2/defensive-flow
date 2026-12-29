@@ -12,6 +12,7 @@ func (sh *WorkbenchShell) hasBlockingModalOpen() bool {
 	return st.Admin.PaletteOpen.Peek() ||
 		st.Admin.SettingsOpen.Peek() ||
 		st.Controls.ModelPickerOpen.Peek() ||
+		st.DFS.ModalOpen.Peek() ||
 		st.CloseConfirmOpen.Peek() ||
 		st.Delivery.AcceptanceOpen.Peek() ||
 		st.Delivery.HandoffPreviewOpen.Peek() ||

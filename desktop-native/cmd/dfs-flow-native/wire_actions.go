@@ -34,6 +34,7 @@ func (w *runtimeWiring) actions() views.Actions {
 					w.resetPerSessionUI("main")
 					w.loadGraphAsync(cp.Repo)
 					w.loadWTDiffAsync(cp.Repo)
+					w.loadDFSStatusAsync(cp.Repo)
 				})
 			})
 		},
@@ -56,6 +57,7 @@ func (w *runtimeWiring) actions() views.Actions {
 			w.resetInspectorForRepo(repo)
 			w.loadGraphAsync(repo)
 			w.loadWTDiffAsync(repo)
+			w.loadDFSStatusAsync(repo)
 			w.runAsync(func() {
 				info, err := w.ctrl.InspectProject(repo)
 				if err != nil || w.projectSeq.Load() != pSeq {
@@ -112,6 +114,7 @@ func (w *runtimeWiring) actions() views.Actions {
 						w.resetPerSessionUI("main")
 						w.loadGraphAsync(cp.Session.Repo)
 						w.loadWTDiffAsync(cp.Session.Repo)
+						w.loadDFSStatusAsync(cp.Session.Repo)
 					})
 				}
 				_, _ = w.ctrl.RefreshSessions("")
@@ -152,6 +155,7 @@ func (w *runtimeWiring) actions() views.Actions {
 					w.st.ActiveSession.Set(&cp)
 					w.loadGraphAsync(cp.Session.Repo)
 					w.loadWTDiffAsync(cp.Session.Repo)
+					w.loadDFSStatusAsync(cp.Session.Repo)
 				})
 				if w.isCurrentSeq(seq) {
 					_, _ = w.ctrl.LoadSessionSnapshot(sessionID)
@@ -318,7 +322,9 @@ func (w *runtimeWiring) actions() views.Actions {
 		InspectorActions: w.inspectorActions(),
 		DeliveryActions:  w.deliveryActions(),
 		AdminActions:     w.adminActions(),
-		ControlsActions:  w.controlsActions(),
-		UXActions:        w.uxActions(),
+		ControlsActions:    w.controlsActions(),
+		UXActions:          w.uxActions(),
+		DFSActions:         w.dfsActions(),
+		ReviewQueueActions: w.reviewQueueActions(),
 	}
 }

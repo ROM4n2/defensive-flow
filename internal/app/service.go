@@ -54,6 +54,7 @@ type Service struct {
 	speechModels          *speech.ModelManager
 	speechMu              sync.Mutex
 	activeRec             *activeVoiceRecording
+	dfsLookPath           func(string) (string, error)
 }
 
 // NewService 使用默认生产适配器创建共享应用服务。

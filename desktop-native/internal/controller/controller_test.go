@@ -117,6 +117,19 @@ func (f *fakeBackend) CancelSessionTurn(string) bool       { return false }
 func (f *fakeBackend) DeleteSession(context.Context, string) error { return nil }
 func (f *fakeBackend) CloseSessions(context.Context)       { f.closed.Add(1) }
 
+func (f *fakeBackend) InspectDFSStatus(context.Context, string) (app.DFSRepoStatus, error) {
+	return app.DFSRepoStatus{}, nil
+}
+func (f *fakeBackend) RunDFSCommand(context.Context, app.RunDFSCommandRequest) (app.DFSCommandResult, error) {
+	return app.DFSCommandResult{}, nil
+}
+func (f *fakeBackend) PreviewDFSToml(context.Context, string) (app.PreviewDFSTomlResult, error) {
+	return app.PreviewDFSTomlResult{}, nil
+}
+func (f *fakeBackend) WriteDFSToml(context.Context, app.WriteDFSTomlRequest) (app.DFSRepoStatus, error) {
+	return app.DFSRepoStatus{}, nil
+}
+
 func (f *fakeBackend) StartTributary(ctx context.Context, req app.StartTributaryRequest) (app.StartTributaryResult, error) {
 	f.startTribHit.Add(1)
 	if f.startTribFn != nil {

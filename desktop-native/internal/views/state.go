@@ -40,6 +40,8 @@ type Actions struct {
 	AdminActions
 	ControlsActions
 	UXActions
+	DFSActions
+	ReviewQueueActions
 }
 
 // UIState 集中持有 Wave M1/M2 原生桌面视图的全部响应式信号与滚动/Markdown 状态。
@@ -94,8 +96,10 @@ type UIState struct {
 	Inspector  *InspectorState
 	Delivery   *DeliveryState
 	Admin      *AdminState
-	Controls   *ControlsState
-	UX         *UXState
+	Controls    *ControlsState
+	UX          *UXState
+	DFS         *DFSState
+	ReviewQueue *ReviewQueueState
 }
 
 // NewUIState 创建初始化完备的 UIState 实例。
@@ -150,8 +154,10 @@ func NewUIState() *UIState {
 		Inspector:  NewInspectorState(),
 		Delivery:   NewDeliveryState(),
 		Admin:      NewAdminState(),
-		Controls:   NewControlsState(),
-		UX:         NewUXState(),
+		Controls:    NewControlsState(),
+		UX:          NewUXState(),
+		DFS:         NewDFSState(),
+		ReviewQueue: NewReviewQueueState(),
 	}
 }
 

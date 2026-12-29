@@ -3,6 +3,7 @@ package views
 import (
 	"fmt"
 
+	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -160,6 +161,17 @@ func (sh *WorkbenchShell) renderDiffFileCard(
 			})
 			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				if hasPatch {
+					ui.Button("加批注").
+						Label("批注:"+ent.Path).
+						OnClick(func() {
+							var sel editor.DiffLineRange
+							var hasSel bool
+							if ds := insp.CurrentDiffState(cacheKey); ds != nil {
+								sel, hasSel = ds.SelectedLines()
+							}
+							q := buildDiffQuote(ent.Path, candidateSHA, fp, sel, hasSel)
+							sh.state.ReviewQueue.OpenComposer(ent.Path, q.StartLine, q.EndLine, candidateSHA, q.Snippet)
+						}).Style(s.Padding(2, 7), s.FontSize(11), s.Radius(6))
 					ui.Button("引用到对话").
 						Label("引用:"+ent.Path).
 						OnClick(func() {
@@ -187,6 +199,35 @@ func (sh *WorkbenchShell) renderDiffFileCard(
 							insp.DiscardDialogOpen.Set(true)
 						}).Style(styleSoftDangerBtn, s.Padding(2, 7), s.FontSize(11))
 				}
+			})
+		})
+		ui.Dynamic(func() {
+			rq := sh.state.ReviewQueue
+			if rq.ComposerPath.Get() != ent.Path {
+				return
+			}
+			submit := func() {
+				text := rq.ComposerText.Peek()
+				if text == "" {
+					return
+				}
+				rq.AddComment(controller.DiffReviewComment{
+					Path:         ent.Path,
+					StartLine:    rq.ComposerStart.Peek(),
+					EndLine:      rq.ComposerEnd.Peek(),
+					CandidateSHA: rq.ComposerSHA.Peek(),
+					Snippet:      rq.ComposerSnippet.Peek(),
+					Comment:      text,
+				})
+				rq.CloseComposer()
+			}
+			ui.Row().Style(
+				s.Width(s.Fill), s.Padding(6, 10), s.Gap(6), s.Align(s.Center),
+				s.Background(Semantic.AccentSoft), s.BorderWidth(0, 0, 1, 0), s.BorderColor(Semantic.AccentBorder),
+			).Children(func() {
+				ui.TextInput(rq.ComposerText).Placeholder("输入本处审阅批注…").Label("批注内容:"+ent.Path).Style(s.Grow(1))
+				ui.Button("加入队列").Label("提交批注:"+ent.Path).OnClick(submit).Style(stylePrimaryBtn, s.Padding(3, 9), s.FontSize(11))
+				ui.Button("取消").Label("取消批注:"+ent.Path).OnClick(func() { rq.CloseComposer() }).Style(s.Padding(3, 8), s.FontSize(11), s.Radius(6))
 			})
 		})
 		if isClosed {

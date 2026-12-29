@@ -104,6 +104,14 @@ type SpeechBackend interface {
 	DeleteSpeechModel(modelID string) error
 }
 
+// DFSToolchainBackend 收窄可选 dfs-cli 回执观测、受限执行与 .dfs.toml 初始化端口（零硬依赖，绝不替代 A1 验收）。
+type DFSToolchainBackend interface {
+	InspectDFSStatus(ctx context.Context, repo string) (app.DFSRepoStatus, error)
+	RunDFSCommand(ctx context.Context, req app.RunDFSCommandRequest) (app.DFSCommandResult, error)
+	PreviewDFSToml(ctx context.Context, repo string) (app.PreviewDFSTomlResult, error)
+	WriteDFSToml(ctx context.Context, req app.WriteDFSTomlRequest) (app.DFSRepoStatus, error)
+}
+
 // Backend 组合控制器依赖的全部 L2 app.Service 端口，严禁穿透 L1 叶子包。
 type Backend interface {
 	ProjectSessionBackend
@@ -112,6 +120,7 @@ type Backend interface {
 	AdminBackend
 	SessionControlsBackend
 	SpeechBackend
+	DFSToolchainBackend
 }
 
 var _ Backend = (*app.Service)(nil)
