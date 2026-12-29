@@ -161,12 +161,14 @@ func TestOSRunnerIdleTimeout(t *testing.T) {
 		t.Fatalf("idle timeout took too long: %s", elapsed)
 	}
 
-	// 持续输出的慢命令不应被空闲超时误杀。
+	// 持续输出的慢命令不应被空闲超时误杀：
+	// 总时长约 4.8s 大于空闲窗口 3s，只有空闲计时被持续输出不断重置时才会成功；
+	// 空闲窗口预留余量以吸收 Windows 下 -race helper 子进程约 1–2s 的冷启动耗时。
 	var out bytes.Buffer
-	spec = helperSpec("ticker", "PROC_HELPER_TICKS=8", "PROC_HELPER_INTERVAL=40ms")
+	spec = helperSpec("ticker", "PROC_HELPER_TICKS=12", "PROC_HELPER_INTERVAL=400ms")
 	spec.Stdout = &out
-	spec.IdleTimeout = 250 * time.Millisecond
-	spec.CeilingTimeout = 5 * time.Second
+	spec.IdleTimeout = 3 * time.Second
+	spec.CeilingTimeout = 20 * time.Second
 
 	res, err = runner.Run(context.Background(), spec)
 	if err != nil {
@@ -175,8 +177,8 @@ func TestOSRunnerIdleTimeout(t *testing.T) {
 	if res.ExitCode != 0 || !res.Exited || res.Fault != FaultNone {
 		t.Fatalf("unexpected result: %+v", res)
 	}
-	if !strings.Contains(out.String(), "tick-7") {
-		t.Fatalf("expected tick-7 in output, got %q", out.String())
+	if !strings.Contains(out.String(), "tick-11") {
+		t.Fatalf("expected tick-11 in output, got %q", out.String())
 	}
 }
 
