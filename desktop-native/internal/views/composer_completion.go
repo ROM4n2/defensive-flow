@@ -21,7 +21,8 @@ func (sh *WorkbenchShell) renderComposerCompletion(
 			tribs = sv.Tributaries
 		}
 		agentCmds := sh.state.Controls.Snapshot.Get().Commands
-		menu := controller.ResolveCompletion(mode, draftSig.Get(), tribs, agentCmds...)
+		files := sh.state.UX.MentionFiles.Get()
+		menu := controller.ResolveCompletionWithFiles(mode, draftSig.Get(), tribs, files, agentCmds...)
 		if menu == nil || len(menu.Items) == 0 {
 			return
 		}
@@ -67,6 +68,12 @@ func (sh *WorkbenchShell) renderComposerCompletion(
 						badgeText = "原生"
 					} else {
 						badgeText = "内置"
+					}
+				} else if menu.Kind == controller.CompletionMention {
+					if item.Source == "file" {
+						badgeText = "文件"
+					} else {
+						badgeText = "支流"
 					}
 				}
 				ui.Row().

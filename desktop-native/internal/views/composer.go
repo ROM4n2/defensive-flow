@@ -53,6 +53,10 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 			sh.state.CompletionDismissed.Set(true)
 			return
 		}
+		if item.FilePath != "" {
+			draftSig.Set(controller.ApplyFileMentionCompletion(draftSig.Peek(), item.FilePath))
+			return
+		}
 		draftSig.Set(controller.ApplyMentionCompletion(draftSig.Peek(), item.TributaryID))
 	}
 
@@ -115,50 +119,66 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 			sh.renderQuoteChips(sessionID, activeLane)
 			sh.renderComposerCompletion(sessionID, mode, draftSig, applyCompletion)
 
-			// 输入框（严格检查 ta.Composing() 保护中文 IME 组合态）。
-			ta := ui.TextArea(draftSig)
-			ta.Lines(2, 6).
-				Placeholder(placeholder).
-				OnChange(func() {
-					sh.state.CompletionDismissed.Set(false)
-					sh.state.CompletionIdx.Set(0)
-				}).
-				OnTextKey(func(k ui.TextKey) bool {
-					if ta.Composing() {
-						return false
-					}
-					if !sh.state.CompletionDismissed.Peek() {
-						if menu := controller.ResolveCompletion(mode, draftSig.Peek(), sh.currentTributariesPeek(sessionID), sh.state.Controls.Snapshot.Peek().Commands...); menu != nil && len(menu.Items) > 0 {
-							n := len(menu.Items)
-							switch k.Key {
-							case ui.KeyDown:
-								sh.state.CompletionIdx.Set((sh.state.CompletionIdx.Peek() + 1) % n)
-								return true
-							case ui.KeyUp:
-								sh.state.CompletionIdx.Set((sh.state.CompletionIdx.Peek() - 1 + n) % n)
-								return true
-							case ui.KeyEscape:
-								sh.state.CompletionDismissed.Set(true)
-								return true
-							case ui.KeyTab:
-								applyCompletion(menu.Items[sh.state.CompletionIdx.Peek()%n])
-								return true
-							case ui.KeyEnter:
-								if k.Mods&ui.Shift == 0 {
+			// 输入框（严格检查 ta.Composing() 保护中文 IME 组合态）；支持展开大输入区（Ctrl+Enter 发送）。
+			ui.DynamicOn(sh.state.UX.ComposerExpanded.Get, func(expanded bool) {
+				minLines, maxLines := 2, 6
+				if expanded {
+					minLines, maxLines = 6, 14
+				}
+				ta := ui.TextArea(draftSig)
+				ta.Lines(minLines, maxLines).
+					Placeholder(placeholder).
+					OnChange(func() {
+						sh.state.CompletionDismissed.Set(false)
+						sh.state.CompletionIdx.Set(0)
+						if q, ok := controller.ExtractMentionQuery(draftSig.Peek()); ok && sh.actions.OnMentionFileSearch != nil {
+							sh.actions.OnMentionFileSearch(q)
+						}
+					}).
+					OnTextKey(func(k ui.TextKey) bool {
+						if ta.Composing() {
+							return false
+						}
+						if !sh.state.CompletionDismissed.Peek() {
+							if menu := controller.ResolveCompletionWithFiles(mode, draftSig.Peek(), sh.currentTributariesPeek(sessionID), sh.state.UX.MentionFiles.Peek(), sh.state.Controls.Snapshot.Peek().Commands...); menu != nil && len(menu.Items) > 0 {
+								n := len(menu.Items)
+								switch k.Key {
+								case ui.KeyDown:
+									sh.state.CompletionIdx.Set((sh.state.CompletionIdx.Peek() + 1) % n)
+									return true
+								case ui.KeyUp:
+									sh.state.CompletionIdx.Set((sh.state.CompletionIdx.Peek() - 1 + n) % n)
+									return true
+								case ui.KeyEscape:
+									sh.state.CompletionDismissed.Set(true)
+									return true
+								case ui.KeyTab:
 									applyCompletion(menu.Items[sh.state.CompletionIdx.Peek()%n])
 									return true
+								case ui.KeyEnter:
+									if k.Mods&ui.Shift == 0 && !expanded {
+										applyCompletion(menu.Items[sh.state.CompletionIdx.Peek()%n])
+										return true
+									}
 								}
 							}
 						}
-					}
-					if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
-						doSend()
-						return true
-					}
-					return false
-				}).
-				Label(inputLabel).
-				Style(s.Width(s.Fill))
+						if expanded {
+							if k.Key == ui.KeyEnter && k.Mods&ui.Cmd != 0 {
+								doSend()
+								return true
+							}
+							return false
+						}
+						if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
+							doSend()
+							return true
+						}
+						return false
+					}).
+					Label(inputLabel).
+					Style(s.Width(s.Fill))
+			})
 
 			// 底部工具行：未连接原生控制时保持单行紧凑；连接/加载中拆为「配置行 + 用量/操作行」防裁切。
 			renderProfile := func() {
@@ -187,6 +207,18 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 			}
 			renderActionButtons := func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					ui.Dynamic(func() {
+						expanded := sh.state.UX.ComposerExpanded.Get()
+						svg := iconMaximize
+						tip := "展开大输入框（Ctrl+Enter 发送）"
+						if expanded {
+							svg = iconRestore
+							tip = "收起输入框（Enter 发送）"
+						}
+						iconButton(svg, "切换大输入框", func() {
+							sh.state.UX.ComposerExpanded.Set(!sh.state.UX.ComposerExpanded.Peek())
+						}, s.TextColor(s.Palette.TextMuted)).Tooltip(tip)
+					})
 					sh.renderComposerVoiceControl()
 					if isMain {
 						ui.ButtonBase().

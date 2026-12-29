@@ -35,6 +35,7 @@ type runtimeWiring struct {
 	compareDiffSeq  atomic.Uint64
 	commitDetailSeq atomic.Uint64
 	searchSeq       atomic.Uint64
+	mentionFileSeq  atomic.Uint64
 	acceptSeq       atomic.Uint64
 	acceptLogSeq    atomic.Uint64
 	handoffListSeq  atomic.Uint64
@@ -61,6 +62,8 @@ func (w *runtimeWiring) resetInspectorForRepo(repo string) {
 	w.compareDiffSeq.Add(1)
 	w.commitDetailSeq.Add(1)
 	w.searchSeq.Add(1)
+	w.mentionFileSeq.Add(1)
+	w.st.ResetMentionFiles(repo)
 	w.st.Inspector.ResetForRepo(repo)
 }
 

@@ -29,6 +29,7 @@ func (w *runtimeWiring) actions() views.Actions {
 					}
 					w.st.SelectedRepo.Set(cp.Repo)
 					w.st.ProjectInfo.Set(&cp)
+					w.switchSessionDraft("")
 					w.st.ActiveSession.Set(nil)
 					w.resetPerSessionUI("main")
 					w.loadGraphAsync(cp.Repo)
@@ -49,6 +50,7 @@ func (w *runtimeWiring) actions() views.Actions {
 			pSeq := w.projectSeq.Add(1)
 			w.st.SelectedRepo.Set(repo)
 			w.st.ProjectInfo.Set(nil)
+			w.switchSessionDraft("")
 			w.st.ActiveSession.Set(nil)
 			w.resetPerSessionUI("main")
 			w.resetInspectorForRepo(repo)
@@ -105,6 +107,7 @@ func (w *runtimeWiring) actions() views.Actions {
 						}
 						w.st.SelectedRepo.Set(cp.Session.Repo)
 						w.st.SelectedProfile.Set(cp.Session.ProfileID)
+						w.switchSessionDraft(cp.Session.ID)
 						w.st.ActiveSession.Set(&cp)
 						w.resetPerSessionUI("main")
 						w.loadGraphAsync(cp.Session.Repo)
@@ -145,6 +148,7 @@ func (w *runtimeWiring) actions() views.Actions {
 					}
 					w.st.SelectedRepo.Set(cp.Session.Repo)
 					w.st.SelectedProfile.Set(cp.Session.ProfileID)
+					w.switchSessionDraft(cp.Session.ID)
 					w.st.ActiveSession.Set(&cp)
 					w.loadGraphAsync(cp.Session.Repo)
 					w.loadWTDiffAsync(cp.Session.Repo)
@@ -160,7 +164,10 @@ func (w *runtimeWiring) actions() views.Actions {
 				if err := w.ctrl.DeleteSession(sessionID); err != nil {
 					return
 				}
-				w.post(func() { w.st.Delivery.PruneSessionQuotes(sessionID) })
+				w.post(func() {
+					w.st.Delivery.PruneSessionQuotes(sessionID)
+					w.st.PruneSessionDraft(sessionID)
+				})
 				if seq, cleared := w.clearTargetIfMatch(sessionID); cleared {
 					w.post(func() {
 						if w.isCurrentSeq(seq) {
@@ -234,23 +241,9 @@ func (w *runtimeWiring) actions() views.Actions {
 			})
 		},
 		OnSendTrib: func(tribID, msg string) {
-			cur := w.st.ActiveSession.Peek()
-			if cur == nil {
-				return
+			if cur := w.st.ActiveSession.Peek(); cur != nil {
+				w.sendTributaryAsync(cur.Session.ID, tribID, msg)
 			}
-			sid := cur.Session.ID
-			laneKey := sid + ":" + tribID
-			w.st.SetTribSending(laneKey, true)
-			w.st.SetOptimisticTrib(laneKey, msg)
-			w.runAsync(func() {
-				defer w.post(func() {
-					w.st.SetTribSending(laneKey, false)
-					w.st.SetOptimisticTrib(laneKey, "")
-				})
-				_, _ = w.ctrl.SendTributaryMessage(app.SendTributaryMessageRequest{
-					SessionID: sid, TributaryID: tribID, Message: msg,
-				})
-			})
 		},
 		OnCancelTrib: func(tribID string) {
 			if cur := w.st.ActiveSession.Peek(); cur != nil {
@@ -326,5 +319,6 @@ func (w *runtimeWiring) actions() views.Actions {
 		DeliveryActions:  w.deliveryActions(),
 		AdminActions:     w.adminActions(),
 		ControlsActions:  w.controlsActions(),
+		UXActions:        w.uxActions(),
 	}
 }

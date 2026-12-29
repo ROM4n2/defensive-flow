@@ -3,6 +3,7 @@ package views
 import (
 	"strings"
 
+	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
 	"github.com/ROM4n2/defensive-flow/internal/app"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -15,6 +16,14 @@ func (sh *WorkbenchShell) renderProjectTree() {
 		closed := sh.state.ClosedGroups.Get()
 		activeSess := sh.state.ActiveSession.Get()
 		selectedRepo := sh.state.SelectedRepo.Get()
+		snap := sh.state.Snapshot.Get()
+		pendingPerms := sh.state.Controls.PendingPermissions.Get()
+		mainSending := sh.state.MainSending.Get()
+		tribSending := sh.state.TribSending.Get()
+		streams := sh.state.Streams.Get()
+		query := sh.state.UX.SidebarQuery.Get()
+		filterIdx := sh.state.UX.SidebarFilter.Get()
+
 		activeID := ""
 		if activeSess != nil {
 			activeID = activeSess.Session.ID
@@ -29,17 +38,29 @@ func (sh *WorkbenchShell) renderProjectTree() {
 			return
 		}
 
-		for _, group := range projects {
-			g := group
-			isOpen := !closed[g.Repo]
+		attentionOf := func(sid string) controller.SessionAttention {
+			return controller.ComputeSessionAttention(sid, activeSess, snap, pendingPerms, mainSending, tribSending, streams)
+		}
+		filtered := controller.FilterProjectSessions(projects, sessions, query, filterIdx, attentionOf)
+		if len(filtered) == 0 {
+			ui.Text("没有匹配的项目或对话").Style(
+				s.FontSize(12),
+				s.TextColor(s.Palette.TextMuted),
+				s.Padding(8, 4),
+			)
+			return
+		}
+
+		for _, fg := range filtered {
+			g := fg.Group
+			isOpen := !closed[g.Repo] || strings.TrimSpace(query) != "" || filterIdx != 0
 			isProjSelected := activeID == "" && strings.EqualFold(selectedRepo, g.Repo)
-			projSessions := filterSessionsByRepo(sessions, g.Repo)
 			name := g.RepoName
 			if name == "" {
 				name = baseRepoName(g.Repo)
 			}
 
-			sh.renderProjectGroup(g, name, isOpen, isProjSelected, projSessions, activeID)
+			sh.renderProjectGroup(g, name, isOpen, isProjSelected, fg.Sessions, activeID, attentionOf)
 		}
 	})
 }
@@ -51,6 +72,7 @@ func (sh *WorkbenchShell) renderProjectGroup(
 	isProjSelected bool,
 	projSessions []app.SessionSummary,
 	activeID string,
+	attentionOf func(sessionID string) controller.SessionAttention,
 ) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 		rowBg := s.Color{}
@@ -136,12 +158,12 @@ func (sh *WorkbenchShell) renderProjectGroup(
 		}
 		for _, sess := range projSessions {
 			item := sess
-			sh.renderSessionRow(item, activeID == item.ID)
+			sh.renderSessionRow(item, activeID == item.ID, attentionOf(item.ID))
 		}
 	})
 }
 
-func (sh *WorkbenchShell) renderSessionRow(sess app.SessionSummary, isActive bool) {
+func (sh *WorkbenchShell) renderSessionRow(sess app.SessionSummary, isActive bool, att controller.SessionAttention) {
 	title := sess.Title
 	if title == "" {
 		title = "新对话"
@@ -179,7 +201,21 @@ func (sh *WorkbenchShell) renderSessionRow(sess app.SessionSummary, isActive boo
 			}).
 			Style(s.Grow(1), s.Cursor(s.CursorPointer), s.Gap(1)).
 			Children(func() {
-				ui.Text(title).Style(s.FontSize(12), s.FontWeight(titleWeight), s.MaxLines(1), s.TextColor(titleColor))
+				ui.Row().Style(s.Gap(5), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+					ui.Text(title).Style(s.FontSize(12), s.FontWeight(titleWeight), s.MaxLines(1), s.TextColor(titleColor), s.Grow(1))
+					switch att {
+					case controller.AttentionNeedsInput:
+						ui.Badge("待处理").Style(
+							s.Background(Semantic.WarningSoft), s.TextColor(Semantic.WarningText),
+							s.BorderWidth(1), s.BorderColor(Semantic.WarningBorder), s.NoShrink(true),
+						)
+					case controller.AttentionWorking:
+						ui.Badge("运行中").Style(
+							s.Background(Semantic.AccentSoft), s.TextColor(Semantic.Accent),
+							s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder), s.NoShrink(true),
+						)
+					}
+				})
 				ui.Text(meta).Style(s.FontSize(10), s.MaxLines(1), s.TextColor(s.Palette.TextMuted))
 			})
 		ui.Row().Style(s.Align(s.Center), styleGroupActions).Children(func() {

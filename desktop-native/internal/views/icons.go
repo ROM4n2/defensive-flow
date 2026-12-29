@@ -49,6 +49,8 @@ var (
 	iconSend            = parseStrokeIcon(`<line x1="2.5" y1="8" x2="13.5" y2="8"/><polyline points="9 3.5 13.5 8 9 12.5"/>`)
 	iconStop            = parseStrokeIcon(`<rect x="4" y="4" width="8" height="8" rx="1"/>`)
 	iconMic             = parseStrokeIcon(`<rect x="5.5" y="2" width="5" height="7.5" rx="2.5"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0"/><line x1="8" y1="12" x2="8" y2="14.5"/><line x1="5.5" y1="14.5" x2="10.5" y2="14.5"/>`)
+	iconArrowDown       = parseStrokeIcon(`<line x1="8" y1="3" x2="8" y2="13"/><polyline points="4 9 8 13 12 9"/>`)
+	iconEdit            = parseStrokeIcon(`<path d="M11.5 2.5l2 2-7.5 7.5-2.5.5.5-2.5z"/>`)
 )
 
 func allIcons() []namedIcon {
@@ -82,6 +84,8 @@ func allIcons() []namedIcon {
 		{"send", iconSend},
 		{"stop", iconStop},
 		{"mic", iconMic},
+		{"arrowDown", iconArrowDown},
+		{"edit", iconEdit},
 	}
 }
 

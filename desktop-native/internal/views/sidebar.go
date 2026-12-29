@@ -145,6 +145,7 @@ func (sh *WorkbenchShell) renderSidebar() {
 					})
 				})
 
+				sh.renderSidebarFilterBar()
 				sh.renderProjectTree()
 			})
 		})
