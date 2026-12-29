@@ -72,8 +72,12 @@
 - [x] **Windows 真窗 HITL — IME**：`FLOW-D1 / #19` 选型期 Tier-A 实窗通过（中文组合态、候选窗、提交/取消）。
 - [x] **Windows 真窗 HITL — OLE 粘贴**：`FLOW-D1 / #19` 选型期 Tier-A 实窗通过。
 - [x] **Windows 真窗 HITL — DPI**：`FLOW-D1 / #19` 选型期 `100%`/`150%` 实窗核对通过（跨屏持续留意上游 `#4234`）。
-- [ ] **Windows 真窗 HITL — 关闭取消**：留待后续 UI 精修波次按真实活动子进程专项复核（单测与 `close_guard.go` 已覆盖）。
-- [ ] **Windows 真窗 HITL — 断线重同步**：留待后续 UI 精修波次按真实会话专项复核（控制器单测已覆盖）。
-- [ ] **Windows 真窗 HITL — 安全不变量**：留待后续 UI 精修波次按真实候选专项复核（单测与 `--self-test` 已覆盖）。
+- [ ] **Windows 真窗 HITL — 关闭取消**：推迟至真实使用时验证（单测与 `close_guard.go` 已覆盖）。
+- [ ] **Windows 真窗 HITL — 断线重同步**：推迟至真实使用时验证（控制器单测已覆盖）。
+- [ ] **Windows 真窗 HITL — 安全不变量**：推迟至真实使用时验证（单测与 `--self-test` 已覆盖）。
 - [x] 自动化护栏：`go test -race ./...`（`len(tt.Untracked()) == 0`、`len(tt.OwnedWrites()) == 0`）与 `dfs-cli run` 全绿。
 - [x] Zero-Patch Gate 复核：`desktop-native/go.mod` 无任何指向 MyGo 的 `replace`，`internal/arch_test.go` 规则 9 守护 Wails/React 退场不回归。
+
+## 后续演进：ADR-0015 原生 Agent 外壳（进行中）
+
+- [x] 上下文用量指示器（`internal/views/context_usage.go`：基于最新 `usage_update`、`50%/75%/90%` 三档着色、缺失显示 `上下文 未知`；headless `ui.NewTester` 已验证，三 Agent 真实窗口轮次推送待实测）。

@@ -37,6 +37,7 @@ func syncSettingsDraftFromPersisted(admin *AdminState) {
 	if ws == nil {
 		admin.SettingsDispatchMode.Set(0)
 		admin.SettingsThemeMode.Set(0)
+		admin.SettingsMainReadOnly.Set(false)
 		return
 	}
 	dispatchIdx := 0
@@ -51,6 +52,7 @@ func syncSettingsDraftFromPersisted(admin *AdminState) {
 	}
 	admin.SettingsDispatchMode.Set(dispatchIdx)
 	admin.SettingsThemeMode.Set(themeIdx)
+	admin.SettingsMainReadOnly.Set(ws.ExperimentalMainReadOnly)
 }
 
 func (sh *WorkbenchShell) renderSettingsModal() {
@@ -101,6 +103,13 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 						}
 						ui.Text(desc).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 					})
+				})
+
+				ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(12), s.Gap(6)).Children(func() {
+					ui.Text("主河道只读 / 计划模式（试验）").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+					ui.Checkbox(admin.SettingsMainReadOnly, "启用主河道只读 / 计划模式（试验）").Label("主河道只读试验开关")
+					ui.Text("默认关闭：主河道作为原生 Agent 外壳，依赖交互式权限审批与 Working-Tree Diff 兜底。开启后恢复只读策略并尝试切到 plan/ask 模式（部分 Agent 可能不支持）。").
+						Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 				})
 
 				ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(12), s.Gap(6)).Children(func() {
@@ -168,8 +177,13 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 					dispatchMode = app.BranchDispatchConfirm
 				}
 				themeMode := themeModeFromIndex(admin.SettingsThemeMode.Peek())
+				mainRO := admin.SettingsMainReadOnly.Peek()
 				if sh.actions.OnSaveSettings != nil {
-					sh.actions.OnSaveSettings(app.UpdateSettingsRequest{BranchDispatchMode: &dispatchMode, ThemeMode: &themeMode})
+					sh.actions.OnSaveSettings(app.UpdateSettingsRequest{
+						BranchDispatchMode:       &dispatchMode,
+						ThemeMode:                &themeMode,
+						ExperimentalMainReadOnly: &mainRO,
+					})
 				}
 			}).Style(stylePrimaryBtn, s.Padding(6, 16), s.FontSize(12))
 		})

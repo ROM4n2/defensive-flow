@@ -589,17 +589,26 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 	if switchingProfile {
 		resumeID = ""
 	}
+	mainPerm := s.mainRiverPermission()
+	var prompter executor.PermissionPrompter
+	if mainPerm == executor.PermNativeShell && s.permHub != nil {
+		prompter = func(pctx context.Context, p workflow.PermissionPrompt) (workflow.PermissionDecision, error) {
+			return s.permHub.Request(pctx, rec.ID, "main", p)
+		}
+	}
 	beforeDirty := snapshotWorkingTree(ctx, s.workspaces, rec.Repo)
 	res, invErr := s.sessions.Prompt(ctx, executor.SessionTurnRequest{
-		SessionKey: rec.ID,
-		Role:       workflow.RolePlanner,
-		Profile:    prof,
-		WorkDir:    rec.Repo,
-		Permission: executor.PermReadOnly,
-		Prompt:     prompt,
-		OnEvent:    onEvent,
-		ResumeID:   resumeID,
-		MCPServers: mcpServers,
+		SessionKey:         rec.ID,
+		Role:               workflow.RolePlanner,
+		Profile:            prof,
+		WorkDir:            rec.Repo,
+		Permission:         mainPerm,
+		Prompt:             prompt,
+		OnEvent:            onEvent,
+		OnControls:         s.controlsCallback(rec.ID, "main"),
+		PermissionPrompter: prompter,
+		ResumeID:           resumeID,
+		MCPServers:         mcpServers,
 	})
 	afterDirty := snapshotWorkingTree(context.WithoutCancel(ctx), s.workspaces, rec.Repo)
 	unexpectedDirty := diffWorkingTreeSnapshots(beforeDirty, afterDirty)

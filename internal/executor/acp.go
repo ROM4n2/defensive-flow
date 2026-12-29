@@ -39,7 +39,7 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 	if err := PreflightStrictGuard(req); err != nil {
 		return InvokeResult{}, err
 	}
-	bin, err := resolveCommandPath(req.Profile.Command)
+	bin, fullArgs, err := resolveACPInvocation(req.Profile)
 	if err != nil {
 		return InvokeResult{}, fmt.Errorf("acp resolve %s: %w", req.Profile.Command, err)
 	}
@@ -57,7 +57,7 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 	}
 	p, err := d.starter.Start(ctx, proc.Spec{
 		Path:           bin,
-		Args:           req.Profile.Args,
+		Args:           fullArgs,
 		Dir:            absWork,
 		Env:            env,
 		IdleTimeout:    req.IdleTimeout,
@@ -160,7 +160,7 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 		ClientCapabilities: acp.ClientCapabilities{
 			Fs: acp.FileSystemCapabilities{
 				ReadTextFile:  true,
-				WriteTextFile: perm == PermWorktreeWrite,
+				WriteTextFile: perm == PermWorktreeWrite || perm == PermNativeShell,
 			},
 			Terminal: false,
 		},
@@ -276,6 +276,10 @@ type acpClient struct {
 	pendingSince   time.Time
 	toolEvents     atomic.Int64
 	deniedRequests atomic.Int64
+
+	controlsMu sync.Mutex
+	controls   workflow.SessionControlsSnapshot
+	onControls func(workflow.SessionControlsSnapshot)
 }
 
 func (c *acpClient) beginTurn(req InvokeRequest, writeDiag func([]byte)) {
@@ -503,6 +507,7 @@ func (c *acpClient) SessionUpdate(_ context.Context, params acp.SessionNotificat
 			Status: status,
 		})
 	}
+	c.handleControlsUpdate(params.Update)
 	return nil
 }
 
@@ -539,6 +544,11 @@ func (c *acpClient) RequestPermission(ctx context.Context, params acp.RequestPer
 	c.proc.TouchActivity()
 	req := c.currentReq()
 	g := c.currentGuard()
+	if g == nil && req.Permission == PermNativeShell {
+		if resp, handled, hErr := c.handleInteractivePermission(ctx, req, params); handled {
+			return resp, hErr
+		}
+	}
 	var (
 		allow  bool
 		reason string
@@ -733,10 +743,10 @@ func (c *acpClient) WriteTextFile(ctx context.Context, params acp.WriteTextFileR
 			return acp.WriteTextFileResponse{}, fmt.Errorf("write denied: %w", eval.Err)
 		}
 		askApproved = eval.ApprovalRef != ""
-	} else if req.effectivePermission() != PermWorktreeWrite {
+	} else if perm := req.effectivePermission(); perm != PermWorktreeWrite && perm != PermNativeShell {
 		c.flushPending()
 		c.deniedRequests.Add(1)
-		c.writeDiagSafe([]byte(fmt.Sprintf("[dfs-flow] denied write_text_file in read_only mode: %s\n", params.Path)))
+		c.writeDiagSafe([]byte(fmt.Sprintf("[dfs-flow] denied write_text_file in %s mode: %s\n", perm, params.Path)))
 		return acp.WriteTextFileResponse{}, errors.New("write denied: read-only role")
 	}
 	// 仅在人工 Ask 显式放行例外路径时跳过 AllowedScope 纵深校验；常规路径与所有情况均校验 worktree 逃逸、.git 与 symlink。

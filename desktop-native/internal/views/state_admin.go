@@ -52,6 +52,7 @@ type AdminState struct {
 	Settings             *ui.Signal[*app.WorkbenchSettings]
 	SettingsDispatchMode *ui.Signal[int]
 	SettingsThemeMode    *ui.Signal[int]
+	SettingsMainReadOnly *ui.Signal[bool]
 	SettingsSaving       *ui.Signal[bool]
 	SettingsCustomDir    *ui.Signal[string]
 	Extensions           *ui.Signal[app.ExtensionCatalog]
@@ -94,6 +95,7 @@ func NewAdminState() *AdminState {
 		Settings:             ui.NewSignalFunc[*app.WorkbenchSettings](nil, nil),
 		SettingsDispatchMode: ui.NewSignal(0),
 		SettingsThemeMode:    ui.NewSignal(0),
+		SettingsMainReadOnly: ui.NewSignal(false),
 		SettingsSaving:       ui.NewSignal(false),
 		SettingsCustomDir:    ui.NewSignal(""),
 		Extensions:           ui.NewSignalFunc(app.ExtensionCatalog{}, nil),

@@ -2,6 +2,7 @@
 /dist/
 /runs/
 desktop-native/dist/
+/tools/acp-adapters/node_modules/
 
 # 本地凭据
 .env

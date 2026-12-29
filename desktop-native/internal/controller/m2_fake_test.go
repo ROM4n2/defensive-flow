@@ -196,3 +196,35 @@ func (f *fakeBackend) ExportDiagLog(destPath string) (app.DiagLogExportResult, e
 	}
 	return app.DiagLogExportResult{}, nil
 }
+
+func (f *fakeBackend) WarmSessionControls(context.Context, string, string, string) (workflow.SessionControlsSnapshot, error) {
+	return workflow.SessionControlsSnapshot{}, nil
+}
+
+func (f *fakeBackend) GetSessionControls(string, string) workflow.SessionControlsSnapshot {
+	return workflow.SessionControlsSnapshot{}
+}
+
+func (f *fakeBackend) SetSessionConfigOption(context.Context, string, string, string, string) (workflow.SessionControlsSnapshot, error) {
+	return workflow.SessionControlsSnapshot{}, nil
+}
+
+func (f *fakeBackend) SetSessionMode(context.Context, string, string, string) (workflow.SessionControlsSnapshot, error) {
+	return workflow.SessionControlsSnapshot{}, nil
+}
+
+func (f *fakeBackend) SubscribeSessionControls(string, string) (<-chan workflow.SessionControlsSnapshot, func()) {
+	ch := make(chan workflow.SessionControlsSnapshot)
+	close(ch)
+	return ch, func() {}
+}
+
+func (f *fakeBackend) ListPendingPermissions(string) []workflow.PermissionPrompt { return nil }
+
+func (f *fakeBackend) RespondPermission(string, string, bool) error { return nil }
+
+func (f *fakeBackend) SubscribePermissionPrompts(string) (<-chan []workflow.PermissionPrompt, func()) {
+	ch := make(chan []workflow.PermissionPrompt)
+	close(ch)
+	return ch, func() {}
+}

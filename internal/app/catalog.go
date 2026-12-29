@@ -33,22 +33,25 @@ type RunIndex struct {
 	SchemaVersion      int            `json:"schema_version"`
 	DefaultRunsDir     string         `json:"default_runs_dir,omitempty"`
 	ScanRoots          []string       `json:"scan_roots,omitempty"`
-	BranchDispatchMode string         `json:"branch_dispatch_mode,omitempty"`
-	ThemeMode          string         `json:"theme_mode,omitempty"`
-	Projects           []ProjectEntry `json:"projects,omitempty"`
+	BranchDispatchMode       string         `json:"branch_dispatch_mode,omitempty"`
+	ThemeMode                string         `json:"theme_mode,omitempty"`
+	ExperimentalMainReadOnly bool           `json:"experimental_main_read_only,omitempty"`
+	Projects                 []ProjectEntry `json:"projects,omitempty"`
 }
 
 // WorkbenchSettings 返回给前端与 CLI 的工作台偏好视图。
 type WorkbenchSettings struct {
-	BranchDispatchMode string `json:"branch_dispatch_mode"`
-	ThemeMode          string `json:"theme_mode"`
-	IndexPath          string `json:"index_path,omitempty"`
+	BranchDispatchMode       string `json:"branch_dispatch_mode"`
+	ThemeMode                string `json:"theme_mode"`
+	ExperimentalMainReadOnly bool   `json:"experimental_main_read_only,omitempty"`
+	IndexPath                string `json:"index_path,omitempty"`
 }
 
 // UpdateSettingsRequest 更新工作台偏好设置（指针 nil 表示不修改）。
 type UpdateSettingsRequest struct {
-	BranchDispatchMode *string `json:"branch_dispatch_mode,omitempty"`
-	ThemeMode          *string `json:"theme_mode,omitempty"`
+	BranchDispatchMode       *string `json:"branch_dispatch_mode,omitempty"`
+	ThemeMode                *string `json:"theme_mode,omitempty"`
+	ExperimentalMainReadOnly *bool   `json:"experimental_main_read_only,omitempty"`
 }
 
 // ProjectGroup 按源仓库路径聚合项目元信息，直接支撑左侧栏 Project -> Session 树状视图。
@@ -146,9 +149,10 @@ func (s *Service) buildSettings(idx RunIndex) WorkbenchSettings {
 		themeMode = ThemeSystem
 	}
 	return WorkbenchSettings{
-		BranchDispatchMode: mode,
-		ThemeMode:          themeMode,
-		IndexPath:          s.indexStore.Path(),
+		BranchDispatchMode:       mode,
+		ThemeMode:                themeMode,
+		ExperimentalMainReadOnly: idx.ExperimentalMainReadOnly,
+		IndexPath:                s.indexStore.Path(),
 	}
 }
 
@@ -186,6 +190,9 @@ func (s *Service) UpdateSettings(req UpdateSettingsRequest) (WorkbenchSettings, 
 			return WorkbenchSettings{}, appErr("input", "无效的主题模式（仅支持 system / light / dark）", tm, "", false)
 		}
 		idx.ThemeMode = tm
+	}
+	if req.ExperimentalMainReadOnly != nil {
+		idx.ExperimentalMainReadOnly = *req.ExperimentalMainReadOnly
 	}
 	if err := s.indexStore.Save(idx); err != nil {
 		return WorkbenchSettings{}, err

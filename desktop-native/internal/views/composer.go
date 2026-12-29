@@ -35,16 +35,22 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 		sh.state.CompletionDismissed.Set(false)
 		sh.state.CompletionIdx.Set(0)
 		if item.Command != "" {
-			switch item.ID {
-			case "branch":
-				draftSig.Set("")
-				openBranchDrawer()
-			case "verify":
-				draftSig.Set("")
-				sh.triggerVerify(activeLane)
-			case "clear":
-				draftSig.Set("")
+			nextDraft, isBuiltin := controller.ApplySlashCompletion(draftSig.Peek(), item)
+			if isBuiltin {
+				switch item.ID {
+				case "branch":
+					draftSig.Set("")
+					openBranchDrawer()
+				case "verify":
+					draftSig.Set("")
+					sh.triggerVerify(activeLane)
+				case "clear":
+					draftSig.Set("")
+				}
+				return
 			}
+			draftSig.Set(nextDraft)
+			sh.state.CompletionDismissed.Set(true)
 			return
 		}
 		draftSig.Set(controller.ApplyMentionCompletion(draftSig.Peek(), item.TributaryID))
@@ -122,7 +128,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 						return false
 					}
 					if !sh.state.CompletionDismissed.Peek() {
-						if menu := controller.ResolveCompletion(mode, draftSig.Peek(), sh.currentTributariesPeek(sessionID)); menu != nil && len(menu.Items) > 0 {
+						if menu := controller.ResolveCompletion(mode, draftSig.Peek(), sh.currentTributariesPeek(sessionID), sh.state.Controls.Snapshot.Peek().Commands...); menu != nil && len(menu.Items) > 0 {
 							n := len(menu.Items)
 							switch k.Key {
 							case ui.KeyDown:
@@ -174,7 +180,16 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 							sending := sh.state.MainSending.Get()[sessionID]
 							ui.Text("协调者").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 							ui.Select(sh.state.SelectedProfile, coordOpts).Disabled(sending).Label("协调者模型")
+							ui.Watch(sh.state.SelectedProfile.Get, func(next, prev string) {
+								if next == "" || next == prev {
+									return
+								}
+								if sh.actions.OnSelectProfile != nil {
+									sh.actions.OnSelectProfile(next)
+								}
+							})
 						})
+						sh.renderComposerControls(sessionID, activeLane)
 						ui.ButtonBase().
 							Label("开启新支流").
 							OnClick(func() {
@@ -188,6 +203,8 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 								ui.Icon(iconGitBranch).Style(s.Width(12), s.Height(12), s.TextColor(Semantic.Accent))
 								ui.Text("开启新支流").Style(s.FontSize(11), s.TextColor(s.Palette.Text))
 							})
+					} else {
+						sh.renderComposerControls(sessionID, activeLane)
 					}
 				})
 

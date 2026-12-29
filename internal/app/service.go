@@ -34,8 +34,10 @@ type Service struct {
 	terminal       TerminalPort
 	detectors      []RepoDetector
 	extensions     *WorkbenchExtensionRegistry
-	hooks          []LifecycleHook
+	hooks                 []LifecycleHook
 	stateBus              *stateEventBus
+	controlsBus           *controlsEventBus
+	permHub               *permissionApprovalHub
 	now                   func() time.Time
 	diffTimeout           time.Duration
 	handoffSaveCheckpoint func(tribDir string, cp workflow.AttemptCheckpoint) error
@@ -125,6 +127,8 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 		extensions:     extensions,
 		hooks:          deps.Hooks,
 		stateBus:       newStateEventBus(),
+		controlsBus:    newControlsEventBus(),
+		permHub:        newPermissionApprovalHub(),
 		now:            func() time.Time { return time.Now().UTC() },
 		diffTimeout:    defaultDiffTimeout,
 	}

@@ -36,7 +36,9 @@ type ControllerCallbacks struct {
 	OnTributaryUpdated func(app.TributaryView)
 	OnLaneStream       func(laneKey string, state LaneStreamState)
 	OnSnapshot         func(workflow.SessionSnapshot)
-	OnError            func(*app.AppError)
+	OnControlsUpdated    func(sessionID, laneID string, snap workflow.SessionControlsSnapshot)
+	OnPermissionsUpdated func(sessionID string, prompts []workflow.PermissionPrompt)
+	OnError              func(*app.AppError)
 	OnNotice           func(string)
 	PickDirectory      func(title string) (string, error)
 	PickEnvelopeFile   func(title string) (string, error)
@@ -55,6 +57,10 @@ type WorkbenchController struct {
 	closeOnce        sync.Once
 	wg               sync.WaitGroup
 	stateSubs        map[string]func()
+	controlsKey      string
+	controlsStop     func()
+	permSessionID    string
+	permStop         func()
 	snapshots        map[string]workflow.SessionSnapshot
 	resyncInFlight   map[string]bool
 	proposalInFlight map[string]bool
@@ -115,6 +121,8 @@ func (c *WorkbenchController) Close() {
 		c.closed = true
 		c.mu.Unlock()
 		stops := c.stopAllStateSubscriptions()
+		c.stopControlsSubscription()
+		c.stopPermissionSubscription()
 		close(c.stopCh)
 		c.cancel()
 		c.steps.CancelAll()

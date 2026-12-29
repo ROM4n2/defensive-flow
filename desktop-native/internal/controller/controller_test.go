@@ -284,4 +284,24 @@ func TestResolveCompletionAndApplyMention(t *testing.T) {
 	if got := ApplyMentionCompletion("请结合 @au", "t-auth"); got != "请结合 @t-auth " {
 		t.Fatalf("ApplyMentionCompletion=%q want %q", got, "请结合 @t-auth ")
 	}
+
+	agentCmds := []workflow.SlashCommand{
+		{Name: "review", Description: "review diff", InputHint: "ref", Source: "agent"},
+		{Name: "branch", Description: "duplicate builtin", Source: "agent"},
+		{Name: "compact", Description: "compress context", Source: "agent"},
+	}
+	merged := ResolveCompletion("main", "/", tribs, agentCmds...)
+	if merged == nil || len(merged.Items) != 5 {
+		t.Fatalf("expected 3 builtin + 2 deduped agent cmds, got %+v", merged)
+	}
+	mid := ResolveCompletion("main", "请帮我 /rev", tribs, agentCmds...)
+	if mid == nil || len(mid.Items) != 1 || mid.Items[0].Source != "agent" || mid.Items[0].InputHint != "ref" {
+		t.Fatalf("expected mid-sentence native slash completion, got %+v", mid)
+	}
+	if next, isBuiltin := ApplySlashCompletion("请帮我 /rev", mid.Items[0]); isBuiltin || next != "请帮我 /review " {
+		t.Fatalf("ApplySlashCompletion agent=%q builtin=%v", next, isBuiltin)
+	}
+	if _, isBuiltin := ApplySlashCompletion("/branch", merged.Items[0]); !isBuiltin {
+		t.Fatalf("expected builtin flag for /branch")
+	}
 }

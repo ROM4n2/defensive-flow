@@ -193,6 +193,8 @@ func evaluatePermissionForRole(req InvokeRequest, tc acp.ToolCallUpdate, extraRe
 		default:
 			return false, fmt.Sprintf("worktree_write role denies tool kind %q (fail-closed)", kind)
 		}
+	case PermNativeShell:
+		return false, "native_shell requires interactive prompter"
 	default:
 		return false, fmt.Sprintf("unknown permission mode %q", perm)
 	}

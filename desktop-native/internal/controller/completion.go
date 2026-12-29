@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/ROM4n2/defensive-flow/internal/app"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
 // CompletionKind 标识输入框补全弹层的触发类型。
@@ -23,6 +24,8 @@ type CompletionItem struct {
 	Label       string
 	Description string
 	Command     string
+	InputHint   string
+	Source      string
 	TributaryID string
 }
 
@@ -35,23 +38,45 @@ type CompletionMenu struct {
 var (
 	mentionPattern = regexp.MustCompile(`(?:^|\s)@([^\s]*)$`)
 	mentionReplace = regexp.MustCompile(`@([^\s]*)$`)
+	slashPattern   = regexp.MustCompile(`(?:^|[\s\p{Z}])/([^\s]*)$`)
+	slashReplace   = regexp.MustCompile(`/([^\s]*)$`)
 
 	slashCommands = []CompletionItem{
-		{ID: "branch", Label: "/branch", Description: "开启并行隔离支流（不阻塞主河道）", Command: "/branch"},
-		{ID: "verify", Label: "/verify", Description: "在当前支流运行验证命令", Command: "/verify"},
-		{ID: "clear", Label: "/clear", Description: "清空当前输入框", Command: "/clear"},
+		{ID: "branch", Label: "/branch", Description: "开启并行隔离支流（不阻塞主河道）", Command: "/branch", Source: "builtin"},
+		{ID: "verify", Label: "/verify", Description: "在当前支流运行验证命令", Command: "/verify", Source: "builtin"},
+		{ID: "clear", Label: "/clear", Description: "清空当前输入框", Command: "/clear", Source: "builtin"},
 	}
 )
 
-// ResolveCompletion 为主河道与支流输入框计算 / 指令与 @ 支流补全候选（纯函数）。
-func ResolveCompletion(mode, draft string, tributaries []app.TributarySummary) *CompletionMenu {
-	if strings.HasPrefix(draft, "/") && !strings.ContainsAny(draft, " \t\n\r") {
-		q := strings.ToLower(strings.TrimPrefix(draft, "/"))
+// ResolveCompletion 为主河道与支流输入框计算 / 指令（内置 + Agent 原生）与 @ 支流补全候选（纯函数）。
+func ResolveCompletion(mode, draft string, tributaries []app.TributarySummary, agentCommands ...workflow.SlashCommand) *CompletionMenu {
+	if match := slashPattern.FindStringSubmatch(draft); len(match) >= 2 {
+		q := strings.ToLower(match[1])
+		seen := make(map[string]bool, len(slashCommands)+len(agentCommands))
 		var items []CompletionItem
 		for _, cmd := range slashCommands {
 			name := strings.TrimPrefix(cmd.Command, "/")
 			if strings.HasPrefix(name, q) || strings.Contains(strings.ToLower(cmd.Description), q) {
+				seen[name] = true
 				items = append(items, cmd)
+			}
+		}
+		for _, cmd := range agentCommands {
+			name := strings.TrimSpace(strings.TrimPrefix(cmd.Name, "/"))
+			if name == "" || seen[name] {
+				continue
+			}
+			lowName := strings.ToLower(name)
+			if q == "" || strings.Contains(lowName, q) || strings.Contains(strings.ToLower(cmd.Description), q) {
+				seen[name] = true
+				items = append(items, CompletionItem{
+					ID:          "agent:" + name,
+					Label:       "/" + name,
+					Description: strings.Join(strings.Fields(cmd.Description), " "),
+					Command:     "/" + name,
+					InputHint:   cmd.InputHint,
+					Source:      "agent",
+				})
 			}
 		}
 		if len(items) > 0 {
@@ -83,6 +108,22 @@ func ResolveCompletion(mode, draft string, tributaries []app.TributarySummary) *
 		return nil
 	}
 	return &CompletionMenu{Kind: CompletionMention, Items: items}
+}
+
+// ApplySlashCompletion 处理斜杠补全选中项：内置命令返回 isBuiltin=true，Agent 原生命令替换末尾查询词。
+func ApplySlashCompletion(draft string, item CompletionItem) (nextDraft string, isBuiltin bool) {
+	if item.Source == "builtin" || (item.Source == "" && item.Command != "") {
+		return "", true
+	}
+	cmd := item.Command
+	if cmd == "" {
+		cmd = item.Label
+	}
+	cmd = "/" + strings.TrimPrefix(strings.TrimSpace(cmd), "/")
+	if slashPattern.MatchString(draft) {
+		return slashReplace.ReplaceAllString(draft, cmd+" "), false
+	}
+	return cmd + " ", false
 }
 
 // ApplyMentionCompletion 将草稿末尾的 @ 查询替换为 @<tributaryID> 并保留前文。

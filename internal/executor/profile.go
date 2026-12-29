@@ -29,6 +29,7 @@ type PermissionMode string
 
 const (
 	PermReadOnly      PermissionMode = "read_only"
+	PermNativeShell   PermissionMode = "native_shell"
 	PermWorktreeWrite PermissionMode = "worktree_write"
 )
 
@@ -74,9 +75,10 @@ type InvokeRequest struct {
 	CeilingTimeout time.Duration
 	BaseSHA        string
 	CandidateSHA   string
-	SessionID      string
-	PersistSession bool
-	Guard          *StrictGuardConfig
+	SessionID          string
+	PersistSession     bool
+	Guard              *StrictGuardConfig
+	PermissionPrompter PermissionPrompter
 }
 
 func (r InvokeRequest) effectivePermission() PermissionMode {
@@ -142,6 +144,14 @@ func DefaultProfiles() []AgentProfile {
 			Driver:   "acp",
 			Command:  "opencode",
 			Args:     []string{"acp", "--pure"},
+			Roles:    slices.Clone(allRoles),
+		},
+		{
+			ID:       "codex-acp",
+			Label:    "Codex (ACP)",
+			Protocol: ProtocolACP,
+			Driver:   "acp",
+			Command:  "codex-acp",
 			Roles:    slices.Clone(allRoles),
 		},
 		{
@@ -334,6 +344,10 @@ func (r *ProfileRegistry) Probe(ctx context.Context) []AgentAvailability {
 }
 
 func resolveProfileCommand(p AgentProfile) (string, error) {
+	if p.Protocol == ProtocolACP || p.Driver == "acp" {
+		bin, _, err := resolveACPInvocation(p)
+		return bin, err
+	}
 	switch p.Driver {
 	case "claude":
 		return claudeBinary(p.Command)

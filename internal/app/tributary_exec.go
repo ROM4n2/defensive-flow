@@ -332,6 +332,7 @@ func (s *Service) executeTributaryTurn(
 		Permission:  executor.PermWorktreeWrite,
 		Prompt:      prompt,
 		OnEvent:     onEvent,
+		OnControls:  s.controlsCallback(mainRec.ID, trib.ID),
 		OnLifecycle: func(ev workflow.LifecycleEvent) {
 			s.RecordTributaryLifecycle(mainRec.ID, trib.ID, ev)
 		},

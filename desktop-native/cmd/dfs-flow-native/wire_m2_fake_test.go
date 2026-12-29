@@ -142,3 +142,35 @@ func (f *wireFakeBackend) ReadDiagLog(app.DiagLogReadRequest) (app.DiagLogView, 
 func (f *wireFakeBackend) ExportDiagLog(string) (app.DiagLogExportResult, error) {
 	return app.DiagLogExportResult{}, nil
 }
+
+func (f *wireFakeBackend) WarmSessionControls(context.Context, string, string, string) (workflow.SessionControlsSnapshot, error) {
+	return workflow.SessionControlsSnapshot{}, nil
+}
+
+func (f *wireFakeBackend) GetSessionControls(string, string) workflow.SessionControlsSnapshot {
+	return workflow.SessionControlsSnapshot{}
+}
+
+func (f *wireFakeBackend) SetSessionConfigOption(context.Context, string, string, string, string) (workflow.SessionControlsSnapshot, error) {
+	return workflow.SessionControlsSnapshot{}, nil
+}
+
+func (f *wireFakeBackend) SetSessionMode(context.Context, string, string, string) (workflow.SessionControlsSnapshot, error) {
+	return workflow.SessionControlsSnapshot{}, nil
+}
+
+func (f *wireFakeBackend) SubscribeSessionControls(string, string) (<-chan workflow.SessionControlsSnapshot, func()) {
+	ch := make(chan workflow.SessionControlsSnapshot)
+	close(ch)
+	return ch, func() {}
+}
+
+func (f *wireFakeBackend) ListPendingPermissions(string) []workflow.PermissionPrompt { return nil }
+
+func (f *wireFakeBackend) RespondPermission(string, string, bool) error { return nil }
+
+func (f *wireFakeBackend) SubscribePermissionPrompts(string) (<-chan []workflow.PermissionPrompt, func()) {
+	ch := make(chan []workflow.PermissionPrompt)
+	close(ch)
+	return ch, func() {}
+}

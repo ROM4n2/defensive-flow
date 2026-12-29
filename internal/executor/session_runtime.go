@@ -37,9 +37,11 @@ type SessionTurnRequest struct {
 	Prompt         string
 	AllowedScope   []string
 	DiagnosticLog  io.Writer
-	OnEvent        StreamHandler
-	OnLifecycle    func(workflow.LifecycleEvent)
-	IdleTimeout    time.Duration
+	OnEvent            StreamHandler
+	OnLifecycle        func(workflow.LifecycleEvent)
+	OnControls         func(workflow.SessionControlsSnapshot)
+	PermissionPrompter PermissionPrompter
+	IdleTimeout        time.Duration
 	CeilingTimeout time.Duration
 	ResumeID       string
 	MCPServers     []MCPServerEndpoint
@@ -88,10 +90,11 @@ type SessionPool struct {
 	starter proc.Starter
 	router  *RoleRouter
 
-	mu   sync.Mutex
-	acp  map[string]*liveACPSession
-	cli  map[string]*cliSessionRecord
-	busy map[string]context.CancelFunc
+	mu      sync.Mutex
+	acp     map[string]*liveACPSession
+	opening map[string]*acpOpenFlight
+	cli     map[string]*cliSessionRecord
+	busy    map[string]context.CancelFunc
 }
 
 type liveACPSession struct {
@@ -141,6 +144,7 @@ func NewSessionPool(runner proc.Runner, starter proc.Starter) *SessionPool {
 		starter: starter,
 		router:  NewRoleRouter(runner, starter),
 		acp:     make(map[string]*liveACPSession),
+		opening: make(map[string]*acpOpenFlight),
 		cli:     make(map[string]*cliSessionRecord),
 		busy:    make(map[string]context.CancelFunc),
 	}
@@ -232,9 +236,10 @@ func (p *SessionPool) promptACP(ctx context.Context, key string, req SessionTurn
 		OnEvent:        req.OnEvent,
 		IdleTimeout:    req.IdleTimeout,
 		CeilingTimeout: req.CeilingTimeout,
-		SessionID:      string(sess.sessionID),
-		PersistSession: true,
-		Guard:          req.Guard,
+		SessionID:          string(sess.sessionID),
+		PersistSession:     true,
+		Guard:              req.Guard,
+		PermissionPrompter: req.PermissionPrompter,
 	}
 	sess.client.beginTurn(invReq, sess.writeDiag)
 
@@ -312,32 +317,102 @@ func (p *SessionPool) acquireACPSession(
 			existing.mcpSig == reqMCP &&
 			!existing.isDead()
 		if same {
+			if req.OnControls != nil {
+				existing.client.setControlsHandler(req.OnControls)
+			}
 			p.mu.Unlock()
 			return existing, nil
 		}
 		delete(p.acp, key)
 	}
+	if fl := p.opening[key]; fl != nil {
+		sameFlight := fl.profileID == req.Profile.ID &&
+			fl.workDir == absWork &&
+			fl.role == req.Role &&
+			fl.guardMode == reqGuardMode &&
+			fl.permission == perm &&
+			fl.mcpSig == reqMCP
+		p.mu.Unlock()
+		if existing != nil {
+			existing.close(context.WithoutCancel(ctx))
+		}
+		select {
+		case <-fl.done:
+			if fl.err == nil && fl.sess != nil && !fl.sess.isDead() && sameFlight {
+				s := fl.sess
+				if req.OnControls != nil {
+					s.client.setControlsHandler(req.OnControls)
+				}
+				return s, nil
+			}
+			// 仅当等待方参数与 flight 完全匹配、且非“仅发起方 ctx 取消而等待方仍存活”时复用错误。
+			if fl.err != nil && sameFlight && (!fl.ownerCanceled || ctx.Err() != nil) {
+				return nil, fl.err
+			}
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return p.acquireACPSession(ctx, key, absWork, perm, req)
+	}
+	fl := &acpOpenFlight{
+		done:       make(chan struct{}),
+		profileID:  req.Profile.ID,
+		workDir:    absWork,
+		role:       req.Role,
+		guardMode:  reqGuardMode,
+		permission: perm,
+		mcpSig:     reqMCP,
+	}
+	p.opening[key] = fl
 	p.mu.Unlock()
 
 	if existing != nil {
 		existing.close(context.WithoutCancel(ctx))
 	}
 
-	created, err := p.openACPSession(ctx, key, absWork, perm, req)
+	var (
+		created *liveACPSession
+		err     error
+		closed  bool
+	)
+	// 用 defer 兜底清理 opening 与关闭 done，防止 openACPSession panic 造成同 key 永久死锁。
+	defer func() {
+		if closed {
+			return
+		}
+		p.mu.Lock()
+		delete(p.opening, key)
+		fl.ownerCanceled = ctx.Err() != nil
+		close(fl.done)
+		p.mu.Unlock()
+	}()
+
+	created, err = p.openACPSession(ctx, key, absWork, perm, req)
+	p.mu.Lock()
+	delete(p.opening, key)
+	fl.ownerCanceled = ctx.Err() != nil
 	if err != nil {
+		fl.err = err
+		close(fl.done)
+		closed = true
+		p.mu.Unlock()
 		return nil, err
 	}
-
-	p.mu.Lock()
 	if other := p.acp[key]; other != nil && other != created {
 		// 极端并发下保留后建立的，先回收旧的。
 		delete(p.acp, key)
 		p.acp[key] = created
+		fl.sess = created
+		close(fl.done)
+		closed = true
 		p.mu.Unlock()
 		other.close(context.WithoutCancel(ctx))
 		return created, nil
 	}
 	p.acp[key] = created
+	fl.sess = created
+	close(fl.done)
+	closed = true
 	p.mu.Unlock()
 	return created, nil
 }
@@ -348,7 +423,7 @@ func (p *SessionPool) openACPSession(
 	perm PermissionMode,
 	req SessionTurnRequest,
 ) (*liveACPSession, error) {
-	bin, err := resolveCommandPath(req.Profile.Command)
+	bin, fullArgs, err := resolveACPInvocation(req.Profile)
 	if err != nil {
 		return nil, fmt.Errorf("acp resolve %s: %w", req.Profile.Command, err)
 	}
@@ -360,7 +435,7 @@ func (p *SessionPool) openACPSession(
 	env, envSandbox := buildACPSessionEnvForMode(req.Profile, perm, strict)
 	pr, err := p.starter.Start(ctx, proc.Spec{
 		Path:           bin,
-		Args:           req.Profile.Args,
+		Args:           fullArgs,
 		Dir:            absWork,
 		Env:            env,
 		IdleTimeout:    req.IdleTimeout,
@@ -421,6 +496,7 @@ func (p *SessionPool) openACPSession(
 		guard:     NewStrictGuard(req.Guard),
 		redactor:  redactor,
 	}
+	client.initControls(key, req.Profile.ID, req.OnControls)
 	conn := acp.NewClientSideConnection(client, pr.Stdin(), pr.Stdout())
 	conn.SetLogger(slog.New(slog.NewTextHandler(diagWriterFunc(sess.writeDiag), &slog.HandlerOptions{Level: slog.LevelInfo})))
 	sess.client = client
@@ -431,7 +507,7 @@ func (p *SessionPool) openACPSession(
 		ClientCapabilities: acp.ClientCapabilities{
 			Fs: acp.FileSystemCapabilities{
 				ReadTextFile:  true,
-				WriteTextFile: perm == PermWorktreeWrite,
+				WriteTextFile: perm == PermWorktreeWrite || perm == PermNativeShell,
 			},
 			Terminal: false,
 		},
@@ -456,8 +532,19 @@ func (p *SessionPool) openACPSession(
 		return nil, fmt.Errorf("acp new_session: %w", err)
 	}
 	sess.sessionID = setup.sessionID
+	containmentMode := ""
 	if perm == PermReadOnly {
 		sess.containment = applyACPReadOnlyMode(ctx, conn, setup, initResp.AgentCapabilities, envSandbox, len(acpMCPServers) > 0)
+		if sess.containment != nil {
+			containmentMode = sess.containment.Mode
+		}
+	} else if perm == PermNativeShell {
+		sess.containment = &RuntimeContainmentInfo{
+			Mode:            "native-shell",
+			Sandbox:         "interactive-permission",
+			ResumeSupported: initResp.AgentCapabilities.SessionCapabilities.Resume != nil || initResp.AgentCapabilities.LoadSession,
+			MCPAttached:     len(acpMCPServers) > 0,
+		}
 	} else {
 		sess.containment = &RuntimeContainmentInfo{
 			Mode:            "worktree-write",
@@ -466,6 +553,7 @@ func (p *SessionPool) openACPSession(
 			MCPAttached:     len(acpMCPServers) > 0,
 		}
 	}
+	client.seedControlsFromSetup(setup, containmentMode)
 	pr.TouchActivity()
 	return sess, nil
 }
