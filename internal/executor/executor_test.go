@@ -28,6 +28,10 @@ func TestMain(m *testing.M) {
 	switch {
 	case mode == "acp-stop-reason":
 		os.Exit(runFakeACPStopReasonAgent())
+	case mode == "acp-controls" || mode == "acp-controls-legacy":
+		os.Exit(runFakeControlsACPAgent(mode))
+	case mode == "acp-perm":
+		os.Exit(runFakePermACPAgent())
 	case strings.HasPrefix(mode, "acp-"):
 		os.Exit(runFakeACPAgent(mode))
 	case strings.HasPrefix(mode, "claude-"):

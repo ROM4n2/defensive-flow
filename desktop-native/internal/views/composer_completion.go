@@ -20,14 +20,16 @@ func (sh *WorkbenchShell) renderComposerCompletion(
 		if sv := sh.state.ActiveSession.Get(); sv != nil && sv.Session.ID == sessionID {
 			tribs = sv.Tributaries
 		}
-		menu := controller.ResolveCompletion(mode, draftSig.Get(), tribs)
+		agentCmds := sh.state.Controls.Snapshot.Get().Commands
+		menu := controller.ResolveCompletion(mode, draftSig.Get(), tribs, agentCmds...)
 		if menu == nil || len(menu.Items) == 0 {
 			return
 		}
 		activeIdx := sh.state.CompletionIdx.Get() % len(menu.Items)
-		ui.Column().Style(
+		ui.ScrollView().Style(
 			styleModalPanel,
 			s.Width(s.Fill),
+			s.MaxHeight(220),
 			s.Padding(6),
 			s.Gap(2),
 		).Children(func() {
@@ -59,13 +61,34 @@ func (sh *WorkbenchShell) renderComposerCompletion(
 				if selected {
 					labelColor = Semantic.Accent
 				}
+				badgeText := ""
+				if menu.Kind == controller.CompletionSlash {
+					if item.Source == "agent" {
+						badgeText = "原生"
+					} else {
+						badgeText = "内置"
+					}
+				}
 				ui.Row().
 					Label("补全:" + item.Label).
 					OnClick(func() { applyCompletion(item) }).
 					Style(rowStyle).
 					Children(func() {
 						ui.Text(item.Label).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(labelColor))
-						ui.Text(item.Description).Style(s.FontSize(12), s.MaxLines(1), s.TextColor(s.Palette.TextMuted))
+						if badgeText != "" {
+							ui.Text(badgeText).Style(
+								s.FontSize(10), s.Padding(1, 5), s.Radius(4),
+								s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted),
+							)
+						}
+						desc := item.Description
+						if item.InputHint != "" {
+							if desc != "" {
+								desc += " · "
+							}
+							desc += "<" + item.InputHint + ">"
+						}
+						ui.Text(desc).Style(s.FontSize(12), s.MaxLines(1), s.TextColor(s.Palette.TextMuted))
 					})
 			}
 		})

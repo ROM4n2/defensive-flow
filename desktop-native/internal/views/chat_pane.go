@@ -93,6 +93,9 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 			})
 		})
 
+		// 交互式 ACP 权限审批卡片紧邻 Composer 上方。
+		sh.renderPermissionCard(sessionID)
+
 		// Composer 仅随泳道变更重建，后台会话/支流/侧栏刷新绝不打断输入或中文 IME 组合态。
 		ui.DynamicOn(func() string {
 			return normalizeLane(sh.state.ActiveLane.Get())

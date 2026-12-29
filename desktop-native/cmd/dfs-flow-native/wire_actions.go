@@ -114,6 +114,7 @@ func (w *runtimeWiring) actions() views.Actions {
 				_, _ = w.ctrl.RefreshSessions("")
 				if claimed && w.isCurrentSeq(seq) {
 					_, _ = w.ctrl.LoadSessionSnapshot(v.Session.ID)
+					w.warmControlsAsync(v.Session.ID, "main", "")
 				}
 				if strings.TrimSpace(opening) != "" && claimed && w.isCurrentSeq(seq) {
 					w.post(func() {
@@ -150,6 +151,7 @@ func (w *runtimeWiring) actions() views.Actions {
 				})
 				if w.isCurrentSeq(seq) {
 					_, _ = w.ctrl.LoadSessionSnapshot(sessionID)
+					w.warmControlsAsync(sessionID, "main", "")
 				}
 			})
 		},
@@ -215,11 +217,15 @@ func (w *runtimeWiring) actions() views.Actions {
 		},
 		OnSelectLane: func(laneID string) {
 			cur := w.st.ActiveSession.Peek()
-			if cur == nil || laneID == "main" {
+			if cur == nil {
 				return
 			}
 			sid := cur.Session.ID
 			repo := cur.Session.Repo
+			w.warmControlsAsync(sid, laneID, "")
+			if laneID == "main" {
+				return
+			}
 			w.runAsync(func() {
 				tv, err := w.ctrl.InspectTributary(sid, laneID)
 				if err == nil && tv.Tributary.BaseSHA != "" && tv.Tributary.LatestCommitSHA != "" {
@@ -319,5 +325,6 @@ func (w *runtimeWiring) actions() views.Actions {
 		InspectorActions: w.inspectorActions(),
 		DeliveryActions:  w.deliveryActions(),
 		AdminActions:     w.adminActions(),
+		ControlsActions:  w.controlsActions(),
 	}
 }

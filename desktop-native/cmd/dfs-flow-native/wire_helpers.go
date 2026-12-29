@@ -21,6 +21,8 @@ func (w *runtimeWiring) resetPerSessionUI(lane string) {
 	w.st.DraftByTrib.Set(map[string]string{})
 	w.st.CompletionDismissed.Set(false)
 	w.st.CompletionIdx.Set(0)
+	w.controlsSeq.Add(1)
+	w.st.Controls.Reset()
 	w.st.Snapshot.Set(w.emptySnapshot())
 	w.st.ResetChatScroll()
 }

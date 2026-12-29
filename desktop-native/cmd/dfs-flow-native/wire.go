@@ -46,6 +46,7 @@ type runtimeWiring struct {
 	diagInFlight    atomic.Int32
 	themeSeq        atomic.Uint64
 	themeInFlight   atomic.Int32
+	controlsSeq     atomic.Uint64
 	themePersistMu  sync.Mutex
 }
 
@@ -250,6 +251,8 @@ func (w *runtimeWiring) callbacks(pickDir func(title string) (string, error), pi
 			}
 			w.st.Snapshot.Set(snap)
 		},
+		OnControlsUpdated:    w.applyControlsUpdate,
+		OnPermissionsUpdated: w.applyPermissionsUpdate,
 		OnError: func(ae *app.AppError) {
 			w.st.LastError.Set(ae)
 		},

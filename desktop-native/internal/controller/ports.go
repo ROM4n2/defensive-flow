@@ -81,12 +81,25 @@ type AdminBackend interface {
 	ExportDiagLog(destPath string) (app.DiagLogExportResult, error)
 }
 
+// SessionControlsBackend 收窄会话原生控制能力（预连接、斜杠命令、模型/思考等级/模式切换与用量）端口。
+type SessionControlsBackend interface {
+	WarmSessionControls(ctx context.Context, sessionID, laneID, profileOverride string) (workflow.SessionControlsSnapshot, error)
+	GetSessionControls(sessionID, laneID string) workflow.SessionControlsSnapshot
+	SetSessionConfigOption(ctx context.Context, sessionID, laneID, configID, value string) (workflow.SessionControlsSnapshot, error)
+	SetSessionMode(ctx context.Context, sessionID, laneID, modeID string) (workflow.SessionControlsSnapshot, error)
+	SubscribeSessionControls(sessionID, laneID string) (<-chan workflow.SessionControlsSnapshot, func())
+	ListPendingPermissions(sessionID string) []workflow.PermissionPrompt
+	RespondPermission(reqID, optionID string, cancelled bool) error
+	SubscribePermissionPrompts(sessionID string) (<-chan []workflow.PermissionPrompt, func())
+}
+
 // Backend 组合控制器依赖的全部 L2 app.Service 端口，严禁穿透 L1 叶子包。
 type Backend interface {
 	ProjectSessionBackend
 	InspectorBackend
 	DeliveryBackend
 	AdminBackend
+	SessionControlsBackend
 }
 
 var _ Backend = (*app.Service)(nil)
