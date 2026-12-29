@@ -29,7 +29,7 @@
 - **Wave 3（P2 · 前置选型 + 解耦并行）**：
   - **`FLOW-D1 / #19`（选型已通过 `Go` 门禁，`2026-12-26`）**：M1–M4 同机 `N=5` 基准、Wails 闭环基线与 Windows 真窗 HITL 实测已全部完成（零补丁 `egoist/mygo@v1.0.0-beta.16` 达标，冷启动 `93.83 ms` vs `773.55 ms`、总工作集 `105.90 MB` vs `404.15 MB`、`0` WebView2 / `0` npm），满足 **Go** 决策门 — 见 [research/07](research/07-mygo-native-ui-feasibility.md) 与 [2026-12-26-flow-d1-mygo-prototype-and-wails-baseline-design.md](specs/2026-12-26-flow-d1-mygo-prototype-and-wails-baseline-design.md)；已通过 [ADR 0014](adr/0014-mygo-native-desktop-migration.md)（`accepted`，Wave M0–M4 分波次迁移、全仓 Go `1.27.3`、L0 `ApplyStateDelta` 收口与 Wave M4 Wails 退场门禁），当前主线尚未修改代码或删除 Wails（`exp/mygo-proto` worktree 暂留作参照）。
   - **UI 门控项**：`FLOW-C1 / #11` 与 `#26`（Ekko Studio 对标：Agent 就绪状态/能力/配置来源可见化）的桌面 UI 将随 [ADR 0014](adr/0014-mygo-native-desktop-migration.md) 直接落地于 MyGo 原生工作台（分别位于 Wave M2 与 Wave M3），避免在即将退场的 Wails 前端重复开发。
-  - **独立并行项**：`FLOW-C3 / #12` 与 `FLOW-C4 / #15` 与桌面框架解耦，可独立并行推进；`FLOW-C2 / #16` 仅在有真实交互终端卡点时触发；`#27` 维持外部工程实践借鉴索引（非派工）。
+  - **独立并行项**（[交接观测与复审规约](specs/2026-12-28-p2-investigations.md)）：`FLOW-C3 / #12` 与 `FLOW-C4 / #15` 与桌面框架解耦，可独立并行推进；`FLOW-C2 / #16` 仅在有真实交互终端卡点时触发；`#27` 维持外部工程实践借鉴索引（非派工）。
 - **Wave 4（P3 · 条件触发，暂不立项）**：`FLOW-D2 / #20`（Windows 主机 + Android 伴侣只读/审批；D1 不是 D2 的硬依赖，且 `#20` 不纳入 `#19` 迁移范围）。
 
 ## 后续演进项（Backlog / Emergent Ideas）
