@@ -65,8 +65,9 @@ func (m *GitManager) gitBytes(ctx context.Context, dir string, args ...string) (
 		return nil, fmt.Errorf("git %s: %w", args[0], err)
 	}
 	var stdout, stderr bytes.Buffer
-	fullArgs := make([]string, 0, len(args)+2)
-	fullArgs = append(fullArgs, "--no-replace-objects", "--literal-pathspecs")
+	fullArgs := make([]string, 0, len(args)+3)
+	// --no-optional-locks 防止只读 git status/diff 并发刷新 index.lock 时撞上 foreground git add/commit。
+	fullArgs = append(fullArgs, "--no-replace-objects", "--literal-pathspecs", "--no-optional-locks")
 	fullArgs = append(fullArgs, args...)
 	res, err := m.runner.Run(ctx, proc.Spec{
 		Path:   bin,
@@ -75,14 +76,17 @@ func (m *GitManager) gitBytes(ctx context.Context, dir string, args ...string) (
 		Stdout: &stdout,
 		Stderr: &stderr,
 	})
+	detail := strings.TrimSpace(stderr.String())
+	if len(detail) > 240 {
+		detail = detail[:240]
+	}
 	if err != nil {
+		if detail != "" {
+			return nil, fmt.Errorf("git %s: %w: %s", args[0], err, detail)
+		}
 		return nil, fmt.Errorf("git %s: %w", args[0], err)
 	}
 	if res.Fault != proc.FaultNone || res.ExitCode != 0 {
-		detail := strings.TrimSpace(stderr.String())
-		if len(detail) > 240 {
-			detail = detail[:240]
-		}
 		if detail != "" {
 			return nil, fmt.Errorf("git %s: fault=%q exit %d: %s", args[0], res.Fault, res.ExitCode, detail)
 		}

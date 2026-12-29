@@ -46,6 +46,7 @@ type runtimeWiring struct {
 	themeSeq        atomic.Uint64
 	themeInFlight   atomic.Int32
 	controlsSeq     atomic.Uint64
+	controlsOpSeq   atomic.Uint64
 	voiceGen        atomic.Uint64
 	voiceMu         sync.Mutex
 	activeRecID     string
