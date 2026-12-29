@@ -1,12 +1,16 @@
 package workspace
 
 import (
+	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/ROM4n2/defensive-flow/internal/proc"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
@@ -224,4 +228,39 @@ func TestFormatCommitMessageWithTrailersSanitizesNewlines(t *testing.T) {
 		t.Fatalf("unexpected formatted message: %q", msg)
 	}
 	_ = os.ErrNotExist
+}
+
+type recordingProcRunner struct {
+	args   []string
+	stderr string
+	err    error
+}
+
+func (r *recordingProcRunner) Run(_ context.Context, spec proc.Spec) (proc.Result, error) {
+	r.args = slices.Clone(spec.Args)
+	if r.stderr != "" && spec.Stderr != nil {
+		_, _ = io.WriteString(spec.Stderr, r.stderr)
+	}
+	if r.err != nil {
+		return proc.Result{ExitCode: 128, Exited: true}, r.err
+	}
+	return proc.Result{ExitCode: 0, Exited: true}, nil
+}
+
+func TestGitBytesNoOptionalLocksAndIncludesStderr(t *testing.T) {
+	rec := &recordingProcRunner{
+		stderr: "fatal: Unable to create 'index.lock': File exists.\n",
+		err:    errors.New("exit status 128"),
+	}
+	mgr := NewGitManager(rec)
+	_, err := mgr.gitBytes(t.Context(), t.TempDir(), "add", "-A", "--", ".")
+	if err == nil {
+		t.Fatal("expected error from recording runner")
+	}
+	if !slices.Contains(rec.args, "--no-optional-locks") {
+		t.Fatalf("expected --no-optional-locks in git args, got %v", rec.args)
+	}
+	if !strings.Contains(err.Error(), "index.lock") {
+		t.Fatalf("expected stderr detail preserved in error, got %q", err.Error())
+	}
 }

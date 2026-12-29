@@ -21,6 +21,7 @@ type controlsWireBackend struct {
 	warmBlock  chan struct{}
 	warmDelay  map[string]chan struct{}
 	warmSnap   map[string]workflow.SessionControlsSnapshot
+	setOptFn   func(configID, value string) (workflow.SessionControlsSnapshot, error)
 	setOptErr  error
 	setOptSnap workflow.SessionControlsSnapshot
 	callCount  atomic.Int32
@@ -42,7 +43,10 @@ func (b *controlsWireBackend) WarmSessionControls(_ context.Context, sid, lane, 
 	return snap, nil
 }
 
-func (b *controlsWireBackend) SetSessionConfigOption(_ context.Context, _, _, _, _ string) (workflow.SessionControlsSnapshot, error) {
+func (b *controlsWireBackend) SetSessionConfigOption(_ context.Context, _, _, configID, value string) (workflow.SessionControlsSnapshot, error) {
+	if b.setOptFn != nil {
+		return b.setOptFn(configID, value)
+	}
 	if b.setOptErr != nil {
 		return workflow.SessionControlsSnapshot{}, b.setOptErr
 	}
@@ -160,4 +164,96 @@ func TestWireControlsWarmOrderingAndRollback(t *testing.T) {
 		defer b.mu.Unlock()
 		return b.respReqID == "perm-ok" && b.respOptID == "allow-once" && !b.respCancel
 	})
+}
+
+func TestWireControlsConcurrentConfigOptionsKeepLatest(t *testing.T) {
+	fb := newWireFakeBackend()
+	fb.sessions["s1"] = app.SessionView{Session: app.SessionRecord{ID: "s1", Repo: "D:/repo/a", ProfileID: "opencode-acp"}}
+	slowStarted := make(chan struct{})
+	releaseSlow := make(chan struct{})
+	b := &controlsWireBackend{
+		wireFakeBackend: fb,
+		warmSnap: map[string]workflow.SessionControlsSnapshot{
+			"s1": {SessionKey: "s1", ProfileID: "opencode-acp", Connected: true},
+		},
+		setOptFn: func(_, value string) (workflow.SessionControlsSnapshot, error) {
+			if value == "model-a" {
+				close(slowStarted)
+				<-releaseSlow
+				return workflow.SessionControlsSnapshot{}, errors.New("stale failure")
+			}
+			return workflow.SessionControlsSnapshot{
+				SessionKey:    "s1",
+				ProfileID:     "opencode-acp",
+				Connected:     true,
+				ConfigOptions: []workflow.SessionConfigOption{{ID: "model", CurrentValue: value}},
+			}, nil
+		},
+	}
+
+	var qMu sync.Mutex
+	var queue []func()
+	postUI := func(fn func()) {
+		qMu.Lock()
+		queue = append(queue, fn)
+		qMu.Unlock()
+	}
+	drain := func() {
+		for {
+			qMu.Lock()
+			if len(queue) == 0 {
+				qMu.Unlock()
+				return
+			}
+			fns := queue
+			queue = nil
+			qMu.Unlock()
+			for _, fn := range fns {
+				fn()
+			}
+		}
+	}
+
+	st := views.NewUIState()
+	guard := &closeGuard{}
+	w := newRuntimeWiring(st, guard, postUI)
+	w.ctrl = controller.NewWorkbenchController(b, w.callbacks(nil))
+	defer w.close()
+	defer w.ctrl.Close()
+
+	acts := w.actions()
+	acts.OnSelectSession("s1")
+	waitCond(t, func() bool {
+		drain()
+		return st.Controls.Snapshot.Peek().Connected
+	})
+
+	// model-a 启动较慢，随后立即切换 model-b；先完成 model-b，再放行 model-a 的失败响应。
+	acts.OnSetConfigOption("model", "model-a")
+	<-slowStarted
+	acts.OnSetConfigOption("model", "model-b")
+	waitCond(t, func() bool {
+		drain()
+		opts := st.Controls.Snapshot.Peek().ConfigOptions
+		return len(opts) == 1 && opts[0].CurrentValue == "model-b" && !st.Controls.Busy.Peek()
+	})
+	close(releaseSlow)
+	time.Sleep(40 * time.Millisecond)
+	drain()
+
+	cur := st.Controls.Snapshot.Peek()
+	if len(cur.ConfigOptions) != 1 || cur.ConfigOptions[0].CurrentValue != "model-b" {
+		t.Fatalf("stale model-a overwrote model-b: %+v", cur)
+	}
+	if st.Controls.Error.Peek() != "" || st.Controls.Busy.Peek() {
+		t.Fatalf("stale model-a mutated error/busy state: err=%q busy=%v", st.Controls.Error.Peek(), st.Controls.Busy.Peek())
+	}
+
+	// 验证 pre-async Busy.Set(true) 不会在会话切换（controlsSeq 递增）后误污染新会话。
+	acts.OnSetConfigOption("model", "model-c")
+	w.controlsSeq.Add(1)
+	drain()
+	if st.Controls.Busy.Peek() {
+		t.Fatalf("superseded pre-async post set Busy=true after controlsSeq bump")
+	}
 }

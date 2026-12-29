@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -219,6 +220,31 @@ func TestResolveProjectAdapterFromRoots(t *testing.T) {
 	if !strings.Contains(strings.ToLower(filepath.Base(bin)), "node") || len(args) != 2 || args[0] != js || args[1] != "--flag" {
 		t.Fatalf("unexpected resolution: bin=%q args=%v", bin, args)
 	}
+
+	// 非 codex 适配器在 Windows 命中 .cmd/.bat shim 时必须经 cmd.exe /d /s /c 包装，避免 CreateProcess 报错。
+	binDir := filepath.Join(root, "tools", "acp-adapters", "node_modules", ".bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shimName := "custom-acp"
+	if runtime.GOOS == "windows" {
+		shimName = "custom-acp.cmd"
+	}
+	shimPath := filepath.Join(binDir, shimName)
+	if err := os.WriteFile(shimPath, []byte("@echo off\r\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin2, args2, found2, err2 := resolveProjectAdapterFromRoots("custom-acp", []string{"--acp"}, []string{nested})
+	if err2 != nil || !found2 {
+		t.Fatalf("expected project-local custom-acp resolved, found=%v err=%v", found2, err2)
+	}
+	if runtime.GOOS == "windows" {
+		if !strings.Contains(strings.ToLower(filepath.Base(bin2)), "cmd") || len(args2) != 5 || args2[0] != "/d" || args2[1] != "/s" || args2[2] != "/c" || args2[3] != shimPath || args2[4] != "--acp" {
+			t.Fatalf("expected Windows .cmd wrapper, got bin=%q args=%v", bin2, args2)
+		}
+	} else if bin2 != shimPath || len(args2) != 1 || args2[0] != "--acp" {
+		t.Fatalf("unexpected non-Windows resolution: bin=%q args=%v", bin2, args2)
+	}
 }
 
 func TestWriteTextFileNativeShellAndReadOnly(t *testing.T) {
@@ -285,7 +311,10 @@ func TestAcquireACPSessionDoesNotPoisonOtherWaiters(t *testing.T) {
 		permission:    PermNativeShell,
 	}
 	pool.mu.Unlock()
+	var wg sync.WaitGroup
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		pool.mu.Lock()
 		delete(pool.opening, "s-flight")
 		close(done)
@@ -293,6 +322,7 @@ func TestAcquireACPSessionDoesNotPoisonOtherWaiters(t *testing.T) {
 	}()
 
 	s, err := pool.acquireACPSession(t.Context(), "s-flight", dir, PermNativeShell, req)
+	wg.Wait()
 	if err != nil || s == nil {
 		t.Fatalf("expected live waiter to recover from owner cancellation, got sess=%v err=%v", s, err)
 	}
@@ -311,7 +341,9 @@ func TestAcquireACPSessionDoesNotPoisonOtherWaiters(t *testing.T) {
 		permission: PermNativeShell,
 	}
 	pool.mu.Unlock()
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		pool.mu.Lock()
 		delete(pool.opening, "s-flight")
 		close(done2)
@@ -319,6 +351,7 @@ func TestAcquireACPSessionDoesNotPoisonOtherWaiters(t *testing.T) {
 	}()
 
 	s2, err := pool.acquireACPSession(t.Context(), "s-flight", dir, PermNativeShell, req)
+	wg.Wait()
 	if err != nil || s2 == nil {
 		t.Fatalf("expected mismatched flight error not to poison caller, got sess=%v err=%v", s2, err)
 	}

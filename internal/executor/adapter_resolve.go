@@ -67,6 +67,22 @@ func resolveProjectAdapterFromRoots(command string, args []string, roots []strin
 			for _, name := range candidates {
 				cand := filepath.Join(binDir, name)
 				if info, err := os.Stat(cand); err == nil && !info.IsDir() {
+					if runtime.GOOS == "windows" {
+						if ext := strings.ToLower(filepath.Ext(cand)); ext == ".cmd" || ext == ".bat" {
+							comSpec := strings.TrimSpace(os.Getenv("ComSpec"))
+							if comSpec == "" {
+								var lErr error
+								comSpec, lErr = proc.CachedLookPath("cmd.exe")
+								if lErr != nil {
+									return "", nil, true, lErr
+								}
+							}
+							full := make([]string, 0, len(args)+4)
+							full = append(full, "/d", "/s", "/c", cand)
+							full = append(full, args...)
+							return comSpec, full, true, nil
+						}
+					}
 					return cand, slices.Clone(args), true, nil
 				}
 			}

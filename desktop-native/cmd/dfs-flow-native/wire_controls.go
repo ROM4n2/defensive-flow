@@ -21,15 +21,19 @@ func (w *runtimeWiring) controlsActions() views.ControlsActions {
 				lane = "main"
 			}
 			seq := w.controlsSeq.Load()
+			opSeq := w.controlsOpSeq.Add(1)
 			prev := workflow.CloneSessionControls(w.st.Controls.Snapshot.Peek())
 			w.post(func() {
+				if w.controlsSeq.Load() != seq || w.controlsOpSeq.Load() != opSeq {
+					return
+				}
 				w.st.Controls.Busy.Set(true)
 				w.st.Controls.Error.Set("")
 			})
 			w.runAsync(func() {
 				snap, err := w.ctrl.SetSessionConfigOption(sid, lane, configID, value)
 				w.post(func() {
-					if w.controlsSeq.Load() != seq {
+					if w.controlsSeq.Load() != seq || w.controlsOpSeq.Load() != opSeq {
 						return
 					}
 					w.st.Controls.Busy.Set(false)
@@ -53,15 +57,19 @@ func (w *runtimeWiring) controlsActions() views.ControlsActions {
 				lane = "main"
 			}
 			seq := w.controlsSeq.Load()
+			opSeq := w.controlsOpSeq.Add(1)
 			prev := workflow.CloneSessionControls(w.st.Controls.Snapshot.Peek())
 			w.post(func() {
+				if w.controlsSeq.Load() != seq || w.controlsOpSeq.Load() != opSeq {
+					return
+				}
 				w.st.Controls.Busy.Set(true)
 				w.st.Controls.Error.Set("")
 			})
 			w.runAsync(func() {
 				snap, err := w.ctrl.SetSessionMode(sid, lane, modeID)
 				w.post(func() {
-					if w.controlsSeq.Load() != seq {
+					if w.controlsSeq.Load() != seq || w.controlsOpSeq.Load() != opSeq {
 						return
 					}
 					w.st.Controls.Busy.Set(false)

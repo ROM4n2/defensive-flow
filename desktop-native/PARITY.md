@@ -1,8 +1,8 @@
 # `desktop-native` 功能对等核销清单（PARITY）
 
-> 依据：[ADR-0014](../docs/adr/0014-mygo-native-desktop-migration.md)（`accepted`）｜目标：以 **100% 核销** 作为 Wave M4 整块退场 Wails v3 + React 19（`desktop/frontend/`）的唯一硬退出条件。
+> 依据：[ADR-0014](../docs/adr/0014-mygo-native-desktop-migration.md)（`accepted`）｜状态：**已完成 Wave M0–M4 迁移与 Wails v3 + React 19 整块退场**，`desktop-native/` 为唯一正式桌面入口（由 `internal/arch_test.go` 守护防回归）。
 >
-> **冻结纪律**：迁移期（Wave M1–M3）Wails 仅修阻断性 Bug，新 UI 需求（`FLOW-C1 / #11`、`#26`）直接在 `desktop-native` 落地，严禁长期维护双正式 GUI。
+> **历史纪律**：迁移期（Wave M1–M3）曾冻结 Wails 仅修阻断性 Bug，新 UI 需求（`FLOW-C1 / #11`、`#26`）均直接在 `desktop-native` 落地。
 
 ## 核销汇总
 
@@ -24,7 +24,7 @@
 
 ## Wave M1：主河道与会话核心闭环（9 / 9）
 
-> 对标 Wails 参考源：`desktop/main.go` 与 `desktop/frontend/src/components/`。新建 UI Go 文件须守 `<= 250` 行软预算、`<= 350` 行硬上限；使用 `ui.Segmented` 规避 MyGo `#4487`；严禁在 `ui.Dynamic` 构建期内写信号；后台状态推送经 `ui.Current().Post` 投递。
+> 历史对标（Wails 已于 Wave M4 退场）：原参考源为 `desktop/main.go` 与 `desktop/frontend/src/components/`。新建 UI Go 文件须守 `<= 250` 行软预算、`<= 350` 行硬上限；使用 `ui.Segmented` 规避 MyGo `#4487`；严禁在 `ui.Dynamic` 构建期内写信号；后台状态推送经 `ui.Current().Post` 投递。
 
 - [x] `Sidebar`（项目列表、会话切换、新建会话、状态徽章）。
 - [x] `ProjectHome`（未选会话时的仓库概览与快速启动）。
@@ -78,6 +78,8 @@
 - [x] 自动化护栏：`go test -race ./...`（`len(tt.Untracked()) == 0`、`len(tt.OwnedWrites()) == 0`）与 `dfs-cli run` 全绿。
 - [x] Zero-Patch Gate 复核：`desktop-native/go.mod` 无任何指向 MyGo 的 `replace`，`internal/arch_test.go` 规则 9 守护 Wails/React 退场不回归。
 
-## 后续演进：ADR-0015 原生 Agent 外壳（进行中）
+## 后续演进：ADR-0015 原生 Agent 外壳与 Alma 对标（已合入主干）
 
 - [x] 上下文用量指示器（`internal/views/context_usage.go`：基于最新 `usage_update`、`50%/75%/90%` 三档着色、缺失显示 `上下文 未知`；headless `ui.NewTester` 已验证，三 Agent 真实窗口轮次推送待实测）。
+- [x] 真窗多控件布局、Diff 提交可读性、测试配置隔离与默认零端口 MCP（PR `#43`，`7050141`）。
+- [x] 双插槽语音听写与可搜索收藏模型选择器（PR `#44`，`6631384`；真窗听写与模型切换待实测）。
