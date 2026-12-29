@@ -98,6 +98,18 @@ func (f *wireFakeBackend) SendSessionMessage(_ context.Context, req app.SendSess
 func (f *wireFakeBackend) CancelSessionTurn(string) bool           { return false }
 func (f *wireFakeBackend) DeleteSession(context.Context, string) error { return nil }
 func (f *wireFakeBackend) CloseSessions(context.Context)           {}
+func (f *wireFakeBackend) InspectDFSStatus(context.Context, string) (app.DFSRepoStatus, error) {
+	return app.DFSRepoStatus{}, nil
+}
+func (f *wireFakeBackend) RunDFSCommand(context.Context, app.RunDFSCommandRequest) (app.DFSCommandResult, error) {
+	return app.DFSCommandResult{}, nil
+}
+func (f *wireFakeBackend) PreviewDFSToml(context.Context, string) (app.PreviewDFSTomlResult, error) {
+	return app.PreviewDFSTomlResult{}, nil
+}
+func (f *wireFakeBackend) WriteDFSToml(context.Context, app.WriteDFSTomlRequest) (app.DFSRepoStatus, error) {
+	return app.DFSRepoStatus{}, nil
+}
 func (f *wireFakeBackend) StartTributary(context.Context, app.StartTributaryRequest) (app.StartTributaryResult, error) {
 	if f.startTribErr != nil {
 		return app.StartTributaryResult{}, f.startTribErr

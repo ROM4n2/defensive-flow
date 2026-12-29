@@ -76,6 +76,8 @@ func (sh *WorkbenchShell) renderDiffTab() {
 			sh.renderDiffCompareBar()
 		})
 
+		sh.renderDiffReviewQueue()
+
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			ui.Dynamic(func() {
 				sh.renderDiffBody()

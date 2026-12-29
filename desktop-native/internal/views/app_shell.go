@@ -64,6 +64,7 @@ func (sh *WorkbenchShell) Render() {
 		sh.renderHandoffMenuDialog()
 		sh.renderHandoffPreviewModal()
 		sh.renderModelPickerDialog()
+		sh.renderDFSModal()
 
 		var buttonHandled bool
 		ui.AlertDialog(

@@ -297,5 +297,23 @@ func (sh *WorkbenchShell) renderDiagLogSection() {
 				})
 			}
 		})
+
+		ui.Dynamic(func() {
+			st := sh.state.DFS.Status.Get()
+			if st == nil || !st.Installed {
+				return
+			}
+			ver := st.Version
+			if ver == "" {
+				ver = "dfs-cli"
+			}
+			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 0, 0, 0), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
+				ui.Text(fmt.Sprintf("%s · 异常事件 %d 条", ver, st.EventCount)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				ui.Button("打开 DFS 诊断与回执").Label("打开 DFS 诊断与回执").OnClick(func() {
+					admin.SettingsOpen.Set(false)
+					sh.state.DFS.ModalOpen.Set(true)
+				}).Style(btn)
+			})
+		})
 	})
 }

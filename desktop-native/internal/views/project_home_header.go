@@ -57,6 +57,7 @@ func (sh *WorkbenchShell) renderProjectHomeHeader(repo string) {
 				}
 			})
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				sh.renderDFSStatusBadge()
 				ui.ButtonBase().
 					Label("终端").
 					Tooltip("在外部终端打开仓库").
