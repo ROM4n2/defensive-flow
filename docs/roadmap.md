@@ -30,20 +30,20 @@
   - **`FLOW-D1 / #19`（已完成并完成 Wails 退场，`2026-12-27`）**：M1–M4 同机 `N=5` 基准、Wails 闭环基线与 Windows 真窗 HITL 实测已全部完成（零补丁 `egoist/mygo@v1.0.0-beta.16` 达标，冷启动 `93.83 ms` vs `773.55 ms`、总工作集 `105.90 MB` vs `404.15 MB`、`0` WebView2 / `0` npm），满足 **Go** 决策门 — 见 [research/07](research/07-mygo-native-ui-feasibility.md) 与 [2026-12-26-flow-d1-mygo-prototype-and-wails-baseline-design.md](specs/2026-12-26-flow-d1-mygo-prototype-and-wails-baseline-design.md)；[ADR 0014](adr/0014-mygo-native-desktop-migration.md) Wave M0–M4 已全部合入 `main` 并整块退场 Wails v3 + React 19（`desktop-native/` 为唯一正式桌面入口，由 `internal/arch_test.go` 守护防回归）。
   - **UI 门控项（已落地）**：`FLOW-C1 / #11` 与 `#26`（Ekko Studio 对标：Agent 就绪状态/能力/配置来源可见化）的桌面 UI 已随 [ADR 0014](adr/0014-mygo-native-desktop-migration.md) 直接落地于 MyGo 原生工作台（Wave M2 与 Wave M3）。
   - **后续演进（已合入）**：[ADR 0015](adr/0015-acp-first-native-agent-shell.md)（PR `#42`、`8ba1adf`）落地 ACP 原生外壳控制与项目级 `codex-acp`；PR `#43`（`7050141`）修复真窗布局、Diff 提交可读性、测试配置隔离与默认零端口 MCP；PR `#44`（`6631384`）落地双插槽语音听写与可搜索收藏模型选择器；PR `#45`（`3f413b1`）修复 Ubuntu CI 锁竞态并关闭 PR `#42` 跟进项；PR `#46`（`0e2fdb3`）落地 Wave 1 日常高频交互打磨（贴底跟随、`@file` 补全、快捷键、侧栏过滤与注意力徽章）；PR `#47`（`4b7321c`）落地可选 `dfs-cli` 联动与 Diff 行内批注队列；PR `#48`（`744dddd`，[ADR 0016](adr/0016-external-cli-contract-and-acl.md)）落地外部 CLI `schema_version: 1` `--json` 窄 ACL、双槽单飞合流与结构化诊断弹窗（上游 `ROM4n2/defensive-cli#143`）。
-  - **工作台能力对标（`2026-12-30`）**：见 [research/08](research/08-workbench-terminal-telemetry-benchmark.md) — Wave 1 推进会话上下文/遥测 L1 `ui.Popover` 与 L2 体系建议一键回喂/脱敏草稿；Wave 2 复用官方 `mygo/plugins/terminal` 落地底部可折叠 ConPTY 终端抽屉。
-  - **独立并行项**（[交接观测与复审规约](specs/2026-12-28-p2-investigations.md)）：`FLOW-C3 / #12` 与 `FLOW-C4 / #15` 与桌面框架解耦，可独立并行推进；`FLOW-C2 / #16` 仅在有真实交互终端卡点时触发；`#27` 维持外部工程实践借鉴索引（非派工）。
+  - **工作台能力对标（已完成，`2026-12-30`）**：见 [research/08](research/08-workbench-terminal-telemetry-benchmark.md) — PR `#49`（`adae3d7`）已落地 Wave 1B（上下文/遥测 L1 `ui.Popover` 与高水位动作）、Wave 1C（L2 体系建议一键回喂/脱敏草稿）、Wave 2（基于官方 `mygo/plugins/terminal` 的底部可折叠 ConPTY 终端抽屉）、MyGo `v1.0.0-beta.19` 升级与 `.github/dependabot.yml`；PR `#50`（`cb4b0da`）与 PR `#52`（`2ecae23`）已完成首批依赖与 Actions 收口。
+  - **独立并行项**（[交接观测与复审规约](specs/2026-12-28-p2-investigations.md)）：`FLOW-C3 / #12`（已在 `adae3d7` 复测通过，结论：**暂缓预热**）与 `FLOW-C4 / #15`（本地 `qwen3.5:4b` A/B 实验 v1 已完成，`1/3 vs 1/3` 且成本增加，结论：**不新增默认复审步骤，暂不触发跨引擎复测**）均已完成调研，待同步关单；`FLOW-C2 / #16` 仅在有真实交互终端卡点时触发；`#27` 维持外部工程实践借鉴索引（非派工）。
 - **Wave 4（P3 · 条件触发，暂不立项）**：`FLOW-D2 / #20`（Windows 主机 + Android 伴侣只读/审批；D1 不是 D2 的硬依赖，且 `#20` 不纳入 `#19` 迁移范围）。
 
 ## 后续演进项（Backlog / Emergent Ideas）
 
-1. **会话上下文与遥测状态条**：展示当前会话 Token 用量、上下文窗口占用比例、活跃模型、轮次与响应延迟。
+1. **会话上下文与遥测状态条**：*已落地（PR `#49`，`adae3d7`）*，展示上下文窗口占用比例、最近耗时、轮次、协议层 Token 明细与高水位快捷动作（`ui.Popover`）。
 2. **形态甲左栏「插件（Plugins）」生态落地**：基于 ADR-0009 声明式扩展注册表，逐步支持自定义面板、命令、生命周期钩子与仓库技术栈探测器；待出现真实外部插件需求后再评估进程外插件宿主。
-3. **L2 体系进化闭环一键化**：当支流上浮 `【体系改进建议】` 时，支持一键检索上游 `gh issue list` 去重、生成脱敏最小复现 Issue 草稿，或快捷追加至本文件 / `AGENTS.md`。
-4. **路线 C 多会话 / 多支流并列分屏 ADE 视图**：在现有 `Project -> Session -> Tributaries` 底座上放开同项目多面板并列浏览与编辑。
+3. **L2 体系进化闭环一键化**：*已落地基础闭环（PR `#49`，`adae3d7`）*，支持「回喂主河道处理」与「复制脱敏 Issue 草稿」（零自动外写）；一键 `gh issue list` 查重仍按需演进。
+4. **路线 C 多会话 / 多支流并列分屏 ADE 视图**：暂缓递归分屏树（见 [research/08](research/08-workbench-terminal-telemetry-benchmark.md)）；若日后真机高频出现双河道对照需求，再评估受控 2 栏双泳道模式。
 5. **自主协调者派工（MCP / Tool 插槽）**：*已提升至 M5c（见 [ADR 0012](adr/0012-coordinator-containment-ephemeral-mcp-and-working-tree-diff.md)）*，经 ACP `NewSessionRequest.McpServers` 注入每会话临时 loopback HTTP MCP，CLI 继续保留 ```` ```dfs-branch ```` 兜底。
 6. **按需强化的可选后台安全带**：仅在真机观察到 Agent 脱离沙箱或 Worktree 越界时，启用严格 commit SHA 验收、不可变证据链与路径越界拦截。
-7. **可插拔内置 PTY 终端插件**：经 `TerminalPort` 按需接入 ConPTY / TUI 交互式终端面板。
-8. **Diff 行级评论回喂主河道 / 支流**：借鉴 Codex App 与 Conductor / Vibe Kanban，在右侧 Diff 面板支持点击行号添加批注并一键回喂对应会话上下文。
+7. **可插拔内置 PTY 终端插件**：*已落地（PR `#49`，`adae3d7`）*，复用官方 `mygo/plugins/terminal` 实现中栏底部可折叠 ConPTY 终端抽屉（`Ctrl+\``、选区引用回喂与路径跳项目文件），并保留外部终端兜底。
+8. **Diff 行级评论回喂主河道 / 支流**：*已落地（PR `#47`，`4b7321c`）*，支持 Diff 行内批注队列并回喂对应会话上下文。
 9. **协调者按需只读 Worktree 沙箱选项**：在高敏仓库场景下允许将协调者会话挂载至分离/只读 Worktree，默认仍保留读取主工作区以感知未提交改动。
 
 ## 上游工具链跟踪（`ROM4n2/defensive-cli`）

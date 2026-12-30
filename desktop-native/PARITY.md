@@ -85,4 +85,6 @@
 - [x] 双插槽语音听写与可搜索收藏模型选择器（PR `#44`，`6631384`；真窗听写与模型切换待实测）。
 - [x] Ubuntu CI 锁竞态根因修复与 PR `#42` 跟进项清债（PR `#45`，`3f413b1`）。
 - [x] Wave 1 日常高频交互打磨：意图驱动贴底跟随与「回到底部」、消息复制/编辑/重试、主河道草稿按会话隔离、`@file` 文件补全、全局快捷键、大输入框切换、侧栏筛选与注意力徽章（PR `#46`，`0e2fdb3`）。
-- [x] Wave 2 可选 `dfs-cli` 工具链联动（回执状态徽章、受白名单约束的 `run`/`check --mode ci`、Markdown 回执复制、`inspect --stats/--events` 只读诊断与脱敏上游 Issue 草稿、确认式 `.dfs.toml` 初始化）与 Diff 行内批注队列（上游增强提案 `ROM4n2/defensive-cli#143`）。
+- [x] Wave 2 可选 `dfs-cli` 工具链联动（回执状态徽章、受白名单约束的 `run`/`check --mode ci`、Markdown 回执复制、`inspect --stats/--events` 只读诊断与脱敏上游 Issue 草稿、确认式 `.dfs.toml` 初始化）与 Diff 行内批注队列（PR `#47`，`4b7321c`）。
+- [x] ADR-0016 外部 CLI 契约与窄 ACL：`dfs-cli` `schema_version: 1` `--json` 只读解析（失配 fail-closed、仅不支持 `--json` 时回退旧文本、严格分离 `stdout`/`stderr`）、双槽单飞合流刷新与结构化回执/统计/事件弹窗（PR `#48`，`744dddd`；上游 `ROM4n2/defensive-cli#143` 已关单）。
+- [x] 工作台能力对标落地与 Dependabot：MyGo `v1.0.0-beta.16`→`v1.0.0-beta.19` 零补丁升级、上下文与轮次遥测 L1 `ui.Popover` 及高水位动作、L2 体系建议「回喂主河道 / 复制脱敏 Issue 草稿」、基于官方 `mygo/plugins/terminal` 的中栏底部可折叠 ConPTY 终端抽屉（`Ctrl+\``、选区引用、路径跳项目文件、随包 `ghostty-vt.dll`）与 `.github/dependabot.yml`（PR `#49`，`adae3d7`；真窗 HITL 待实测）。
