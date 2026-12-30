@@ -57,6 +57,7 @@ func TestM5DelivCardsAndAcceptanceDualTheme(t *testing.T) {
 			st.ActiveSession.Set(sv)
 
 			var closedViaBtn bool
+			var fedCard, draftCard *app.ConfluenceCard
 			sh := NewWorkbenchShell(st, Actions{
 				DeliveryActions: DeliveryActions{
 					OnOpenAcceptance: func(sid, tid, title string) {
@@ -65,6 +66,8 @@ func TestM5DelivCardsAndAcceptanceDualTheme(t *testing.T) {
 						st.Delivery.AcceptanceTribID.Set(tid)
 						st.Delivery.AcceptanceTitle.Set(title)
 					},
+					OnFeedSystemicSuggestion: func(c app.ConfluenceCard) { cp := c; fedCard = &cp },
+					OnCopySystemicIssueDraft: func(c app.ConfluenceCard) { cp := c; draftCard = &cp },
 				},
 			})
 			tt := ui.NewTester(sh.Render, 1360, 900)
@@ -72,10 +75,19 @@ func TestM5DelivCardsAndAcceptanceDualTheme(t *testing.T) {
 			tt.SetScale(1.5)
 			tt.Frame()
 
-			for _, want := range []string{"L2 · 需主河道共议", "L1 · 支流内消化", "L0 · 平静汇流", "补充契约测试", "已汇入主线"} {
+			for _, want := range []string{"L2 · 需主河道共议", "L1 · 支流内消化", "L0 · 平静汇流", "补充契约测试", "已汇入主线", "回喂主河道处理", "复制脱敏 Issue 草稿"} {
 				if !tt.HasText(want) {
 					t.Fatalf("[%s] missing confluence text %q in %v", mode, want, tt.Texts())
 				}
+			}
+			if err := tt.Click("回喂主河道处理"); err != nil {
+				t.Fatalf("[%s] click feed systemic failed: %v", mode, err)
+			}
+			if err := tt.Click("复制脱敏 Issue 草稿"); err != nil {
+				t.Fatalf("[%s] click copy systemic draft failed: %v", mode, err)
+			}
+			if fedCard == nil || fedCard.TributaryID != "t-auth" || draftCard == nil || draftCard.TributaryID != "t-auth" {
+				t.Fatalf("[%s] systemic callbacks did not fire: fed=%v draft=%v", mode, fedCard, draftCard)
 			}
 
 			// Switch to tributary lane and check Worker + Verify cards.

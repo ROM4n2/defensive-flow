@@ -287,7 +287,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 					})
 					ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
 						ui.Row().Style(s.Grow(1), s.Align(s.Center), s.Gap(6)).Children(func() {
-							sh.renderComposerContextFooter()
+							sh.renderComposerContextFooter(activeLane)
 						})
 						renderActionButtons()
 					})

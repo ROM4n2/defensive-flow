@@ -12,6 +12,7 @@ func (sh *WorkbenchShell) hasBlockingModalOpen() bool {
 	return st.Admin.PaletteOpen.Peek() ||
 		st.Admin.SettingsOpen.Peek() ||
 		st.Controls.ModelPickerOpen.Peek() ||
+		st.Controls.ContextPopoverOpen.Peek() ||
 		st.DFS.ModalOpen.Peek() ||
 		st.CloseConfirmOpen.Peek() ||
 		st.Delivery.AcceptanceOpen.Peek() ||
@@ -52,6 +53,18 @@ func (sh *WorkbenchShell) registerGlobalShortcuts() {
 			insp.Maximized.Set(false)
 		}
 		insp.Collapsed.Set(next)
+	})
+
+	// Ctrl+`：切换底部内置终端抽屉。
+	ui.Shortcut(ui.Cmd, ui.KeyBackquote, func() {
+		if sh.hasBlockingModalOpen() {
+			return
+		}
+		if sh.actions.OnToggleTerminalDrawer != nil {
+			sh.actions.OnToggleTerminalDrawer()
+			return
+		}
+		sh.state.Terminal.Collapsed.Set(!sh.state.Terminal.Collapsed.Peek())
 	})
 
 	// Ctrl+Shift+M：打开模型选择器。

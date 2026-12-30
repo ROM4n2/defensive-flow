@@ -28,6 +28,22 @@ func humanTokens(n int64) string {
 	}
 }
 
+// formatDurationShort 将毫秒耗时格式化为紧凑文本（<1s 显示 ms，<60s 显示 s，其余显示 m+s）。
+func formatDurationShort(ms int64) string {
+	if ms <= 0 {
+		return ""
+	}
+	if ms < 1000 {
+		return fmt.Sprintf("%dms", ms)
+	}
+	if ms < 60_000 {
+		sec := float64(ms) / 1000.0
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", sec), ".0") + "s"
+	}
+	totalSec := ms / 1000
+	return fmt.Sprintf("%dm%ds", totalSec/60, totalSec%60)
+}
+
 // contextUsageInfo 依据最新 usage_update 快照计算上下文用量文本、截断比例 [0,1] 与告警档位。
 // 档位：-1 = 未知；0 = <50%；1 = [50%,75%)；2 = [75%,90%)；3 = >=90%。
 // 严禁在此累加整轮 PromptResponse.usage，避免 antigravity 多请求叠加超出窗口大小。
@@ -59,21 +75,19 @@ func contextUsageInfo(u *workflow.ContextWindowUsage) (text string, ratio float6
 	return text, ratio, tier
 }
 
-// renderContextUsage 在输入框工具栏渲染当前会话上下文窗口占用徽章与细进度条。
+// renderContextUsageAnchor 在输入框工具栏渲染可点击的 L0 上下文用量与最近耗时胶囊，并挂载 L1 遥测 Popover。
 // 该函数不直接读取任何 signal，仅消费调用方已读取的 snap 快照。
-func renderContextUsage(snap workflow.SessionControlsSnapshot) {
+func (sh *WorkbenchShell) renderContextUsageAnchor(snap workflow.SessionControlsSnapshot, activeLane string) {
 	text, ratio, tier := contextUsageInfo(snap.Usage)
-	if tier < 0 {
-		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			ui.Text(text).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-		})
-		return
+	latency := ""
+	if snap.Telemetry != nil && snap.Telemetry.LastDurationMs > 0 {
+		latency = formatDurationShort(snap.Telemetry.LastDurationMs)
 	}
 
 	var (
 		textColor = s.Palette.TextMuted
 		barColor  = Semantic.Success
-		rowStyle  = s.Of(s.Gap(6), s.Align(s.Center), s.NoShrink(true))
+		btnStyle  = s.Of(s.Gap(6), s.Align(s.Center), s.NoShrink(true), s.Padding(1, 5), s.Radius(4), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)))
 		txtStyle  = s.Of(s.FontSize(11))
 	)
 	switch tier {
@@ -83,12 +97,12 @@ func renderContextUsage(snap workflow.SessionControlsSnapshot) {
 	case 2:
 		textColor = Semantic.WarningText
 		barColor = Semantic.Warning
-		rowStyle = s.Of(rowStyle, s.Padding(1, 6), s.Radius(4), s.Background(Semantic.WarningSoft))
+		btnStyle = s.Of(btnStyle, s.Background(Semantic.WarningSoft))
 		txtStyle = s.Of(txtStyle, s.FontWeight(s.Semibold))
 	case 3:
 		textColor = Semantic.Danger
 		barColor = Semantic.Danger
-		rowStyle = s.Of(rowStyle, s.Padding(1, 6), s.Radius(4), s.Background(Semantic.DangerSoft))
+		btnStyle = s.Of(btnStyle, s.Background(Semantic.DangerSoft))
 		txtStyle = s.Of(txtStyle, s.FontWeight(s.Semibold))
 	}
 	txtStyle = s.Of(txtStyle, s.TextColor(textColor))
@@ -101,25 +115,40 @@ func renderContextUsage(snap workflow.SessionControlsSnapshot) {
 		fillW = contextGaugeTrackWidth
 	}
 
-	ui.Row().Style(rowStyle).Children(func() {
-		ui.Text(text).Style(txtStyle)
-		ui.Row().Style(
-			s.Width(contextGaugeTrackWidth),
-			s.Height(4),
-			s.Radius(2),
-			s.Background(Semantic.SubtleBg),
-			s.Align(s.Center),
-			s.NoShrink(true),
-		).Children(func() {
-			if fillW > 0 {
+	anchor := ui.ButtonBase().
+		Label("会话上下文与遥测").
+		Tooltip("点击查看上下文占用、轮次遥测与快捷操作").
+		OnClick(func() {
+			pop := sh.state.Controls.ContextPopoverOpen
+			pop.Set(!pop.Peek())
+		}).
+		Style(btnStyle).
+		Children(func() {
+			ui.Text(text).Style(txtStyle)
+			if tier >= 0 {
 				ui.Row().Style(
-					s.Width(fillW),
+					s.Width(contextGaugeTrackWidth),
 					s.Height(4),
 					s.Radius(2),
-					s.Background(barColor),
+					s.Background(Semantic.SubtleBg),
+					s.Align(s.Center),
 					s.NoShrink(true),
-				)
+				).Children(func() {
+					if fillW > 0 {
+						ui.Row().Style(
+							s.Width(fillW),
+							s.Height(4),
+							s.Radius(2),
+							s.Background(barColor),
+							s.NoShrink(true),
+						)
+					}
+				})
+			}
+			if latency != "" {
+				ui.Text("· "+latency).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 			}
 		})
-	})
+
+	sh.renderContextTelemetryPopover(anchor, snap, activeLane)
 }

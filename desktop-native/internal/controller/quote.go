@@ -17,9 +17,10 @@ const (
 type QuoteSource string
 
 const (
-	QuoteSourceDiff   QuoteSource = "diff"
-	QuoteSourceLog    QuoteSource = "log"
-	QuoteSourceVerify QuoteSource = "verify"
+	QuoteSourceDiff     QuoteSource = "diff"
+	QuoteSourceLog      QuoteSource = "log"
+	QuoteSourceVerify   QuoteSource = "verify"
+	QuoteSourceTerminal QuoteSource = "terminal"
 )
 
 // EvidenceQuote 描述一条可附着到草稿输入框的有界引用片段（零 I/O 纯值对象）。
@@ -80,6 +81,8 @@ func FormatEvidenceQuote(q EvidenceQuote) string {
 		meta = append(meta, "验收日志")
 	case QuoteSourceVerify:
 		meta = append(meta, "测试输出")
+	case QuoteSourceTerminal:
+		meta = append(meta, "终端")
 	default:
 		meta = append(meta, "证据")
 	}

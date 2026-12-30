@@ -93,11 +93,23 @@ func (sh *WorkbenchShell) renderConfluenceCard(sessionID string, card app.Conflu
 		}
 		if card.SystemicSuggestion != "" {
 			ui.Column().Style(
-				s.Width(s.Fill), s.Padding(8, 10), s.Gap(3), s.Radius(8),
+				s.Width(s.Fill), s.Padding(8, 10), s.Gap(6), s.Radius(8),
 				s.Background(Semantic.WarningSoft), s.BorderWidth(1), s.BorderColor(Semantic.WarningBorder),
 			).Children(func() {
 				ui.Text("体系改进建议（主动上浮）").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(Semantic.WarningText))
 				ui.Text(card.SystemicSuggestion).Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+				ui.Row().Style(s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					ui.Button("回喂主河道处理").Label("回喂主河道处理").OnClick(func() {
+						if sh.actions.OnFeedSystemicSuggestion != nil {
+							sh.actions.OnFeedSystemicSuggestion(card)
+						}
+					}).Style(s.Padding(3, 9), s.FontSize(11), s.Radius(6), s.Background(Semantic.CardBg), s.TextColor(s.Palette.Text), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+					ui.Button("复制脱敏 Issue 草稿").Label("复制脱敏 Issue 草稿").OnClick(func() {
+						if sh.actions.OnCopySystemicIssueDraft != nil {
+							sh.actions.OnCopySystemicIssueDraft(card)
+						}
+					}).Style(s.Padding(3, 9), s.FontSize(11), s.Radius(6), s.Background(Semantic.CardBg), s.TextColor(s.Palette.Text), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+				})
 			})
 		}
 

@@ -30,6 +30,8 @@ type DeliveryActions struct {
 	OnPreviewHandoffByID       func(sessionID, tribID, handoffID string)
 	OnAcceptHandoff            func(sessionID, tribID, handoffID, envelopePath, targetProfile string, confirmed bool, expectedSHA string)
 	OnRevokeHandoff            func(sessionID, tribID, handoffID string)
+	OnFeedSystemicSuggestion   func(card app.ConfluenceCard)
+	OnCopySystemicIssueDraft   func(card app.ConfluenceCard)
 }
 
 // HandoffPreviewState 持有当前打开的交接只读预览弹窗上下文。

@@ -38,6 +38,19 @@ type ContextWindowUsage struct {
 	UpdatedAt time.Time `json:"updated_at,omitzero"`
 }
 
+// TurnTelemetry 记录协议层上报的轮次耗时与 Token 遥测（与 ContextWindowUsage 严格分离，不累加至窗口占用）。
+type TurnTelemetry struct {
+	LastDurationMs   int64     `json:"last_duration_ms,omitempty"`
+	InputTokens      int64     `json:"input_tokens,omitempty"`
+	OutputTokens     int64     `json:"output_tokens,omitempty"`
+	CachedReadTokens int64     `json:"cached_read_tokens,omitempty"`
+	ThoughtTokens    int64     `json:"thought_tokens,omitempty"`
+	TotalTokens      int64     `json:"total_tokens,omitempty"`
+	Turns            int       `json:"turns,omitempty"`
+	Protocol         string    `json:"protocol,omitempty"`
+	UpdatedAt        time.Time `json:"updated_at,omitzero"`
+}
+
 // SessionControlsSnapshot 描述单个会话/泳道实时观测到的原生控制能力快照。
 type SessionControlsSnapshot struct {
 	SessionKey          string                `json:"session_key,omitempty"`
@@ -50,6 +63,7 @@ type SessionControlsSnapshot struct {
 	CurrentMode         string                `json:"current_mode,omitempty"`
 	AvailableModes      []ConfigOptionChoice  `json:"available_modes,omitempty"`
 	Usage               *ContextWindowUsage   `json:"usage,omitempty"`
+	Telemetry           *TurnTelemetry        `json:"telemetry,omitempty"`
 	UpdatedAt           time.Time             `json:"updated_at,omitzero"`
 }
 
@@ -71,6 +85,10 @@ func CloneSessionControls(in SessionControlsSnapshot) SessionControlsSnapshot {
 	if in.Usage != nil {
 		u := *in.Usage
 		out.Usage = &u
+	}
+	if in.Telemetry != nil {
+		tel := *in.Telemetry
+		out.Telemetry = &tel
 	}
 	return out
 }

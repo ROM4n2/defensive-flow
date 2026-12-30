@@ -302,4 +302,14 @@ func TestM1EvidenceQuoteBoundsAppendAndStaleDetection(t *testing.T) {
 	if IsQuoteStale(EvidenceQuote{ID: "q3"}, "9999999999999999") {
 		t.Fatal("expected quote without CandidateSHA not stale")
 	}
+
+	termFormatted := FormatEvidenceQuote(EvidenceQuote{
+		ID:      "qt1",
+		Source:  QuoteSourceTerminal,
+		Label:   "dfs-flow",
+		Snippet: "FAIL TestFoo",
+	})
+	if !strings.Contains(termFormatted, "> [引用 终端 · dfs-flow]") {
+		t.Fatalf("expected terminal quote header, got:\n%s", termFormatted)
+	}
 }
