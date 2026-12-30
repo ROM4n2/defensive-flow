@@ -112,6 +112,17 @@ type DFSToolchainBackend interface {
 	WriteDFSToml(ctx context.Context, req app.WriteDFSTomlRequest) (app.DFSRepoStatus, error)
 }
 
+// InteractiveTerminalBackend 收窄受控交互式 ConPTY 终端接管与解绑端口（FLOW-C2 / #16）。
+type InteractiveTerminalBackend interface {
+	ListInteractiveTerminals() []workflow.InteractiveTerminalSnapshot
+	InspectInteractiveTerminal(id string) (workflow.InteractiveTerminalSnapshot, error)
+	TakeOverInteractiveTerminal(id string) (workflow.InteractiveTerminalSnapshot, error)
+	HandBackInteractiveTerminal(id string) (workflow.InteractiveTerminalSnapshot, error)
+	CancelInteractiveTerminal(id string) (workflow.InteractiveTerminalSnapshot, error)
+	AttachInteractiveViewer(id string) (app.InteractiveViewerConn, workflow.InteractiveTerminalSnapshot, error)
+	SubscribeInteractiveTerminal(id string) (<-chan workflow.InteractiveTerminalSnapshot, func(), error)
+}
+
 // Backend 组合控制器依赖的全部 L2 app.Service 端口，严禁穿透 L1 叶子包。
 type Backend interface {
 	ProjectSessionBackend
@@ -121,6 +132,7 @@ type Backend interface {
 	SessionControlsBackend
 	SpeechBackend
 	DFSToolchainBackend
+	InteractiveTerminalBackend
 }
 
 var _ Backend = (*app.Service)(nil)

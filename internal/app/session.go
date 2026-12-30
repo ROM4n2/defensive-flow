@@ -726,6 +726,9 @@ func (s *Service) DeleteSession(ctx context.Context, sessionID string) error {
 
 // CloseSessions 在应用退出时优雅回收所有活跃长驻会话子进程与临时 MCP 端点。
 func (s *Service) CloseSessions(ctx context.Context) {
+	if s.interactiveTerms != nil {
+		s.interactiveTerms.CloseAll()
+	}
 	s.closeAllCoordinatorMCPs(ctx)
 	s.sessions.CloseAll(context.WithoutCancel(ctx))
 }

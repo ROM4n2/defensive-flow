@@ -3,6 +3,7 @@ package views
 import (
 	"testing"
 
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -101,6 +102,82 @@ func TestWave2TerminalDrawerLifecycleAndActions(t *testing.T) {
 	tt.Frame()
 	if !st.Terminal.Collapsed.Peek() {
 		t.Fatal("expected drawer collapsed after close icon")
+	}
+	if u, ow := tt.Untracked(), tt.OwnedWrites(); len(u) != 0 || len(ow) != 0 {
+		t.Fatalf("reactivity leak untracked=%v owned=%v", u, ow)
+	}
+}
+
+func TestWave2InteractiveTakeoverBannerAndActions(t *testing.T) {
+	st := NewUIState()
+	st.ActiveSession.Set(sampleSessionView(t))
+	st.Terminal.Collapsed.Set(false)
+	pane := &fakeTerminalPane{text: "INTERACTIVE-OUT"}
+	snap := workflow.InteractiveTerminalSnapshot{
+		ID:          "it-1",
+		TaskTitle:   "人工确认夹具",
+		WorktreeDir: "wt/c2",
+		PID:         9527,
+		Phase:       workflow.InteractivePhaseAwaitingHuman,
+		Owner:       workflow.TerminalOwnerAgent,
+		WaitReason:  "等待人工输入 continue",
+	}
+	st.Terminal.Tabs.Set([]TerminalTab{{
+		ID:          "interactive:it-1",
+		Label:       "人工确认夹具",
+		Dir:         "wt/c2",
+		Interactive: &snap,
+		Pane:        pane,
+	}})
+	st.Terminal.ActiveTabID.Set("interactive:it-1")
+
+	var took, handed, cancelled string
+	sh := NewWorkbenchShell(st, Actions{
+		TerminalActions: TerminalActions{
+			OnTakeOverInteractive: func(id string) { took = id },
+			OnHandBackInteractive: func(id string) { handed = id },
+			OnCancelInteractive:   func(id string) { cancelled = id },
+		},
+	})
+	tt := ui.NewTester(sh.Render, 1360, 860)
+	defer tt.Close()
+	tt.Frame()
+
+	for _, want := range []string{"等待人工接管", "待接管", "等待原因：等待人工输入 continue", "PID 9527", "不用于密码/验证码/Token"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing interactive banner text %q in %v", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("接管键盘"); err != nil {
+		t.Fatalf("click take over failed: %v", err)
+	}
+	if took != "it-1" {
+		t.Fatalf("expected took=it-1, got %q", took)
+	}
+
+	// 切换为人工接管态，应显示「交回给 Agent」。
+	snap.Owner = workflow.TerminalOwnerHuman
+	snap.Phase = workflow.InteractivePhaseHumanActive
+	cp := snap
+	st.Terminal.Tabs.Set([]TerminalTab{{
+		ID:          "interactive:it-1",
+		Label:       "人工确认夹具",
+		Dir:         "wt/c2",
+		Interactive: &cp,
+		Pane:        pane,
+	}})
+	tt.Frame()
+	if !tt.HasText("人工接管中 · Agent 已阻断") {
+		t.Fatalf("expected human_active badge, got %v", tt.Texts())
+	}
+	if err := tt.Click("交回给 Agent"); err != nil {
+		t.Fatalf("click hand back failed: %v", err)
+	}
+	if err := tt.Click("中止交互进程"); err != nil {
+		t.Fatalf("click cancel interactive failed: %v", err)
+	}
+	if handed != "it-1" || cancelled != "it-1" {
+		t.Fatalf("unexpected callbacks: handed=%q cancelled=%q", handed, cancelled)
 	}
 	if u, ow := tt.Untracked(), tt.OwnedWrites(); len(u) != 0 || len(ow) != 0 {
 		t.Fatalf("reactivity leak untracked=%v owned=%v", u, ow)

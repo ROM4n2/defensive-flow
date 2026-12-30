@@ -66,7 +66,9 @@ func (sh *WorkbenchShell) renderTerminalDrawer() {
 								Style(s.Gap(4), s.Align(s.Center), s.Cursor(s.CursorPointer)).
 								Children(func() {
 									ui.Text(lbl).Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(labelColor), s.MaxLines(1))
-									if tab.Exited {
+									if tab.Interactive != nil && tab.Interactive.Phase == "awaiting_human" {
+										ui.Text("待接管").Style(s.FontSize(10), s.TextColor(Semantic.WarningText))
+									} else if tab.Exited {
 										ui.Text(fmt.Sprintf("已退出(%d)", tab.ExitCode)).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 									}
 								})
@@ -153,6 +155,9 @@ func (sh *WorkbenchShell) renderTerminalDrawer() {
 				).Children(func() {
 					ui.Text(errMsg).Style(s.FontSize(11), s.TextColor(Semantic.Danger))
 				})
+			}
+			if active, ok := term.ActiveTabRead(); ok && active.Interactive != nil {
+				sh.renderInteractiveTerminalBar(*active.Interactive)
 			}
 		})
 

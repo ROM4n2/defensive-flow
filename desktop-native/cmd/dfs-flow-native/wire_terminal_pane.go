@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/views"
+	"github.com/ROM4n2/defensive-flow/internal/app"
 	"github.com/egoist/mygo/plugins/terminal"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -66,6 +67,23 @@ func defaultNewTerminalPane(cfg terminalPaneConfig) (views.TerminalPane, error) 
 		OnKey: func(mods ui.Modifiers, key ui.Key) bool {
 			if mods == ui.Cmd && key == ui.KeyBackquote && cfg.OnToggleDrawer != nil {
 				cfg.OnToggleDrawer()
+				return true
+			}
+			return false
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &mygoTerminalPane{term: term}, nil
+}
+
+func defaultNewConnTerminalPane(conn app.InteractiveViewerConn, onToggleDrawer func()) (views.TerminalPane, error) {
+	term, err := terminal.New(terminal.Options{
+		Conn: conn,
+		OnKey: func(mods ui.Modifiers, key ui.Key) bool {
+			if mods == ui.Cmd && key == ui.KeyBackquote && onToggleDrawer != nil {
+				onToggleDrawer()
 				return true
 			}
 			return false

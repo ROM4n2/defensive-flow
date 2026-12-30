@@ -4,6 +4,7 @@ go 1.27.3
 
 require (
 	github.com/bmatcuk/doublestar/v4 v4.10.9
+	github.com/charmbracelet/x/conpty v0.2.0
 	github.com/coder/acp-go-sdk v0.20.0
 	github.com/go-audio/audio v1.0.0
 	github.com/go-audio/wav v1.1.0

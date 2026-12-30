@@ -34,6 +34,7 @@
 | 问题域 / 决策场景 | 目标文档 | 核心结论摘要 |
 | --- | --- | --- |
 | Issue #21 全波次（P0–P3）OSS 复用、验收/检查点/守卫/快照/ConPTY 选型与 `CLI #48` 边界 | [06-roadmap-oss-reuse-and-modular-contracts.md](06-roadmap-oss-reuse-and-modular-contracts.md) | 仓内资产复用清单；`doublestar/v4`、`gofrs/flock` 准入与不引入红线；沉淀 `CLI #48` Win11 Job Object 逃逸教训 |
+| Windows 人工接管交互终端后继续原进程（`FLOW-C2 / #16`，2026-12-31） | [2026-12-31-flow-c2-windows-interactive-terminal.md](../specs/2026-12-31-flow-c2-windows-interactive-terminal.md) | 借鉴 Crush v1.0.0 输入归属互斥概念（禁复制 FSL 源码）；L1 `x/conpty@v0.2.0` + `CREATE_SUSPENDED` + Job Object + `PauseIdle`，L2 环形缓冲与非杀进程 `attachConn`，L3/L4 复用 `mygo/plugins/terminal` `Options.Conn` |
 
 ## 延伸索引（架构决策与规格）
 

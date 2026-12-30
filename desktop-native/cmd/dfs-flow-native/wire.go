@@ -61,10 +61,12 @@ type runtimeWiring struct {
 	voiceTickStop   func()
 	speechDLcancel  context.CancelFunc
 	themePersistMu  sync.Mutex
-	termMu          sync.Mutex
-	termSeq         atomic.Uint64
-	termQuoteSeq    atomic.Uint64
-	newTermPaneFn   func(cfg terminalPaneConfig) (views.TerminalPane, error)
+	termMu            sync.Mutex
+	termSeq           atomic.Uint64
+	termQuoteSeq      atomic.Uint64
+	newTermPaneFn     func(cfg terminalPaneConfig) (views.TerminalPane, error)
+	newConnTermPaneFn func(conn app.InteractiveViewerConn, onToggleDrawer func()) (views.TerminalPane, error)
+	termUnsubs        map[string]func()
 }
 
 func (w *runtimeWiring) resetInspectorForRepo(repo string) {

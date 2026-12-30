@@ -48,3 +48,33 @@ func TestProcessMonitorCeilingIncludesStartup(t *testing.T) {
 		}
 	})
 }
+
+func TestProcessMonitorPauseAndResumeIdle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const idle = 200 * time.Millisecond
+		m := newProcessMonitor(t.Context(), idle, 2*time.Second, nil)
+		defer m.Stop()
+		m.startIdle()
+
+		time.Sleep(100 * time.Millisecond)
+		m.PauseIdle()
+		// 暂停期间静默超过 2 倍空闲窗口，不应触发 ErrIdle。
+		time.Sleep(500 * time.Millisecond)
+		synctest.Wait()
+		if err := context.Cause(m.Context()); err != nil {
+			t.Fatalf("暂停空闲检测期间误触发超时: %v", err)
+		}
+		m.ResumeIdle()
+		// 恢复后应重新起算完整空闲窗口。
+		time.Sleep(idle - time.Millisecond)
+		synctest.Wait()
+		if err := context.Cause(m.Context()); err != nil {
+			t.Fatalf("恢复空闲检测后窗口被缩短: %v", err)
+		}
+		time.Sleep(time.Millisecond)
+		synctest.Wait()
+		if err := context.Cause(m.Context()); !errors.Is(err, ErrIdle) {
+			t.Fatalf("恢复后静默满窗口应触发 ErrIdle，得到: %v", err)
+		}
+	})
+}
