@@ -59,16 +59,7 @@ func (sh *WorkbenchShell) renderDFSModal() {
 							}
 							ui.Text("本地回执状态 · "+ver).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
 							if st != nil {
-								badge := "未验证"
-								bg, fg := Semantic.SubtleBg, s.Palette.TextMuted
-								switch st.Receipt.Status {
-								case "current":
-									badge, bg, fg = "current", Semantic.SuccessSoft, Semantic.Success
-								case "stale":
-									badge, bg, fg = "stale", Semantic.WarningSoft, Semantic.WarningText
-								case "missing":
-									badge = "missing"
-								}
+								badge, bg, fg := dfsReceiptBadgeStyle(st.Receipt.Status)
 								ui.Badge(badge).Style(s.Background(bg), s.TextColor(fg))
 							}
 						})
@@ -79,6 +70,7 @@ func (sh *WorkbenchShell) renderDFSModal() {
 						} else {
 							ui.Text("暂无本地回执记录。").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 						}
+						sh.renderDFSReceiptDetails(st)
 						ui.Row().Style(s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
 							ui.Button("刷新").Label("刷新 DFS 状态").Disabled(loading || running != "").OnClick(func() {
 								if sh.actions.OnRefreshDFSStatus != nil {
@@ -167,28 +159,7 @@ func (sh *WorkbenchShell) renderDFSModal() {
 					})
 
 					// inspect --stats / --events 诊断卡片。
-					if st != nil && (st.StatsRaw != "" || st.EventsRaw != "") {
-						ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(12), s.Gap(8)).Children(func() {
-							ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Wrap(true), s.Gap(6)).Children(func() {
-								ui.Text(fmt.Sprintf("只读诊断（统计与摩擦事件 · %d 条）", st.EventCount)).
-									Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
-								if st.IssueDraft != "" {
-									draft := st.IssueDraft
-									ui.Button("复制脱敏上游 Issue 草稿").Label("复制脱敏上游 Issue 草稿").OnClick(func() {
-										if sh.actions.OnCopyDFSIssueDraft != nil {
-											sh.actions.OnCopyDFSIssueDraft(draft)
-										}
-									}).Style(styleSoftAccentBtn, s.Padding(3, 9), s.FontSize(11))
-								}
-							})
-							if st.StatsRaw != "" {
-								ui.Text(st.StatsRaw).Style(s.Font("monospace"), s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.MaxLines(10))
-							}
-							if st.EventsRaw != "" {
-								ui.Text(st.EventsRaw).Style(s.Font("monospace"), s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.MaxLines(12))
-							}
-						})
-					}
+					sh.renderDFSDiagnosticsCard(st)
 				})
 			})
 		})

@@ -30,31 +30,39 @@ var (
 
 // DFSReceiptSummary 描述从 `dfs-cli receipt` 只读解析出的本地回执摘要（绝不替代独立 A1 验收）。
 type DFSReceiptSummary struct {
-	Status     string `json:"status"` // current | stale | missing | unknown
-	Scope      string `json:"scope,omitempty"`
-	Runner     string `json:"runner,omitempty"`
-	Source     string `json:"source,omitempty"`
-	Worktree   string `json:"worktree,omitempty"`
-	Head       string `json:"head,omitempty"`
-	Tree       string `json:"tree,omitempty"`
-	VerifiedAt string `json:"verified_at,omitempty"`
-	Acceptance string `json:"acceptance,omitempty"`
-	RawText    string `json:"raw_text,omitempty"`
-	Markdown   string `json:"markdown,omitempty"`
+	Status           string            `json:"status"` // current | expired | no_evidence | stale | missing | unknown
+	Scope            string            `json:"scope,omitempty"`
+	Runner           string            `json:"runner,omitempty"`
+	Source           string            `json:"source,omitempty"`
+	Worktree         string            `json:"worktree,omitempty"`
+	Head             string            `json:"head,omitempty"`
+	Tree             string            `json:"tree,omitempty"`
+	ReceiptTree      string            `json:"receipt_tree,omitempty"`
+	VerifiedAt       string            `json:"verified_at,omitempty"`
+	Acceptance       string            `json:"acceptance,omitempty"`
+	StopEvidenceNote string            `json:"stop_evidence_note,omitempty"`
+	ContractMode     string            `json:"contract_mode,omitempty"` // json-v1 | legacy-text | schema-unsupported | json-error
+	SchemaNotice     string            `json:"schema_notice,omitempty"`
+	Impact           *DFSImpactSummary `json:"impact,omitempty"`
+	RawText          string            `json:"raw_text,omitempty"`
+	Markdown         string            `json:"markdown,omitempty"`
 }
 
 // DFSRepoStatus 描述目标仓库的 dfs-cli 可用性、配置存在性、回执与只读诊断信息。
 type DFSRepoStatus struct {
-	Repo       string            `json:"repo"`
-	Installed  bool              `json:"installed"`
-	Version    string            `json:"version,omitempty"`
-	HasConfig  bool              `json:"has_config"`
-	Receipt    DFSReceiptSummary `json:"receipt"`
-	StatsRaw   string            `json:"stats_raw,omitempty"`
-	EventsRaw  string            `json:"events_raw,omitempty"`
-	EventCount int               `json:"event_count"`
-	Anomalies  []string          `json:"anomalies,omitempty"`
-	IssueDraft string            `json:"issue_draft,omitempty"`
+	Repo         string            `json:"repo"`
+	Installed    bool              `json:"installed"`
+	Version      string            `json:"version,omitempty"`
+	HasConfig    bool              `json:"has_config"`
+	Receipt      DFSReceiptSummary `json:"receipt"`
+	Stats        *DFSStatsSummary  `json:"stats,omitempty"`
+	StatsRaw     string            `json:"stats_raw,omitempty"`
+	Events       []DFSEventSummary `json:"events,omitempty"`
+	EventsRaw    string            `json:"events_raw,omitempty"`
+	EventCount   int               `json:"event_count"`
+	Anomalies    []string          `json:"anomalies,omitempty"`
+	SchemaNotice string            `json:"schema_notice,omitempty"`
+	IssueDraft   string            `json:"issue_draft,omitempty"`
 }
 
 // RunDFSCommandRequest 定义受白名单约束的 dfs-cli 执行请求。
@@ -274,23 +282,36 @@ func (s *Service) InspectDFSStatus(ctx context.Context, repo string) (DFSRepoSta
 	if _, verOut, err := s.runDFSQuick(ctx, bin, repoRoot, []string{"--version"}, dfsReadOnlyTimeout); err == nil {
 		status.Version = firstNonEmptyLine(verOut)
 	}
-	_, recOut, _ := s.runDFSQuick(ctx, bin, repoRoot, []string{"-C", repoRoot, "receipt"}, dfsReadOnlyTimeout)
-	status.Receipt = ParseDFSReceiptText(recOut)
+	status.Receipt = s.inspectDFSReceipt(ctx, bin, repoRoot)
 
 	if _, mdOut, err := s.runDFSQuick(ctx, bin, repoRoot, []string{"-C", repoRoot, "receipt", "--markdown"}, dfsReadOnlyTimeout); err == nil {
 		status.Receipt.Markdown = mdOut
 	}
-	if _, statsOut, err := s.runDFSQuick(ctx, bin, repoRoot, []string{"-C", repoRoot, "inspect", "--stats"}, dfsReadOnlyTimeout); err == nil {
-		status.StatsRaw = statsOut
+	var notices []string
+	if status.Receipt.SchemaNotice != "" {
+		notices = append(notices, status.Receipt.SchemaNotice)
 	}
-	if _, eventsOut, err := s.runDFSQuick(ctx, bin, repoRoot, []string{"-C", repoRoot, "inspect", "--events"}, dfsReadOnlyTimeout); err == nil {
-		status.EventsRaw = eventsOut
-		cnt, anomalies := ParseDFSEventsText(eventsOut)
-		status.EventCount = cnt
-		status.Anomalies = anomalies
-		if len(anomalies) > 0 {
-			status.IssueDraft = BuildSanitizedDFSIssueDraft(status.Version, anomalies)
-		}
+	statsSum, statsRaw, statsNotice := s.inspectDFSStats(ctx, bin, repoRoot)
+	status.Stats = statsSum
+	status.StatsRaw = statsRaw
+	if statsNotice != "" {
+		notices = append(notices, statsNotice)
+	}
+	events, anomalies, eventsRaw, eventsNotice := s.inspectDFSEvents(ctx, bin, repoRoot)
+	status.Events = events
+	status.EventsRaw = eventsRaw
+	status.Anomalies = anomalies
+	if len(events) > 0 {
+		status.EventCount = len(events)
+	} else {
+		status.EventCount = len(anomalies)
+	}
+	if eventsNotice != "" {
+		notices = append(notices, eventsNotice)
+	}
+	status.SchemaNotice = strings.Join(notices, " ")
+	if len(anomalies) > 0 {
+		status.IssueDraft = BuildSanitizedDFSIssueDraft(status.Version, anomalies)
 	}
 	return status, nil
 }
