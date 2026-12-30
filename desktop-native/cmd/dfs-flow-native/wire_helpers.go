@@ -35,6 +35,9 @@ func (w *runtimeWiring) sendMainAsync(sessionID, msg, override string) {
 }
 
 func (w *runtimeWiring) sendMainWithAttachmentsAsync(sessionID, msg, override string, atts []workflow.PromptAttachment) {
+	if w.inputHistory != nil && msg != "" {
+		w.inputHistory.Add(sessionID+":main", msg)
+	}
 	w.st.SetMainSending(sessionID, true)
 	w.st.SetOptimisticMain(sessionID, msg)
 	w.refreshTaskbarIndicator()
@@ -61,5 +64,8 @@ func (w *runtimeWiring) sendMainWithAttachmentsAsync(sessionID, msg, override st
 			w.notifyTurnFinished(sessionID, "main", !turnOK, errText)
 			w.drainLaneQueue(sessionID, "main", turnOK, "")
 		})
+		if repo := w.activeRepo(); repo != "" {
+			w.loadWTDiffAsync(repo)
+		}
 	})
 }

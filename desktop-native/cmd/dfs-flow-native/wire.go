@@ -80,6 +80,12 @@ type runtimeWiring struct {
 	notifyMu             sync.Mutex
 	permBaselineSeen     map[string]bool
 	lastTribNotifySig    map[string]string
+
+	inputHistory          *controller.InputHistory
+	lastFocusRefreshNs    atomic.Int64
+	captureWindowBoundsFn func() workflow.WindowLayoutConfig
+	layoutPersistOnce     sync.Once
+	skipLayoutPersist     bool
 }
 
 func (w *runtimeWiring) resetInspectorForRepo(repo string) {
@@ -104,10 +110,11 @@ func (w *runtimeWiring) resetInspectorForRepo(repo string) {
 
 func newRuntimeWiring(st *views.UIState, guard *closeGuard, initialPost func(func())) *runtimeWiring {
 	w := &runtimeWiring{
-		st:          st,
-		guard:       guard,
-		pasteDedup:  controller.NewPasteDeduplicator(controller.DefaultPasteDedupWindow, nil),
-		notifyCoord: controller.NewNotificationCoordinator(),
+		st:           st,
+		guard:        guard,
+		pasteDedup:   controller.NewPasteDeduplicator(controller.DefaultPasteDedupWindow, nil),
+		notifyCoord:  controller.NewNotificationCoordinator(),
+		inputHistory: controller.NewInputHistory(),
 	}
 	if initialPost != nil {
 		fn := initialPost
@@ -229,6 +236,7 @@ func (w *runtimeWiring) close() {
 		w.mu.Unlock()
 		w.cancelActiveVoice()
 		w.cancelSpeechDownload()
+		w.persistCurrentLayout()
 		w.closeAllTerminals()
 		if w.notifier != nil {
 			w.notifier.CloseAll()

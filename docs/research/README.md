@@ -29,6 +29,7 @@
 | MyGo `v1.0.0-beta.16` 原生 UI 可行性、Windows 实测与 Go 结论（Issue #19） | [07-mygo-native-ui-feasibility.md](07-mygo-native-ui-feasibility.md) | **Go（零补丁达标）**：冷启动 `93.83 ms` vs `773.55 ms`、总工作集 `105.90 MB` vs `404.15 MB`、`0` WebView2 / `0` npm；Windows IME/OLE/DPI/Diff/Markdown HITL 通过，已立项 [ADR-0014](../adr/0014-mygo-native-desktop-migration.md) 并完成退场 Wails |
 | 内置 PTY 终端、上下文/遥测状态条、L2 进化闭环、多会话分屏 ADE 对标（2026-12-30） | [08-workbench-terminal-telemetry-benchmark.md](08-workbench-terminal-telemetry-benchmark.md) | **Wave 1** 升级 L0/L1 `ui.Popover` 遥测条与 L2 建议一键回喂/脱敏草稿；**Wave 2** 复用官方 `mygo/plugins/terminal`（ConPTY + `libghostty-vt` 随包打包）做底部抽屉；暂缓 Alma 式递归分屏树 |
 | Alma 对标 Wave A：排队追问、截图粘贴/拖放、Markdown 路径跳转/代码块复制、后台原生通知（2026-12-31） | [09-alma-wave-a-dev-ux-benchmark.md](09-alma-wave-a-dev-ux-benchmark.md) | **0 新增依赖**：复用 `mygo@v1.0.0-beta.19` 与 `acp-go-sdk@v0.20.0`；吸收 `400ms` SHA-256 粘贴去重、出错暂停/编辑回填队列、基线与聚焦抑制通知 |
+| Alma 对标 Wave B（P1）：轻量 Git 交付/聚焦刷新、布局记忆/置顶重命名/`Ctrl+F`/输入历史、`FLOW-C2` 入口（2026-12-31） | [10-alma-wave-b-p1-workbench-ux.md](10-alma-wave-b-p1-workbench-ux.md) | **0 新增依赖**：复用 `workspace.GitManager`、`Window.OnFocus`（2s 冷却）与 `WorkbenchSettings`；暂不引入 `fsnotify` 防 Windows 句柄锁 |
 
 ### 4. 工程演进路线与 OSS 复用核查
 

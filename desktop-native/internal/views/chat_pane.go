@@ -3,6 +3,7 @@ package views
 import (
 	"fmt"
 
+	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
 	"github.com/ROM4n2/defensive-flow/internal/app"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	s "github.com/egoist/mygo/style"
@@ -48,6 +49,19 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 			}
 		})
 
+		ui.Dynamic(func() {
+			sv := sh.state.ActiveSession.Get()
+			if sv == nil || sv.Session.ID != sessionID {
+				return
+			}
+			activeLane := normalizeLane(sh.state.ActiveLane.Get())
+			messages := sv.Messages
+			if activeLane != "main" {
+				messages = sh.state.TributaryViews.Get()[activeLane].Messages
+			}
+			sh.renderChatSearchBar(messages)
+		})
+
 		ui.ScrollView().TrackScroll(sh.state.ChatScroll).Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(18, 24), s.Gap(14)).Children(func() {
 				ui.Dynamic(func() {
@@ -73,8 +87,17 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 					if len(messages) == 0 {
 						sh.renderEmptyChatNotice(isMain, sv.Session.RepoName, laneKey)
 					} else {
+						onlyMatches := sh.state.WaveB != nil && sh.state.WaveB.ChatSearchOpen.Get() && sh.state.WaveB.ChatSearchOnlyMatches.Get()
+						var matchSet map[int]bool
+						if onlyMatches {
+							matchSet = make(map[int]bool)
+							for _, idx := range controller.ChatSearchMatches(messages, sh.state.WaveB.ChatSearchQuery.Get()) {
+								matchSet[idx] = true
+							}
+						}
 						lastUserPrompt := ""
-						for _, msg := range messages {
+						shownCount := 0
+						for idx, msg := range messages {
 							m := msg
 							retryPrompt := ""
 							if m.Sender == "user" {
@@ -84,11 +107,18 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 							} else {
 								retryPrompt = lastUserPrompt
 							}
+							if onlyMatches && !matchSet[idx] {
+								continue
+							}
+							shownCount++
 							fb := sv.Session.ProfileID
 							if !isMain && hasTribView && activeTribView.Tributary.WorkerProfile != "" {
 								fb = activeTribView.Tributary.WorkerProfile
 							}
 							sh.renderHistoryMessage(sessionID, activeLane, m, fb, builderIDs, defaultWorker, retryPrompt)
+						}
+						if onlyMatches && shownCount == 0 {
+							ui.Text("当前筛选词无匹配消息").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(12, 4))
 						}
 					}
 					if isMain {

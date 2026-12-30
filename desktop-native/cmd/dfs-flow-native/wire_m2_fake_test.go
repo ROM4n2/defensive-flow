@@ -191,3 +191,21 @@ func (f *wireFakeBackend) DownloadSpeechModel(context.Context, string, func(work
 	return workflow.SpeechModelInfo{}, nil
 }
 func (f *wireFakeBackend) DeleteSpeechModel(string) error { return nil }
+
+func (f *wireFakeBackend) UpdateSessionMeta(app.UpdateSessionMetaRequest) (app.SessionView, error) {
+	return app.SessionView{}, nil
+}
+func (f *wireFakeBackend) StageWorkingTreeFile(context.Context, app.WorkingTreeFileActionRequest) error {
+	return nil
+}
+func (f *wireFakeBackend) UnstageWorkingTreeFile(context.Context, app.WorkingTreeFileActionRequest) error {
+	return nil
+}
+func (f *wireFakeBackend) StageAllWorkingTree(context.Context, string) error   { return nil }
+func (f *wireFakeBackend) UnstageAllWorkingTree(context.Context, string) error { return nil }
+func (f *wireFakeBackend) CommitStagedChanges(context.Context, app.CommitWorkingTreeRequest) (app.CommitWorkingTreeResult, error) {
+	return app.CommitWorkingTreeResult{}, nil
+}
+func (f *wireFakeBackend) StartInteractiveCommand(context.Context, app.StartInteractiveCommandRequest) (workflow.InteractiveTerminalSnapshot, error) {
+	return workflow.InteractiveTerminalSnapshot{}, nil
+}

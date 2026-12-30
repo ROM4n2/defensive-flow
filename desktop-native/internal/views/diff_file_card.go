@@ -34,7 +34,7 @@ func (sh *WorkbenchShell) renderDiffBody() {
 			candidateSHA = wt.HeadSHA
 			for _, f := range wt.Files {
 				entries = append(entries, diffEntry{
-					Path: f.Path, Status: f.Status, Untracked: f.Untracked,
+					Path: f.Path, Status: f.Status, Staged: f.Staged, Untracked: f.Untracked,
 					Additions: f.Additions, Deletions: f.Deletions, Binary: f.Binary,
 				})
 			}
@@ -147,6 +147,12 @@ func (sh *WorkbenchShell) renderDiffFileCard(
 			}).Children(func() {
 				ui.Icon(chevron).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 				ui.Badge(diffStatusBadge(ent.Status, ent.Untracked)).Style(diffStatusBadgeStyle(ent.Status, ent.Untracked))
+				if isWorking && ent.Staged {
+					ui.Badge("已暂存").Style(
+						s.Background(Semantic.SuccessSoft), s.TextColor(Semantic.Success),
+						s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder), s.NoShrink(true),
+					)
+				}
 				ui.Text(ent.Path).Style(s.FontSize(12), s.FontWeight(s.Medium), s.MaxLines(1), s.TextColor(s.Palette.Text))
 				if ent.Binary || fp.Binary {
 					ui.Badge("二进制").Style(
@@ -185,6 +191,19 @@ func (sh *WorkbenchShell) renderDiffFileCard(
 							}
 							sh.actions.OnQuoteEvidence(buildDiffQuote(ent.Path, candidateSHA, fp, sel, hasSel))
 						}).Style(styleSoftAccentBtn, s.Padding(2, 7), s.FontSize(11))
+				}
+				if isWorking && sh.actions.OnStageFile != nil && !ent.Staged {
+					ui.Button("暂存").
+						Label("暂存:"+ent.Path).
+						Disabled(sh.state.WaveB.GitOpBusy.Get()).
+						OnClick(func() { sh.actions.OnStageFile(ent.Path) }).
+						Style(s.Padding(2, 7), s.FontSize(11), s.Radius(6))
+				} else if isWorking && sh.actions.OnUnstageFile != nil && ent.Staged {
+					ui.Button("取消暂存").
+						Label("取消暂存:"+ent.Path).
+						Disabled(sh.state.WaveB.GitOpBusy.Get()).
+						OnClick(func() { sh.actions.OnUnstageFile(ent.Path) }).
+						Style(s.Padding(2, 7), s.FontSize(11), s.Radius(6))
 				}
 				if isWorking && sh.actions.OnDiscardWorkingTreeFile != nil {
 					lbl := "回滚"

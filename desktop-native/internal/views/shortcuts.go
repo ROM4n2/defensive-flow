@@ -20,6 +20,7 @@ func (sh *WorkbenchShell) hasBlockingModalOpen() bool {
 		st.Delivery.HandoffMenuOpen.Peek() ||
 		st.Inspector.DiscardDialogOpen.Peek() ||
 		st.Inspector.DirtyDialogOpen.Peek() ||
+		st.WaveB.RenameDialogOpen.Peek() ||
 		st.ShowBranchDrawer.Peek()
 }
 
@@ -84,9 +85,26 @@ func (sh *WorkbenchShell) registerGlobalShortcuts() {
 		}
 	})
 
-	// Esc（无弹窗打开且当前泳道发送中）：中止流式回复。
+	// Ctrl+F：展开/收起当前对话内搜索条。
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
+		if sh.hasBlockingModalOpen() || sh.state.ActiveSession.Peek() == nil || sh.state.WaveB == nil {
+			return
+		}
+		next := !sh.state.WaveB.ChatSearchOpen.Peek()
+		sh.state.WaveB.ChatSearchOpen.Set(next)
+		if !next {
+			sh.state.WaveB.ChatSearchOnlyMatches.Set(false)
+		}
+	})
+
+	// Esc（无弹窗打开）：优先关闭对话搜索条，否则中止流式回复。
 	ui.Shortcut(0, ui.KeyEscape, func() {
 		if sh.hasBlockingModalOpen() {
+			return
+		}
+		if sh.state.WaveB != nil && sh.state.WaveB.ChatSearchOpen.Peek() {
+			sh.state.WaveB.ChatSearchOpen.Set(false)
+			sh.state.WaveB.ChatSearchOnlyMatches.Set(false)
 			return
 		}
 		sv := sh.state.ActiveSession.Peek()

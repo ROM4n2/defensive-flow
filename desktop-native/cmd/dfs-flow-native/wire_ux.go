@@ -61,6 +61,9 @@ func (w *runtimeWiring) sendTributaryAsync(sessionID, tribID, msg string) {
 
 func (w *runtimeWiring) sendTributaryWithAttachmentsAsync(sessionID, tribID, msg string, atts []workflow.PromptAttachment) {
 	laneKey := sessionID + ":" + tribID
+	if w.inputHistory != nil && msg != "" {
+		w.inputHistory.Add(laneKey, msg)
+	}
 	w.st.SetTribSending(laneKey, true)
 	w.st.SetOptimisticTrib(laneKey, msg)
 	w.refreshTaskbarIndicator()
@@ -84,6 +87,9 @@ func (w *runtimeWiring) sendTributaryWithAttachmentsAsync(sessionID, tribID, msg
 			w.notifyTurnFinished(sessionID, tribID, !turnOK, errText)
 			w.drainLaneQueue(sessionID, tribID, turnOK, "")
 		})
+		if repo := w.activeRepo(); repo != "" {
+			w.loadWTDiffAsync(repo)
+		}
 	})
 }
 

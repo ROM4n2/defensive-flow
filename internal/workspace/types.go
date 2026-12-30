@@ -152,6 +152,11 @@ type Manager interface {
 	ReadWorkingTreeStatus(ctx context.Context, repo string) ([]WorkingTreeFile, error)
 	ReadWorkingTreeDiff(ctx context.Context, repo string, opts DiffOptions) (WorkingTreeDiffResult, error)
 	DiscardWorkingTreeFile(ctx context.Context, repo, relPath string) error
+	StageWorkingTreeFile(ctx context.Context, repo, relPath string) error
+	UnstageWorkingTreeFile(ctx context.Context, repo, relPath string) error
+	StageAllWorkingTree(ctx context.Context, repo string) error
+	UnstageAllWorkingTree(ctx context.Context, repo string) error
+	CommitStagedChanges(ctx context.Context, repo, message string) (CommitResult, error)
 	CheckoutDetached(ctx context.Context, repo, worktreesRoot, tag, candidateSHA string) (DetachedCheckout, error)
 	InspectWorktreeOwnership(ctx context.Context, req OwnershipCheckRequest) (WorktreeOwnership, error)
 }

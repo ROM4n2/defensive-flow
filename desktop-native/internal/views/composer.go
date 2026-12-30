@@ -108,6 +108,15 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 				draftSig.Set("")
 				return
 			}
+			if strings.HasPrefix(trimmed, "/term ") && sh.actions.OnStartInteractiveCommand != nil {
+				cmdStr := strings.TrimSpace(strings.TrimPrefix(trimmed, "/term "))
+				if cmdStr != "" {
+					draftSig.Set("")
+					dir, _ := sh.preferredTerminalTarget()
+					sh.actions.OnStartInteractiveCommand(dir, cmdStr)
+					return
+				}
+			}
 		}
 		draftSig.Set("")
 		sh.state.Delivery.ClearQuotes(laneKey)
@@ -185,6 +194,15 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 										return true
 									}
 								}
+							}
+						}
+						if k.Mods == 0 && (k.Key == ui.KeyUp || k.Key == ui.KeyDown) && sh.actions.OnStepInputHistory != nil {
+							selStart, selEnd := ta.TextSelection()
+							if next, ok := sh.actions.OnStepInputHistory(laneKey, k.Key == ui.KeyUp, draftSig.Peek(), selStart, selEnd); ok {
+								draftSig.Set(next)
+								end := len([]rune(next))
+								ta.SetTextSelection(end, end)
+								return true
 							}
 						}
 						if expanded {
