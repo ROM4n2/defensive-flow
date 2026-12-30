@@ -12,6 +12,7 @@ import (
 type diffEntry struct {
 	Path      string
 	Status    string
+	Staged    bool
 	Untracked bool
 	Additions int
 	Deletions int
@@ -76,6 +77,7 @@ func (sh *WorkbenchShell) renderDiffTab() {
 			sh.renderDiffCompareBar()
 		})
 
+		sh.renderDiffGitBar()
 		sh.renderDiffReviewQueue()
 
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {

@@ -245,3 +245,21 @@ func (f *fakeBackend) DownloadSpeechModel(context.Context, string, func(workflow
 	return workflow.SpeechModelInfo{}, nil
 }
 func (f *fakeBackend) DeleteSpeechModel(string) error { return nil }
+
+func (f *fakeBackend) UpdateSessionMeta(app.UpdateSessionMetaRequest) (app.SessionView, error) {
+	return app.SessionView{}, nil
+}
+func (f *fakeBackend) StageWorkingTreeFile(context.Context, app.WorkingTreeFileActionRequest) error {
+	return nil
+}
+func (f *fakeBackend) UnstageWorkingTreeFile(context.Context, app.WorkingTreeFileActionRequest) error {
+	return nil
+}
+func (f *fakeBackend) StageAllWorkingTree(context.Context, string) error   { return nil }
+func (f *fakeBackend) UnstageAllWorkingTree(context.Context, string) error { return nil }
+func (f *fakeBackend) CommitStagedChanges(context.Context, app.CommitWorkingTreeRequest) (app.CommitWorkingTreeResult, error) {
+	return app.CommitWorkingTreeResult{}, nil
+}
+func (f *fakeBackend) StartInteractiveCommand(context.Context, app.StartInteractiveCommandRequest) (workflow.InteractiveTerminalSnapshot, error) {
+	return workflow.InteractiveTerminalSnapshot{}, nil
+}

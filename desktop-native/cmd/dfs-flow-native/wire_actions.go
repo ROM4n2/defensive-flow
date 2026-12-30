@@ -130,6 +130,9 @@ func (w *runtimeWiring) actions() views.Actions {
 					w.st.Delivery.PruneSessionQuotes(sessionID)
 					w.st.PruneSessionDraft(sessionID)
 					w.st.WaveA.PruneSession(sessionID)
+					if w.inputHistory != nil {
+						w.inputHistory.PruneSession(sessionID)
+					}
 				})
 				if seq, cleared := w.clearTargetIfMatch(sessionID); cleared {
 					w.post(func() {
@@ -287,5 +290,6 @@ func (w *runtimeWiring) actions() views.Actions {
 		ReviewQueueActions: w.reviewQueueActions(),
 		TerminalActions:    w.terminalActions(),
 		WaveAActions:       w.waveAActions(),
+		WaveBActions:       w.waveBActions(),
 	}
 }

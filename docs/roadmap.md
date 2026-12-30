@@ -32,7 +32,8 @@
   - **后续演进（已合入）**：[ADR 0015](adr/0015-acp-first-native-agent-shell.md)（PR `#42`、`8ba1adf`）落地 ACP 原生外壳控制与项目级 `codex-acp`；PR `#43`（`7050141`）修复真窗布局、Diff 提交可读性、测试配置隔离与默认零端口 MCP；PR `#44`（`6631384`）落地双插槽语音听写与可搜索收藏模型选择器；PR `#45`（`3f413b1`）修复 Ubuntu CI 锁竞态并关闭 PR `#42` 跟进项；PR `#46`（`0e2fdb3`）落地 Wave 1 日常高频交互打磨（贴底跟随、`@file` 补全、快捷键、侧栏过滤与注意力徽章）；PR `#47`（`4b7321c`）落地可选 `dfs-cli` 联动与 Diff 行内批注队列；PR `#48`（`744dddd`，[ADR 0016](adr/0016-external-cli-contract-and-acl.md)）落地外部 CLI `schema_version: 1` `--json` 窄 ACL、双槽单飞合流与结构化诊断弹窗（上游 `ROM4n2/defensive-cli#143`）。
   - **工作台能力对标（已完成，`2026-12-30`）**：见 [research/08](research/08-workbench-terminal-telemetry-benchmark.md) — PR `#49`（`adae3d7`）已落地 Wave 1B（上下文/遥测 L1 `ui.Popover` 与高水位动作）、Wave 1C（L2 体系建议一键回喂/脱敏草稿）、Wave 2（基于官方 `mygo/plugins/terminal` 的底部可折叠 ConPTY 终端抽屉）、MyGo `v1.0.0-beta.19` 升级与 `.github/dependabot.yml`；PR `#50`（`cb4b0da`）与 PR `#52`（`2ecae23`）已完成首批依赖与 Actions 收口。
   - **独立并行项**（[交接观测与复审规约](specs/2026-12-28-p2-investigations.md)）：`FLOW-C3 / #12`（已在 `adae3d7` 复测通过，结论：**暂缓预热**）、`FLOW-C4 / #15`（本地 `qwen3.5:4b` A/B 实验 v1 已完成，`1/3 vs 1/3` 且成本增加，结论：**不新增默认复审步骤，暂不触发跨引擎复测**）均已完成调研并关单；`FLOW-C2 / #16`（Windows ConPTY 人工接管闭环）已随 PR `#54`（`95d5756`）合入 `main` 并关单；`#27` 维持外部工程实践借鉴索引（非派工）。
-  - **Alma 对标 Wave A（推进中，`2026-12-31`）**：见 [research/09](research/09-alma-wave-a-dev-ux-benchmark.md)（零新增依赖落地排队追问队列、剪贴板截图粘贴/文件拖放、Markdown 路径跳转与默认代码块复制、后台 OS 原生通知与任务栏提醒）。
+  - **Alma 对标 Wave A（已完成，`2026-12-31`）**：见 [research/09](research/09-alma-wave-a-dev-ux-benchmark.md) — PR `#55`（`0df73ab`）零新增依赖落地排队追问队列、剪贴板截图粘贴/文件拖放、Markdown 路径跳转与默认代码块复制、后台 OS 原生通知与任务栏提醒。
+  - **Alma 对标 Wave B（P1 · 推进中，`2026-12-31`）**：见 [research/10](research/10-alma-wave-b-p1-workbench-ux.md) — 零新增依赖落地轻量 Git 暂存/提交与聚焦刷新、窗口/布局持久化、会话置顶/重命名、聊天内 `Ctrl+F` 搜索、输入历史 `↑/↓` 与 `FLOW-C2` 受控交互终端日常入口。
 - **Wave 4（P3 · 条件触发，暂不立项）**：`FLOW-D2 / #20`（Windows 主机 + Android 伴侣只读/审批；D1 不是 D2 的硬依赖，且 `#20` 不纳入 `#19` 迁移范围）。
 
 ## 后续演进项（Backlog / Emergent Ideas）

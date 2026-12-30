@@ -105,6 +105,22 @@ func (sh *WorkbenchShell) renderTerminalDrawer() {
 						ui.Icon(iconPlus).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted))
 						ui.Text("新建").Style(s.FontSize(11), s.TextColor(s.Palette.Text))
 					})
+
+				if sh.actions.OnStartInteractiveCommand != nil {
+					ui.ButtonBase().
+						Label("受控运行").
+						Tooltip("以可人工接管模式启动交互命令（FLOW-C2 / #16）").
+						OnClick(func() {
+							sh.state.WaveB.TermRunOpen.Set(!sh.state.WaveB.TermRunOpen.Peek())
+						}).
+						Style(
+							styleRowHover, s.Padding(3, 8), s.Gap(4), s.Align(s.Center), s.Radius(6),
+							s.Background(Semantic.CardBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Cursor(s.CursorPointer),
+						).
+						Children(func() {
+							ui.Text("受控运行").Style(s.FontSize(11), s.TextColor(Semantic.Accent))
+						})
+				}
 			})
 
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
@@ -146,6 +162,7 @@ func (sh *WorkbenchShell) renderTerminalDrawer() {
 			})
 		})
 
+		sh.renderInteractiveLaunchBar()
 		// 主体区：错误信息 + 按激活标签挂载的 TerminalPane。
 		ui.Dynamic(func() {
 			if errMsg := term.Error.Get(); errMsg != "" {

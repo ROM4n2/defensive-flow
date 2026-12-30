@@ -15,6 +15,7 @@ import (
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/views"
 	"github.com/ROM4n2/defensive-flow/internal/app"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -219,6 +220,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return paths[0], nil
 	}))
 	w.loadStartupTheme()
+	var startupLayout workflow.WindowLayoutConfig
+	if ws, err := svc.GetSettings(); err == nil {
+		startupLayout = ws.WindowLayout
+	}
+	w.applyStartupLayout(startupLayout)
 	guard.hasActive = w.ctrl.HasActiveSteps
 	guard.openConfirm = func() { w.post(func() { st.CloseConfirmOpen.Set(true) }) }
 	guard.cancelAndClose = w.ctrl.CancelAllAndWait
@@ -245,6 +251,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 				w.post(func() {
 					st.Inspector.Panels.Set(cat.Panels)
 					st.Admin.Extensions.Set(cat)
+					w.restoreLastContextAfterLoad(startupLayout)
 				})
 			})
 		})
@@ -258,6 +265,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			Height:    860,
 			MinWidth:  980,
 			MinHeight: 680,
+			StateKey:  "main-workbench",
 			Content:   ui.View(rootRender),
 		})
 		winRef.Store(win)
@@ -270,9 +278,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 			w.post(func() { w.handleWindowFileDrop(paths) })
 		})
 		win.OnFocus(func() {
-			w.post(w.refreshTaskbarIndicator)
+			w.post(func() {
+				w.refreshTaskbarIndicator()
+				w.refreshActiveRepoOnFocus()
+			})
 		})
 		win.OnClose(func(e *mygo.CloseEvent) {
+			w.persistCurrentLayout()
 			guard.handleCloseRequest(e.PreventDefault)
 		})
 		win.OnClosed(w.close)

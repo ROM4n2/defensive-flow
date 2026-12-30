@@ -202,6 +202,12 @@ func (sh *WorkbenchShell) renderSessionRow(sess app.SessionSummary, isActive boo
 			Style(s.Grow(1), s.Cursor(s.CursorPointer), s.Gap(1)).
 			Children(func() {
 				ui.Row().Style(s.Gap(5), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+					if sess.Pinned {
+						ui.Badge("置顶").Style(
+							s.Background(Semantic.AccentSoft), s.TextColor(Semantic.Accent),
+							s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder), s.NoShrink(true),
+						)
+					}
 					ui.Text(title).Style(s.FontSize(12), s.FontWeight(titleWeight), s.MaxLines(1), s.TextColor(titleColor), s.Grow(1))
 					switch att {
 					case controller.AttentionNeedsInput:
@@ -218,7 +224,25 @@ func (sh *WorkbenchShell) renderSessionRow(sess app.SessionSummary, isActive boo
 				})
 				ui.Text(meta).Style(s.FontSize(10), s.MaxLines(1), s.TextColor(s.Palette.TextMuted))
 			})
-		ui.Row().Style(s.Align(s.Center), styleGroupActions).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(1), styleGroupActions).Children(func() {
+			if sh.actions.OnTogglePinSession != nil {
+				pinLabel := "置顶对话:" + title
+				pinTip := "置顶对话"
+				if sess.Pinned {
+					pinLabel = "取消置顶:" + title
+					pinTip = "取消置顶"
+				}
+				iconButton(iconGitBranch, pinLabel, func() {
+					sh.actions.OnTogglePinSession(sess.ID, !sess.Pinned)
+				}, s.Padding(3), s.TextColor(s.Palette.TextMuted)).Tooltip(pinTip)
+			}
+			if sh.actions.OnRenameSession != nil {
+				iconButton(iconEdit, "重命名对话:"+title, func() {
+					sh.state.WaveB.RenameSessionID.Set(sess.ID)
+					sh.state.WaveB.RenameTitle.Set(title)
+					sh.state.WaveB.RenameDialogOpen.Set(true)
+				}, s.Padding(3), s.TextColor(s.Palette.TextMuted)).Tooltip("重命名对话")
+			}
 			iconButton(iconTrash, "删除对话:"+title, func() {
 				if sh.actions.OnDeleteSession != nil {
 					sh.actions.OnDeleteSession(sess.ID)

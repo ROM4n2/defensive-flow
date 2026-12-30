@@ -39,6 +39,7 @@ type SessionRecord struct {
 	Repo              string    `json:"repo"`
 	RepoName          string    `json:"repo_name"`
 	Title             string    `json:"title"`
+	Pinned            bool      `json:"pinned,omitempty"`
 	ProfileID         string    `json:"profile_id"`
 	ProviderSessionID string    `json:"provider_session_id,omitempty"`
 	WorktreePath      string    `json:"worktree_path,omitempty"`
@@ -108,6 +109,7 @@ type SessionSummary struct {
 	Repo           string    `json:"repo"`
 	RepoName       string    `json:"repo_name"`
 	Title          string    `json:"title"`
+	Pinned         bool      `json:"pinned,omitempty"`
 	ProfileID      string    `json:"profile_id"`
 	WorktreeBranch string    `json:"worktree_branch,omitempty"`
 	MessageCount   int       `json:"message_count"`
@@ -388,6 +390,7 @@ func (s *Service) ListSessions(repoFilter string) (ListSessionsResult, error) {
 			Repo:           rec.Repo,
 			RepoName:       rec.RepoName,
 			Title:          rec.Title,
+			Pinned:         rec.Pinned,
 			ProfileID:      rec.ProfileID,
 			WorktreeBranch: rec.WorktreeBranch,
 			MessageCount:   rec.MessageCount,
@@ -395,6 +398,12 @@ func (s *Service) ListSessions(repoFilter string) (ListSessionsResult, error) {
 		})
 	}
 	slices.SortFunc(out, func(a, b SessionSummary) int {
+		if a.Pinned != b.Pinned {
+			if a.Pinned {
+				return -1
+			}
+			return 1
+		}
 		if !a.UpdatedAt.Equal(b.UpdatedAt) {
 			if a.UpdatedAt.After(b.UpdatedAt) {
 				return -1

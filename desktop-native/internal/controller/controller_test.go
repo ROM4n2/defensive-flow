@@ -325,8 +325,8 @@ func TestResolveCompletionAndApplyMention(t *testing.T) {
 		{Name: "compact", Description: "compress context", Source: "agent"},
 	}
 	merged := ResolveCompletion("main", "/", tribs, agentCmds...)
-	if merged == nil || len(merged.Items) != 5 {
-		t.Fatalf("expected 3 builtin + 2 deduped agent cmds, got %+v", merged)
+	if merged == nil || len(merged.Items) != 6 {
+		t.Fatalf("expected 4 builtin + 2 deduped agent cmds, got %+v", merged)
 	}
 	mid := ResolveCompletion("main", "请帮我 /rev", tribs, agentCmds...)
 	if mid == nil || len(mid.Items) != 1 || mid.Items[0].Source != "agent" || mid.Items[0].InputHint != "ref" {

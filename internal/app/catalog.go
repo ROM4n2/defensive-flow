@@ -40,9 +40,10 @@ type RunIndex struct {
 	ThemeMode                string         `json:"theme_mode,omitempty"`
 	ExperimentalMainReadOnly bool           `json:"experimental_main_read_only,omitempty"`
 	CoordinatorMCPEnabled    bool                  `json:"coordinator_mcp_enabled,omitempty"`
-	Speech                   workflow.SpeechConfig `json:"speech,omitempty"`
-	FavoriteModels           []string              `json:"favorite_models,omitempty"`
-	Projects                 []ProjectEntry        `json:"projects,omitempty"`
+	Speech                   workflow.SpeechConfig       `json:"speech,omitempty"`
+	FavoriteModels           []string                    `json:"favorite_models,omitempty"`
+	WindowLayout             workflow.WindowLayoutConfig `json:"window_layout,omitempty"`
+	Projects                 []ProjectEntry              `json:"projects,omitempty"`
 }
 
 // WorkbenchSettings 返回给前端与 CLI 的工作台偏好视图。
@@ -51,9 +52,10 @@ type WorkbenchSettings struct {
 	ThemeMode                string                `json:"theme_mode"`
 	ExperimentalMainReadOnly bool                  `json:"experimental_main_read_only,omitempty"`
 	CoordinatorMCPEnabled    bool                  `json:"coordinator_mcp_enabled,omitempty"`
-	Speech                   workflow.SpeechConfig `json:"speech,omitempty"`
-	FavoriteModels           []string              `json:"favorite_models,omitempty"`
-	IndexPath                string                `json:"index_path,omitempty"`
+	Speech                   workflow.SpeechConfig       `json:"speech,omitempty"`
+	FavoriteModels           []string                    `json:"favorite_models,omitempty"`
+	WindowLayout             workflow.WindowLayoutConfig `json:"window_layout,omitempty"`
+	IndexPath                string                      `json:"index_path,omitempty"`
 }
 
 // UpdateSettingsRequest 更新工作台偏好设置（指针 nil 表示不修改）。
@@ -62,8 +64,9 @@ type UpdateSettingsRequest struct {
 	ThemeMode                *string                `json:"theme_mode,omitempty"`
 	ExperimentalMainReadOnly *bool                  `json:"experimental_main_read_only,omitempty"`
 	CoordinatorMCPEnabled    *bool                  `json:"coordinator_mcp_enabled,omitempty"`
-	Speech                   *workflow.SpeechConfig `json:"speech,omitempty"`
-	FavoriteModels           *[]string              `json:"favorite_models,omitempty"`
+	Speech                   *workflow.SpeechConfig       `json:"speech,omitempty"`
+	FavoriteModels           *[]string                    `json:"favorite_models,omitempty"`
+	WindowLayout             *workflow.WindowLayoutConfig `json:"window_layout,omitempty"`
 }
 
 // ProjectGroup 按源仓库路径聚合项目元信息，直接支撑左侧栏 Project -> Session 树状视图。
@@ -167,6 +170,7 @@ func (s *Service) buildSettings(idx RunIndex) WorkbenchSettings {
 		CoordinatorMCPEnabled:    idx.CoordinatorMCPEnabled,
 		Speech:                   workflow.NormalizeSpeechConfig(idx.Speech),
 		FavoriteModels:           slices.Clone(idx.FavoriteModels),
+		WindowLayout:             workflow.NormalizeWindowLayout(idx.WindowLayout),
 		IndexPath:                s.indexStore.Path(),
 	}
 }
@@ -217,6 +221,9 @@ func (s *Service) UpdateSettings(req UpdateSettingsRequest) (WorkbenchSettings, 
 	}
 	if req.FavoriteModels != nil {
 		idx.FavoriteModels = slices.Clone(*req.FavoriteModels)
+	}
+	if req.WindowLayout != nil {
+		idx.WindowLayout = workflow.NormalizeWindowLayout(*req.WindowLayout)
 	}
 	if err := s.indexStore.Save(idx); err != nil {
 		return WorkbenchSettings{}, err

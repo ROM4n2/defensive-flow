@@ -18,6 +18,7 @@ type ProjectSessionBackend interface {
 	CreateSession(ctx context.Context, req app.CreateSessionRequest) (app.SessionView, error)
 	ListSessions(repoFilter string) (app.ListSessionsResult, error)
 	InspectSession(sessionID string) (app.SessionView, error)
+	UpdateSessionMeta(req app.UpdateSessionMetaRequest) (app.SessionView, error)
 	SendSessionMessage(ctx context.Context, req app.SendSessionMessageRequest) (app.SendSessionMessageResult, error)
 	CancelSessionTurn(sessionID string) bool
 	DeleteSession(ctx context.Context, sessionID string) error
@@ -38,6 +39,11 @@ type ProjectSessionBackend interface {
 type InspectorBackend interface {
 	ReadWorkingTreeDiff(ctx context.Context, req app.WorkingTreeDiffRequest) (app.WorkingTreeDiffResult, error)
 	DiscardWorkingTreeFile(ctx context.Context, req app.DiscardWorkingTreeFileRequest) error
+	StageWorkingTreeFile(ctx context.Context, req app.WorkingTreeFileActionRequest) error
+	UnstageWorkingTreeFile(ctx context.Context, req app.WorkingTreeFileActionRequest) error
+	StageAllWorkingTree(ctx context.Context, repo string) error
+	UnstageAllWorkingTree(ctx context.Context, repo string) error
+	CommitStagedChanges(ctx context.Context, req app.CommitWorkingTreeRequest) (app.CommitWorkingTreeResult, error)
 	ReadRepoDiff(ctx context.Context, req app.RepoDiffRequest) (app.DiffView, error)
 	ReadRepoGitGraph(ctx context.Context, repo string, limit int) (app.GitGraphView, error)
 	ReadCommitDetail(ctx context.Context, repo, sha string) (app.CommitDetail, error)
@@ -114,6 +120,7 @@ type DFSToolchainBackend interface {
 
 // InteractiveTerminalBackend 收窄受控交互式 ConPTY 终端接管与解绑端口（FLOW-C2 / #16）。
 type InteractiveTerminalBackend interface {
+	StartInteractiveCommand(ctx context.Context, req app.StartInteractiveCommandRequest) (workflow.InteractiveTerminalSnapshot, error)
 	ListInteractiveTerminals() []workflow.InteractiveTerminalSnapshot
 	InspectInteractiveTerminal(id string) (workflow.InteractiveTerminalSnapshot, error)
 	TakeOverInteractiveTerminal(id string) (workflow.InteractiveTerminalSnapshot, error)

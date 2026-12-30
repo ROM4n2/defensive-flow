@@ -56,6 +56,7 @@ var (
 	slashCommands = []CompletionItem{
 		{ID: "branch", Label: "/branch", Description: "开启并行隔离支流（不阻塞主河道）", Command: "/branch", Source: "builtin"},
 		{ID: "verify", Label: "/verify", Description: "在当前支流运行验证命令", Command: "/verify", Source: "builtin"},
+		{ID: "term", Label: "/term", Description: "在底部终端以可人工接管模式运行交互命令（例：/term gh auth status）", Command: "/term", InputHint: "<command>", Source: "builtin"},
 		{ID: "clear", Label: "/clear", Description: "清空当前输入框", Command: "/clear", Source: "builtin"},
 	}
 )
@@ -147,9 +148,9 @@ func ResolveCompletionWithFiles(mode, draft string, tributaries []app.TributaryS
 	return &CompletionMenu{Kind: CompletionMention, Items: items}
 }
 
-// ApplySlashCompletion 处理斜杠补全选中项：内置命令返回 isBuiltin=true，Agent 原生命令替换末尾查询词。
+// ApplySlashCompletion 处理斜杠补全选中项：无参内置命令返回 isBuiltin=true，带参 /term 与 Agent 原生命令替换末尾查询词。
 func ApplySlashCompletion(draft string, item CompletionItem) (nextDraft string, isBuiltin bool) {
-	if item.Source == "builtin" || (item.Source == "" && item.Command != "") {
+	if item.ID != "term" && (item.Source == "builtin" || (item.Source == "" && item.Command != "")) {
 		return "", true
 	}
 	cmd := item.Command

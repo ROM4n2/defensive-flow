@@ -5,6 +5,17 @@ import (
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
+// StartInteractiveCommand 在指定目录以受控 ConPTY 方式启动可人工接管的交互命令。
+func (c *WorkbenchController) StartInteractiveCommand(req app.StartInteractiveCommandRequest) (workflow.InteractiveTerminalSnapshot, error) {
+	snap, err := c.svc.StartInteractiveCommand(c.ctx, req)
+	if err != nil {
+		ae := toAppError("env", err)
+		c.emitErr(ae)
+		return snap, ae
+	}
+	return snap, nil
+}
+
 // ListInteractiveTerminals 返回当前托管的受控交互终端列表。
 func (c *WorkbenchController) ListInteractiveTerminals() []workflow.InteractiveTerminalSnapshot {
 	return c.svc.ListInteractiveTerminals()
