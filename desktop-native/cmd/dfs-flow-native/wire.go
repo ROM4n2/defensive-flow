@@ -38,6 +38,11 @@ type runtimeWiring struct {
 	mentionFileSeq  atomic.Uint64
 	dfsSeq          atomic.Uint64
 	dfsTomlSeq      atomic.Uint64
+	dfsMu           sync.Mutex
+	dfsInFlight     bool
+	dfsDirty        bool
+	dfsDirtyRepo    string
+	dfsDirtyEpoch   uint64
 	acceptSeq       atomic.Uint64
 	acceptLogSeq    atomic.Uint64
 	handoffListSeq  atomic.Uint64
@@ -66,6 +71,11 @@ func (w *runtimeWiring) resetInspectorForRepo(repo string) {
 	w.searchSeq.Add(1)
 	w.mentionFileSeq.Add(1)
 	w.dfsSeq.Add(1)
+	w.dfsMu.Lock()
+	w.dfsDirty = false
+	w.dfsDirtyRepo = ""
+	w.dfsDirtyEpoch = 0
+	w.dfsMu.Unlock()
 	w.dfsTomlSeq.Add(1)
 	w.st.ResetMentionFiles(repo)
 	w.st.DFS.ResetForRepo(repo)

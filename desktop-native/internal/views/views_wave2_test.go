@@ -103,6 +103,77 @@ func TestWave2DFSBadgeAndModalInteractions(t *testing.T) {
 	}
 }
 
+func TestWave2DFSStructuredStatesAndSchemaNotice(t *testing.T) {
+	st := NewUIState()
+	st.SelectedRepo.Set("repo-a")
+	st.DFS.ModalOpen.Set(true)
+	reuse := 0.5
+	impact := 0.25
+	st.DFS.Status.Set(&app.DFSRepoStatus{
+		Repo:         "repo-a",
+		Installed:    true,
+		Version:      "dfs-cli 5.4.0",
+		HasConfig:    true,
+		EventCount:   1,
+		SchemaNotice: "schema_version=2 未支持，已 fail-closed",
+		Receipt: app.DFSReceiptSummary{
+			Status:           "unknown",
+			StopEvidenceNote: "receipt expired note",
+			Impact:           &app.DFSImpactSummary{Ran: 2, Reused: 4, Total: 6, UnitsCount: 6, TriggersCount: 3},
+		},
+		Stats: &app.DFSStatsSummary{
+			Status:     "ok",
+			Runs:       6,
+			Passed:     5,
+			Blocked:    1,
+			ReuseRate:  &reuse,
+			ImpactRate: &impact,
+			Fallbacks:  map[string]int{"env_changed": 1},
+		},
+		Events: []app.DFSEventSummary{
+			{Timestamp: "2026-12-30T01:02:03Z", Severity: "warn", Kind: "impact_fallback", Detail: "env changed"},
+		},
+	})
+	sh := NewWorkbenchShell(st, Actions{})
+	tt := ui.NewTester(sh.Render, 1280, 820)
+	defer tt.Close()
+	tt.Frame()
+
+	for _, want := range []string{
+		"DFS · 状态未知",
+		"schema_version=2 未支持，已 fail-closed",
+		"影响选择：运行 2 · 复用 4 · 共 6 · 单元 6 · 触发 3",
+		"receipt expired note",
+		"运行 6 / 通过 5 / 阻断 1",
+		"复用率 50%",
+		"影响率 25%",
+		"回退分布：env_changed=1",
+		"impact_fallback",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected structured text %q in DFS modal/badge", want)
+		}
+	}
+
+	st.DFS.Status.Set(&app.DFSRepoStatus{
+		Repo:      "repo-a",
+		Installed: true,
+		HasConfig: true,
+		Receipt:   app.DFSReceiptSummary{Status: "expired"},
+	})
+	tt.Frame()
+	if !tt.HasText("DFS · 回执过期") {
+		t.Fatal("expected expired receipt to render DFS · 回执过期 badge")
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("unexpected untracked signal reads: %v", u)
+	}
+	if w := tt.OwnedWrites(); len(w) > 0 {
+		t.Fatalf("unexpected owned writes: %v", w)
+	}
+}
+
 func TestWave2DiffInlineReviewCommentQueue(t *testing.T) {
 	st := NewUIState()
 	st.SelectedRepo.Set("repo-a")

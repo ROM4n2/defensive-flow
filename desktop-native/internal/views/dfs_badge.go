@@ -43,11 +43,18 @@ func (sh *WorkbenchShell) renderDFSStatusBadge() {
 			bg = Semantic.SuccessSoft
 			fg = Semantic.Success
 			border = Semantic.Success
-		case "stale":
+		case "expired", "stale":
 			label = "DFS · 回执过期"
 			bg = Semantic.WarningSoft
 			fg = Semantic.WarningText
 			border = Semantic.WarningBorder
+		case "unknown":
+			label = "DFS · 状态未知"
+			bg = Semantic.WarningSoft
+			fg = Semantic.WarningText
+			border = Semantic.WarningBorder
+		case "no_evidence", "missing":
+			label = "DFS · 未验证"
 		}
 		ui.ButtonBase().
 			Label("DFS 状态徽章").

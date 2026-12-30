@@ -14,6 +14,17 @@ func (w *runtimeWiring) loadDFSStatusAsync(repo string) {
 		return
 	}
 	seq := w.dfsSeq.Add(1)
+	w.dfsMu.Lock()
+	if w.dfsInFlight {
+		w.dfsDirty = true
+		w.dfsDirtyRepo = r
+		w.dfsDirtyEpoch = seq
+		w.dfsMu.Unlock()
+		return
+	}
+	w.dfsInFlight = true
+	w.dfsMu.Unlock()
+
 	dfs := w.st.DFS
 	w.post(func() {
 		if w.dfsSeq.Load() == seq && strings.EqualFold(w.activeRepo(), r) {
@@ -23,19 +34,42 @@ func (w *runtimeWiring) loadDFSStatusAsync(repo string) {
 		}
 	})
 	w.runAsync(func() {
-		st, err := w.ctrl.InspectDFSStatus(r)
-		w.post(func() {
-			if w.dfsSeq.Load() != seq || !strings.EqualFold(w.activeRepo(), r) {
+		curRepo, curSeq := r, seq
+		for {
+			st, err := w.ctrl.InspectDFSStatus(curRepo)
+			w.post(func() {
+				if w.dfsSeq.Load() != curSeq || !strings.EqualFold(w.activeRepo(), curRepo) {
+					return
+				}
+				dfs.Loading.Set(false)
+				if err != nil {
+					dfs.Error.Set(err.Error())
+					return
+				}
+				cp := st
+				dfs.Status.Set(&cp)
+			})
+
+			w.dfsMu.Lock()
+			if !w.dfsDirty || w.isClosed() {
+				w.dfsInFlight = false
+				w.dfsMu.Unlock()
 				return
 			}
-			dfs.Loading.Set(false)
-			if err != nil {
-				dfs.Error.Set(err.Error())
-				return
-			}
-			cp := st
-			dfs.Status.Set(&cp)
-		})
+			curRepo = w.dfsDirtyRepo
+			curSeq = w.dfsDirtyEpoch
+			w.dfsDirty = false
+			w.dfsDirtyRepo = ""
+			w.dfsDirtyEpoch = 0
+			w.dfsMu.Unlock()
+			w.post(func() {
+				if w.dfsSeq.Load() == curSeq && strings.EqualFold(w.activeRepo(), curRepo) {
+					dfs.Repo.Set(curRepo)
+					dfs.Loading.Set(true)
+					dfs.Error.Set("")
+				}
+			})
+		}
 	})
 }
 

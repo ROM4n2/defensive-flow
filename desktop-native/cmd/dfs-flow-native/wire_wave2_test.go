@@ -148,3 +148,68 @@ func TestWireWave2ReviewQueueFillAndSend(t *testing.T) {
 		t.Fatalf("unexpected sent main: %+v", backend.sentMain)
 	}
 }
+
+func TestWireWave2DFSSingleFlightCoalescing(t *testing.T) {
+	st := views.NewUIState()
+	var postMu sync.Mutex
+	postUI := func(fn func()) {
+		postMu.Lock()
+		defer postMu.Unlock()
+		fn()
+	}
+	w := newRuntimeWiring(st, &closeGuard{}, postUI)
+
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var mu sync.Mutex
+	inFlight, maxConcurrent, calls := 0, 0, 0
+
+	backend := &wave2FakeBackend{
+		wireFakeBackend: newWireFakeBackend(),
+		dfsHook: func(repo string) (app.DFSRepoStatus, error) {
+			mu.Lock()
+			calls++
+			n := calls
+			inFlight++
+			if inFlight > maxConcurrent {
+				maxConcurrent = inFlight
+			}
+			mu.Unlock()
+			defer func() {
+				mu.Lock()
+				inFlight--
+				mu.Unlock()
+			}()
+			if n == 1 {
+				close(firstStarted)
+				<-releaseFirst
+				return app.DFSRepoStatus{Repo: repo, Installed: true, Version: "stale"}, nil
+			}
+			return app.DFSRepoStatus{Repo: repo, Installed: true, Version: "fresh"}, nil
+		},
+	}
+	w.ctrl = controller.NewWorkbenchController(backend, w.callbacks(nil))
+	defer w.close()
+
+	st.SelectedRepo.Set("repo-a")
+	w.loadDFSStatusAsync("repo-a")
+	<-firstStarted
+	// 在首个调用在途期间连续触发 2 次刷新，应合并为 1 次脏槽重试。
+	w.loadDFSStatusAsync("repo-a")
+	w.loadDFSStatusAsync("repo-a")
+	close(releaseFirst)
+	w.wg.Wait()
+
+	mu.Lock()
+	gotCalls, gotMax := calls, maxConcurrent
+	mu.Unlock()
+	if gotMax != 1 {
+		t.Fatalf("expected max concurrent == 1, got %d", gotMax)
+	}
+	if gotCalls != 2 {
+		t.Fatalf("expected coalesced total calls == 2, got %d", gotCalls)
+	}
+	if got := st.DFS.Status.Peek(); got == nil || got.Version != "fresh" {
+		t.Fatalf("expected fresh status to win, got %+v", got)
+	}
+}
