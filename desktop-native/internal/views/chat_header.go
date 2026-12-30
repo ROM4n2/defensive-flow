@@ -55,6 +55,7 @@ func (sh *WorkbenchShell) renderChatHeader(sv *app.SessionView) {
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			sh.renderDFSStatusBadge()
+			sh.terminalDrawerToggleButton()
 			ui.ButtonBase().
 				Label("终端打开仓库").
 				Tooltip("在终端打开仓库目录").

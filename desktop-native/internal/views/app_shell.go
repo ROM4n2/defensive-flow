@@ -132,6 +132,15 @@ func (sh *WorkbenchShell) renderCenterPane() {
 		})
 	}
 
+	renderCenterWithTerminal := func() {
+		ui.SplitVertical(sh.state.Terminal.Height, renderCenter, sh.renderTerminalDrawer).
+			Second().
+			Collapsed(sh.state.Terminal.Collapsed).
+			Limits(ui.SplitLimits{SecondMin: 160, SecondMax: 520}).
+			Reset(260).
+			Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
+	}
+
 	ui.DynamicOn(func() bool {
 		return insp.Maximized.Get() && !insp.Collapsed.Get()
 	}, func(maxed bool) {
@@ -139,7 +148,7 @@ func (sh *WorkbenchShell) renderCenterPane() {
 			sh.renderRightInspector()
 			return
 		}
-		ui.Split(insp.Width, renderCenter, sh.renderRightInspector).
+		ui.Split(insp.Width, renderCenterWithTerminal, sh.renderRightInspector).
 			Second().
 			Collapsed(insp.Collapsed).
 			Limits(ui.SplitLimits{SecondMin: 320, SecondMax: 920}).

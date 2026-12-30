@@ -2,6 +2,7 @@ package main
 
 import (
 	"maps"
+	"strings"
 
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/views"
 	"github.com/ROM4n2/defensive-flow/internal/app"
@@ -186,6 +187,37 @@ func (w *runtimeWiring) deliveryActions() views.DeliveryActions {
 		OnPreviewHandoffByID:      w.previewHandoffByIDAsync,
 		OnAcceptHandoff:           w.acceptHandoffAsync,
 		OnRevokeHandoff:           w.revokeHandoffAsync,
+		OnFeedSystemicSuggestion: func(card app.ConfluenceCard) {
+			sugg := strings.TrimSpace(card.SystemicSuggestion)
+			if sugg == "" {
+				return
+			}
+			if w.st.ActiveLane.Peek() != "main" {
+				w.st.SwitchLane("main")
+			}
+			ref := ""
+			if id := strings.TrimSpace(card.TributaryID); id != "" {
+				ref = "@" + id + " "
+			}
+			entry := "请评估并跟进来自 " + ref + "的 L2 体系改进建议：" + sugg
+			prev := strings.TrimSpace(w.st.DraftMain.Peek())
+			if prev != "" {
+				w.st.DraftMain.Set(prev + "\n\n" + entry)
+			} else {
+				w.st.DraftMain.Set(entry)
+			}
+			w.st.StatusNotice.Set("已将体系改进建议填入主河道输入框")
+		},
+		OnCopySystemicIssueDraft: func(card app.ConfluenceCard) {
+			if strings.TrimSpace(card.SystemicSuggestion) == "" {
+				return
+			}
+			draft := app.BuildSanitizedSystemicIssueDraft(card)
+			if w.copyTextFn != nil {
+				w.copyTextFn(draft)
+			}
+			w.st.StatusNotice.Set("已复制脱敏体系改进 Issue 草稿（请先去重确认）")
+		},
 	}
 }
 

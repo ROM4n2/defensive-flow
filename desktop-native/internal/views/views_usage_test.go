@@ -166,3 +166,112 @@ func TestComposerContextUsageRendering(t *testing.T) {
 		t.Fatalf("owned writes during build: %v", ow)
 	}
 }
+
+func TestFormatDurationShort(t *testing.T) {
+	cases := []struct {
+		ms   int64
+		want string
+	}{
+		{0, ""},
+		{-5, ""},
+		{850, "850ms"},
+		{4000, "4s"},
+		{4200, "4.2s"},
+		{72000, "1m12s"},
+	}
+	for _, tc := range cases {
+		if got := formatDurationShort(tc.ms); got != tc.want {
+			t.Fatalf("formatDurationShort(%d) = %q, want %q", tc.ms, got, tc.want)
+		}
+	}
+}
+
+func TestContextTelemetryPopoverAndActions(t *testing.T) {
+	st := NewUIState()
+	st.ActiveSession.Set(&app.SessionView{
+		Session: app.SessionRecord{
+			ID:        "s-tel",
+			Repo:      "D:/repo/alpha",
+			Title:     "遥测会话",
+			ProfileID: "codex-acp",
+			UpdatedAt: time.Now(),
+		},
+	})
+	st.Agents.Set([]app.AgentAvailability{
+		{Profile: app.AgentProfile{ID: "codex-acp", Roles: []workflow.Role{workflow.RolePlanner}}, Available: true},
+	})
+	st.SelectedProfile.Set("codex-acp")
+	st.Controls.Snapshot.Set(workflow.SessionControlsSnapshot{
+		SessionKey: "s-tel",
+		LaneID:     "main",
+		ProfileID:  "codex-acp",
+		Connected:  true,
+		Usage:      &workflow.ContextWindowUsage{Used: 820000, Size: 1000000},
+		Telemetry: &workflow.TurnTelemetry{
+			Protocol:         "acp",
+			Turns:            3,
+			LastDurationMs:   4200,
+			InputTokens:      15000,
+			OutputTokens:     2400,
+			CachedReadTokens: 8000,
+			TotalTokens:      25400,
+		},
+		Commands: []workflow.SlashCommand{{Name: "review", Source: "agent"}},
+	})
+
+	var compactCalls, freshCalls int
+	sh := NewWorkbenchShell(st, Actions{
+		ControlsActions: ControlsActions{
+			OnTriggerCompact:    func() { compactCalls++ },
+			OnStartFreshSession: func() { freshCalls++ },
+		},
+	})
+	tt := ui.NewTester(sh.Render, 1280, 800)
+	defer tt.Close()
+	tt.Frame()
+
+	// L0 显示紧凑耗时。
+	if !tt.HasText("· 4.2s") {
+		t.Fatalf("expected L0 latency badge · 4.2s, got %v", tt.Texts())
+	}
+
+	// 打开 L1 Popover：未声明 compact 时不应显示压缩按钮。
+	if err := tt.Click("会话上下文与遥测"); err != nil {
+		t.Fatalf("click telemetry anchor failed: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{"协议层轮次遥测", "轮次 3 · 最近耗时 4.2s", "输入 15K", "来自最新 usage_update", "新建干净对话"} {
+		if !tt.HasText(want) {
+			t.Fatalf("popover missing %q in %v", want, tt.Texts())
+		}
+	}
+	if tt.HasText("压缩上下文 (/compact)") {
+		t.Fatalf("unexpected compact button when agent did not declare compact")
+	}
+
+	// 点击新建干净对话应关闭 Popover 并触发回调。
+	if err := tt.Click("新建干净对话"); err != nil {
+		t.Fatalf("click fresh session failed: %v", err)
+	}
+	tt.Frame()
+	if freshCalls != 1 || st.Controls.ContextPopoverOpen.Peek() {
+		t.Fatalf("expected freshCalls=1 and popover closed, got %d open=%v", freshCalls, st.Controls.ContextPopoverOpen.Peek())
+	}
+
+	// 声明 /compact 后重新打开，应出现并触发压缩按钮。
+	snap := st.Controls.Snapshot.Peek()
+	snap.Commands = []workflow.SlashCommand{{Name: "compact", Source: "agent"}}
+	st.Controls.Snapshot.Set(snap)
+	st.Controls.ContextPopoverOpen.Set(true)
+	tt.Frame()
+	if err := tt.Click("压缩上下文 (/compact)"); err != nil {
+		t.Fatalf("click compact failed: %v", err)
+	}
+	tt.Frame()
+	if compactCalls != 1 {
+		t.Fatalf("expected compactCalls=1, got %d", compactCalls)
+	}
+	if u, ow := tt.Untracked(), tt.OwnedWrites(); len(u) != 0 || len(ow) != 0 {
+		t.Fatalf("reactivity leak untracked=%v owned=%v", u, ow)
+	}
+}

@@ -178,6 +178,11 @@ func (c *acpClient) seedControlsFromSetup(setup acpSessionSetupResult, containme
 	c.controlsMu.Lock()
 	c.controls.Connected = true
 	c.controls.AudioInputSupported = audioSupported
+	if c.controls.Telemetry == nil {
+		c.controls.Telemetry = &workflow.TurnTelemetry{Protocol: "acp"}
+	} else if c.controls.Telemetry.Protocol == "" {
+		c.controls.Telemetry.Protocol = "acp"
+	}
 	if len(setup.configOptions) > 0 {
 		c.controls.ConfigOptions = convertConfigOptions(setup.configOptions)
 	}
@@ -232,6 +237,43 @@ func (c *acpClient) handleControlsUpdate(upd acp.SessionUpdate) {
 	}
 	c.controlsMu.Unlock()
 	if changed && cb != nil {
+		cb(snap)
+	}
+}
+
+func (c *acpClient) recordTurnTelemetry(elapsedMs int64, turns int, usage *acp.Usage) {
+	now := time.Now().UTC()
+	var (
+		snap workflow.SessionControlsSnapshot
+		cb   func(workflow.SessionControlsSnapshot)
+	)
+	c.controlsMu.Lock()
+	if c.controls.Telemetry == nil {
+		c.controls.Telemetry = &workflow.TurnTelemetry{}
+	}
+	tel := c.controls.Telemetry
+	tel.Protocol = "acp"
+	tel.Turns = turns
+	if elapsedMs > 0 {
+		tel.LastDurationMs = elapsedMs
+	}
+	if usage != nil {
+		tel.InputTokens = usage.InputTokens
+		tel.OutputTokens = usage.OutputTokens
+		tel.TotalTokens = usage.TotalTokens
+		if usage.CachedReadTokens != nil {
+			tel.CachedReadTokens = *usage.CachedReadTokens
+		}
+		if usage.ThoughtTokens != nil {
+			tel.ThoughtTokens = *usage.ThoughtTokens
+		}
+	}
+	tel.UpdatedAt = now
+	c.controls.UpdatedAt = now
+	snap = workflow.CloneSessionControls(c.controls)
+	cb = c.onControls
+	c.controlsMu.Unlock()
+	if cb != nil {
 		cb(snap)
 	}
 }

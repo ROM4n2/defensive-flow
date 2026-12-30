@@ -256,10 +256,12 @@ func (p *SessionPool) promptACP(ctx context.Context, key string, req SessionTurn
 	}()
 
 	sess.proc.TouchActivity()
+	turnStart := time.Now()
 	promptResp, promptErr := sess.conn.Prompt(turnCtx, acp.PromptRequest{
 		SessionId: sess.sessionID,
 		Prompt:    []acp.ContentBlock{acp.TextBlock(req.Prompt)},
 	})
+	turnElapsedMs := time.Since(turnStart).Milliseconds()
 	sess.client.flushPending()
 
 	if promptErr != nil {
@@ -291,8 +293,12 @@ func (p *SessionPool) promptACP(ctx context.Context, key string, req SessionTurn
 	if stopErr == nil {
 		sess.turns++
 	}
+	turns := sess.turns
 	containment := cloneContainmentInfo(sess.containment)
 	sess.stateMu.Unlock()
+	if stopErr == nil {
+		sess.client.recordTurnTelemetry(turnElapsedMs, turns, promptResp.Usage)
+	}
 	res := sess.client.result(sess.version, string(sess.sessionID))
 	res.Containment = containment
 	return res, stopErr

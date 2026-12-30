@@ -61,6 +61,10 @@ type runtimeWiring struct {
 	voiceTickStop   func()
 	speechDLcancel  context.CancelFunc
 	themePersistMu  sync.Mutex
+	termMu          sync.Mutex
+	termSeq         atomic.Uint64
+	termQuoteSeq    atomic.Uint64
+	newTermPaneFn   func(cfg terminalPaneConfig) (views.TerminalPane, error)
 }
 
 func (w *runtimeWiring) resetInspectorForRepo(repo string) {
@@ -204,6 +208,7 @@ func (w *runtimeWiring) close() {
 		w.mu.Unlock()
 		w.cancelActiveVoice()
 		w.cancelSpeechDownload()
+		w.closeAllTerminals()
 		if w.ctrl != nil {
 			w.ctrl.Close()
 		}

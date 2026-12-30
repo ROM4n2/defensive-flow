@@ -180,7 +180,18 @@ func (a *fakeControlsACPAgent) Prompt(ctx context.Context, req acp.PromptRequest
 			},
 		},
 	})
-	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+	cached := int64(320)
+	thought := int64(180)
+	return acp.PromptResponse{
+		StopReason: acp.StopReasonEndTurn,
+		Usage: &acp.Usage{
+			InputTokens:      1500,
+			OutputTokens:     420,
+			CachedReadTokens: &cached,
+			ThoughtTokens:    &thought,
+			TotalTokens:      2420,
+		},
+	}, nil
 }
 
 func TestSessionPoolEnsureControlsAndSwitching(t *testing.T) {
@@ -274,6 +285,14 @@ func TestSessionPoolEnsureControlsAndSwitching(t *testing.T) {
 	after, _ := pool.SessionControls("s-ctrl")
 	if after.Usage == nil || after.Usage.Used != 2500 {
 		t.Fatalf("expected usage overwritten to 2500, got %+v", after.Usage)
+	}
+	if after.Telemetry == nil || after.Telemetry.Protocol != "acp" || after.Telemetry.Turns != 1 {
+		t.Fatalf("expected telemetry initialized with acp & turns=1, got %+v", after.Telemetry)
+	}
+	if after.Telemetry.InputTokens != 1500 || after.Telemetry.OutputTokens != 420 ||
+		after.Telemetry.CachedReadTokens != 320 || after.Telemetry.ThoughtTokens != 180 ||
+		after.Telemetry.TotalTokens != 2420 {
+		t.Fatalf("unexpected telemetry token counts: %+v", after.Telemetry)
 	}
 }
 

@@ -87,49 +87,7 @@ func (w *runtimeWiring) actions() views.Actions {
 			})
 		},
 		OnNewSession: func(repo, opening string) {
-			seq := w.reserveSelect()
-			w.st.CreatingSession.Set(true)
-			w.runAsync(func() {
-				defer w.post(func() { w.st.CreatingSession.Set(false) })
-				v, err := w.ctrl.CreateSession(app.CreateSessionRequest{Repo: repo})
-				if err != nil {
-					return
-				}
-				claimed := w.claimTargetIfSeq(seq, v.Session.ID)
-				if claimed {
-					cp := v
-					w.post(func() {
-						if !w.isCurrentSeq(seq) {
-							return
-						}
-						if !strings.EqualFold(w.st.SelectedRepo.Peek(), cp.Session.Repo) || !strings.EqualFold(w.st.Inspector.FilesRepo.Peek(), cp.Session.Repo) {
-							w.projectSeq.Add(1)
-							w.st.ProjectInfo.Set(nil)
-							w.resetInspectorForRepo(cp.Session.Repo)
-						}
-						w.st.SelectedRepo.Set(cp.Session.Repo)
-						w.st.SelectedProfile.Set(cp.Session.ProfileID)
-						w.switchSessionDraft(cp.Session.ID)
-						w.st.ActiveSession.Set(&cp)
-						w.resetPerSessionUI("main")
-						w.loadGraphAsync(cp.Session.Repo)
-						w.loadWTDiffAsync(cp.Session.Repo)
-						w.loadDFSStatusAsync(cp.Session.Repo)
-					})
-				}
-				_, _ = w.ctrl.RefreshSessions("")
-				if claimed && w.isCurrentSeq(seq) {
-					_, _ = w.ctrl.LoadSessionSnapshot(v.Session.ID)
-					w.warmControlsAsync(v.Session.ID, "main", "")
-				}
-				if strings.TrimSpace(opening) != "" && claimed && w.isCurrentSeq(seq) {
-					w.post(func() {
-						if w.isCurrentSeq(seq) {
-							w.sendMainAsync(v.Session.ID, opening, "")
-						}
-					})
-				}
-			})
+			w.createNewSession(repo, opening)
 		},
 		OnSelectSession: func(sessionID string) {
 			seq := w.beginSelect(sessionID)
@@ -326,5 +284,6 @@ func (w *runtimeWiring) actions() views.Actions {
 		UXActions:          w.uxActions(),
 		DFSActions:         w.dfsActions(),
 		ReviewQueueActions: w.reviewQueueActions(),
+		TerminalActions:    w.terminalActions(),
 	}
 }

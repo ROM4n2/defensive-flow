@@ -161,7 +161,7 @@ func (sh *WorkbenchShell) renderComposerControls(sessionID, activeLane string) {
 	})
 }
 
-func (sh *WorkbenchShell) renderComposerContextFooter() {
+func (sh *WorkbenchShell) renderComposerContextFooter(activeLane string) {
 	ui.Dynamic(func() {
 		snap := sh.state.Controls.Snapshot.Get()
 		loading := sh.state.Controls.Loading.Get()
@@ -172,6 +172,6 @@ func (sh *WorkbenchShell) renderComposerContextFooter() {
 		if !snap.Connected {
 			return
 		}
-		renderContextUsage(snap)
+		sh.renderContextUsageAnchor(snap, activeLane)
 	})
 }
