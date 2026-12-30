@@ -191,7 +191,7 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 
 	promptResp, promptErr := conn.Prompt(ctx, acp.PromptRequest{
 		SessionId: sessionID,
-		Prompt:    []acp.ContentBlock{acp.TextBlock(req.Prompt)},
+		Prompt:    buildACPPromptBlocks(req.Prompt, req.Attachments, initResp.AgentCapabilities.PromptCapabilities.Image),
 	})
 	client.flushPending()
 	if promptErr != nil {

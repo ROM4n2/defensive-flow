@@ -267,7 +267,9 @@ func (w *runtimeWiring) applyControlsUpdate(sessionID, laneID string, snap workf
 func (w *runtimeWiring) applyPermissionsUpdate(sessionID string, prompts []workflow.PermissionPrompt) {
 	target := w.targetSession()
 	if target == "" || sessionID != target {
+		w.notifyPermissionUpdates(sessionID, prompts)
 		return
 	}
 	w.st.Controls.PendingPermissions.Set(prompts)
+	w.notifyPermissionUpdates(sessionID, prompts)
 }

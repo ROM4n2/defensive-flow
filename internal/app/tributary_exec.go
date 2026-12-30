@@ -155,7 +155,7 @@ func (s *Service) StartTributary(ctx context.Context, req StartTributaryRequest)
 
 	assistantMsg, card, verifyCard, finishPlan, outErr := s.executeTributaryTurn(
 		ctx, mainRec, &trib, tribDir, wsSess, repoInfo.HeadSHA,
-		prof, buildTributaryWorkerPrompt(brief), req.VerifyCommand, req.SkipAutoVerify, req.OnDelta,
+		prof, buildTributaryWorkerPrompt(brief), req.VerifyCommand, req.SkipAutoVerify, req.OnDelta, nil,
 	)
 
 	tribMu.Lock()
@@ -255,6 +255,7 @@ func (s *Service) executeTributaryTurn(
 	verifyCmd []string,
 	skipAutoVerify bool,
 	onDelta SessionDeltaSink,
+	attachments []workflow.PromptAttachment,
 ) (SessionMessage, WorkerDispatchCard, *SessionVerifyCard, attemptFinishPlan, error) {
 	assistantID := newMessageID()
 	var (
@@ -331,6 +332,7 @@ func (s *Service) executeTributaryTurn(
 		WorkDir:     wsSess.BuilderDir(),
 		Permission:  executor.PermWorktreeWrite,
 		Prompt:      prompt,
+		Attachments: workflow.ClonePromptAttachments(attachments),
 		OnEvent:     onEvent,
 		OnControls:  s.controlsCallback(mainRec.ID, trib.ID),
 		OnLifecycle: func(ev workflow.LifecycleEvent) {
@@ -500,19 +502,18 @@ func (s *Service) SendTributaryMessage(ctx context.Context, req SendTributaryMes
 	if err != nil {
 		return SendTributaryMessageResult{}, err
 	}
-	msg := strings.TrimSpace(req.Message)
-	if msg == "" {
-		return SendTributaryMessageResult{}, appErr("input", "消息内容不能为空", "", "", false)
-	}
-	if len(msg) > MaxSessionMessageBytes {
-		return SendTributaryMessageResult{}, appErr("input", "消息内容超出长度限制", fmt.Sprintf("bytes=%d max=%d", len(msg), MaxSessionMessageBytes), "", false)
-	}
-
 	s.sessionFileMu(req.SessionID).Lock()
 	mainRec, recErr := loadSessionRecord(sessionDir)
 	s.sessionFileMu(req.SessionID).Unlock()
 	if recErr != nil {
 		return SendTributaryMessageResult{}, recErr
+	}
+	msg, attSums, err := normalizeAttachmentsForTurn(mainRec.Repo, req.Message, req.Attachments)
+	if err != nil {
+		return SendTributaryMessageResult{}, err
+	}
+	if len(msg) > MaxSessionMessageBytes {
+		return SendTributaryMessageResult{}, appErr("input", "消息内容超出长度限制", fmt.Sprintf("bytes=%d max=%d", len(msg), MaxSessionMessageBytes), "", false)
 	}
 
 	tribMu := s.sessionFileMu(tributaryRuntimeKey(req.SessionID, req.TributaryID))
@@ -548,11 +549,12 @@ func (s *Service) SendTributaryMessage(ctx context.Context, req SendTributaryMes
 	}
 
 	userMsg := SessionMessage{
-		ID:        newMessageID(),
-		Sender:    "user",
-		Kind:      "chat",
-		Content:   msg,
-		CreatedAt: s.now(),
+		ID:          newMessageID(),
+		Sender:      "user",
+		Kind:        "chat",
+		Content:     msg,
+		Attachments: attSums,
+		CreatedAt:   s.now(),
 	}
 	trib.Status = "running"
 	trib.UpdatedAt = s.now()
@@ -572,7 +574,7 @@ func (s *Service) SendTributaryMessage(ctx context.Context, req SendTributaryMes
 
 	assistantMsg, _, verifyCard, finishPlan, outErr := s.executeTributaryTurn(
 		ctx, mainRec, &trib, tribDir, wsSess, parentSHA,
-		prof, msg, req.VerifyCommand, req.SkipAutoVerify, req.OnDelta,
+		prof, msg, req.VerifyCommand, req.SkipAutoVerify, req.OnDelta, req.Attachments,
 	)
 
 	tribMu.Lock()

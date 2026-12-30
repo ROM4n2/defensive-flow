@@ -51,6 +51,7 @@ var (
 	iconMic             = parseStrokeIcon(`<rect x="5.5" y="2" width="5" height="7.5" rx="2.5"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0"/><line x1="8" y1="12" x2="8" y2="14.5"/><line x1="5.5" y1="14.5" x2="10.5" y2="14.5"/>`)
 	iconArrowDown       = parseStrokeIcon(`<line x1="8" y1="3" x2="8" y2="13"/><polyline points="4 9 8 13 12 9"/>`)
 	iconEdit            = parseStrokeIcon(`<path d="M11.5 2.5l2 2-7.5 7.5-2.5.5.5-2.5z"/>`)
+	iconPaperclip       = parseStrokeIcon(`<path d="M13 7.5l-5.2 5.2a3.2 3.2 0 0 1-4.5-4.5l5.6-5.6a2.1 2.1 0 0 1 3 3L6.3 11.2a1 1 0 0 1-1.4-1.4l4.8-4.8"/>`)
 )
 
 func allIcons() []namedIcon {
@@ -86,6 +87,7 @@ func allIcons() []namedIcon {
 		{"mic", iconMic},
 		{"arrowDown", iconArrowDown},
 		{"edit", iconEdit},
+		{"paperclip", iconPaperclip},
 	}
 }
 

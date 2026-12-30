@@ -75,8 +75,9 @@ type SessionMessage struct {
 	WorkerResult    *WorkerDispatchCard `json:"worker_result,omitempty"`
 	VerifyResult    *SessionVerifyCard  `json:"verify_result,omitempty"`
 	Confluence           *ConfluenceCard     `json:"confluence,omitempty"`
-	BranchProposals      []BranchProposal    `json:"branch_proposals,omitempty"`
-	UnexpectedDirtyFiles []string            `json:"unexpected_dirty_files,omitempty"`
+	BranchProposals      []BranchProposal             `json:"branch_proposals,omitempty"`
+	Attachments          []workflow.AttachmentSummary `json:"attachments,omitempty"`
+	UnexpectedDirtyFiles []string                     `json:"unexpected_dirty_files,omitempty"`
 	Status               string              `json:"status,omitempty"` // "completed" | "cancelled" | "error"
 	Error           string              `json:"error,omitempty"`
 	CreatedAt       time.Time           `json:"created_at"`
@@ -135,10 +136,11 @@ type ListSessionsResult struct {
 
 // SendSessionMessageRequest 描述向协调者会话发送一条自然语言消息的请求。
 type SendSessionMessageRequest struct {
-	SessionID       string           `json:"session_id"`
-	Message         string           `json:"message"`
-	OverrideProfile string           `json:"override_profile,omitempty"`
-	OnDelta         SessionDeltaSink `json:"-"`
+	SessionID       string                      `json:"session_id"`
+	Message         string                      `json:"message"`
+	Attachments     []workflow.PromptAttachment `json:"attachments,omitempty"`
+	OverrideProfile string                      `json:"override_profile,omitempty"`
+	OnDelta         SessionDeltaSink            `json:"-"`
 }
 
 // SendSessionMessageResult 返回本轮完成后的会话视图与消息。
@@ -463,16 +465,16 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 	if err != nil {
 		return SendSessionMessageResult{}, err
 	}
-	msg := strings.TrimSpace(req.Message)
-	if msg == "" {
-		return SendSessionMessageResult{}, appErr("input", "消息内容不能为空", "", "", false)
-	}
-	if len(msg) > MaxSessionMessageBytes {
-		return SendSessionMessageResult{}, appErr("input", "消息内容超出长度限制", fmt.Sprintf("bytes=%d max=%d", len(msg), MaxSessionMessageBytes), "", false)
-	}
 	rec, err := loadSessionRecord(sessionDir)
 	if err != nil {
 		return SendSessionMessageResult{}, err
+	}
+	msg, attSums, err := normalizeAttachmentsForTurn(rec.Repo, req.Message, req.Attachments)
+	if err != nil {
+		return SendSessionMessageResult{}, err
+	}
+	if len(msg) > MaxSessionMessageBytes {
+		return SendSessionMessageResult{}, appErr("input", "消息内容超出长度限制", fmt.Sprintf("bytes=%d max=%d", len(msg), MaxSessionMessageBytes), "", false)
 	}
 	history, err := loadSessionMessages(sessionDir)
 	if err != nil {
@@ -510,10 +512,11 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 	}
 
 	userMsg := SessionMessage{
-		ID:        newMessageID(),
-		Sender:    "user",
-		Content:   msg,
-		CreatedAt: s.now(),
+		ID:          newMessageID(),
+		Sender:      "user",
+		Content:     msg,
+		Attachments: attSums,
+		CreatedAt:   s.now(),
 	}
 	mu := s.sessionFileMu(rec.ID)
 	mu.Lock()
@@ -604,6 +607,7 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 		WorkDir:            rec.Repo,
 		Permission:         mainPerm,
 		Prompt:             prompt,
+		Attachments:        workflow.ClonePromptAttachments(req.Attachments),
 		OnEvent:            onEvent,
 		OnControls:         s.controlsCallback(rec.ID, "main"),
 		PermissionPrompter: prompter,

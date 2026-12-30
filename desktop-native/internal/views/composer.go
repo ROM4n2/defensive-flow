@@ -1,7 +1,6 @@
 package views
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
@@ -60,44 +59,61 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 		draftSig.Set(controller.ApplyMentionCompletion(draftSig.Peek(), item.TributaryID))
 	}
 
+	isLaneSending := func() bool {
+		if isMain {
+			return sh.state.MainSending.Peek()[sessionID]
+		}
+		return sh.state.TribSending.Peek()[laneKey]
+	}
+
+	resolveOverride := func() string {
+		if !isMain {
+			return ""
+		}
+		sessionProfile := ""
+		if sv := sh.state.ActiveSession.Peek(); sv != nil {
+			sessionProfile = sv.Session.ProfileID
+		}
+		if sel := sh.state.SelectedProfile.Peek(); sel != "" && sel != sessionProfile {
+			return sel
+		}
+		return ""
+	}
+
 	doSend := func() {
 		trimmed := strings.TrimSpace(draftSig.Peek())
-		if trimmed == "" {
+		atts := sh.state.WaveA.AttachmentsForLanePeek(laneKey)
+		if trimmed == "" && len(atts) == 0 {
 			return
 		}
-		if isMain && sh.state.MainSending.Peek()[sessionID] {
+		if isLaneSending() {
+			if sh.actions.OnEnqueuePrompt != nil {
+				sh.actions.OnEnqueuePrompt(laneKey, trimmed, resolveOverride(), atts)
+				draftSig.Set("")
+				sh.state.WaveA.ClearAttachmentsForLane(laneKey)
+			}
 			return
 		}
-		if !isMain && sh.state.TribSending.Peek()[laneKey] {
-			return
-		}
-		if trimmed == "/branch" {
-			draftSig.Set("")
-			openBranchDrawer()
-			return
-		}
-		if trimmed == "/verify" {
-			draftSig.Set("")
-			sh.triggerVerify(activeLane)
-			return
-		}
-		if trimmed == "/clear" {
-			draftSig.Set("")
-			return
+		if len(atts) == 0 {
+			switch trimmed {
+			case "/branch":
+				draftSig.Set("")
+				openBranchDrawer()
+				return
+			case "/verify":
+				draftSig.Set("")
+				sh.triggerVerify(activeLane)
+				return
+			case "/clear":
+				draftSig.Set("")
+				return
+			}
 		}
 		draftSig.Set("")
 		sh.state.Delivery.ClearQuotes(laneKey)
 		if isMain {
-			override := ""
-			sessionProfile := ""
-			if sv := sh.state.ActiveSession.Peek(); sv != nil {
-				sessionProfile = sv.Session.ProfileID
-			}
-			if sel := sh.state.SelectedProfile.Peek(); sel != "" && sel != sessionProfile {
-				override = sel
-			}
 			if sh.actions.OnSendMain != nil {
-				sh.actions.OnSendMain(trimmed, override)
+				sh.actions.OnSendMain(trimmed, resolveOverride())
 			}
 			return
 		}
@@ -116,10 +132,12 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 			if isMain {
 				sh.renderBranchDrawerSlot(sessionID)
 			}
+			sh.renderComposerQueue(laneKey)
 			sh.renderQuoteChips(sessionID, activeLane)
+			sh.renderComposerAttachments(laneKey)
 			sh.renderComposerCompletion(sessionID, mode, draftSig, applyCompletion)
 
-			// 输入框（严格检查 ta.Composing() 保护中文 IME 组合态）；支持展开大输入区（Ctrl+Enter 发送）。
+			// 输入框（严格检查 ta.Composing() 保护中文 IME 组合态）；支持粘贴截图/文件与展开大输入区。
 			ui.DynamicOn(sh.state.UX.ComposerExpanded.Get, func(expanded bool) {
 				minLines, maxLines := 2, 6
 				if expanded {
@@ -128,6 +146,12 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 				ta := ui.TextArea(draftSig)
 				ta.Lines(minLines, maxLines).
 					Placeholder(placeholder).
+					OnPaste(func(text string) bool {
+						if sh.actions.OnPasteClipboard != nil {
+							return sh.actions.OnPasteClipboard(laneKey, text)
+						}
+						return false
+					}).
 					OnChange(func() {
 						sh.state.CompletionDismissed.Set(false)
 						sh.state.CompletionIdx.Set(0)
@@ -180,95 +204,8 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 					Style(s.Width(s.Fill))
 			})
 
-			// 底部工具行：未连接原生控制时保持单行紧凑；连接/加载中拆为「配置行 + 用量/操作行」防裁切。
-			renderProfile := func() {
-				if !isMain {
-					return
-				}
-				ui.Dynamic(func() {
-					coordIDs, _ := splitAgentRoleIDs(sh.state.Agents.Get())
-					sessionProfile := ""
-					if sv := sh.state.ActiveSession.Get(); sv != nil && sv.Session.ID == sessionID {
-						sessionProfile = sv.Session.ProfileID
-					}
-					coordOpts := slices.Clone(coordIDs)
-					if sessionProfile != "" && !slices.Contains(coordOpts, sessionProfile) {
-						coordOpts = append(coordOpts, sessionProfile)
-					}
-					if len(coordOpts) == 0 {
-						return
-					}
-					sending := sh.state.MainSending.Get()[sessionID]
-					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-						ui.Text("协调者").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1), s.NoShrink(true))
-						ui.Select(sh.state.SelectedProfile, coordOpts).Disabled(sending).Label("协调者模型")
-					})
-				})
-			}
-			renderActionButtons := func() {
-				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-					ui.Dynamic(func() {
-						expanded := sh.state.UX.ComposerExpanded.Get()
-						svg := iconMaximize
-						tip := "展开大输入框（Ctrl+Enter 发送）"
-						if expanded {
-							svg = iconRestore
-							tip = "收起输入框（Enter 发送）"
-						}
-						iconButton(svg, "切换大输入框", func() {
-							sh.state.UX.ComposerExpanded.Set(!sh.state.UX.ComposerExpanded.Peek())
-						}, s.TextColor(s.Palette.TextMuted)).Tooltip(tip)
-					})
-					sh.renderComposerVoiceControl()
-					if isMain {
-						ui.ButtonBase().
-							Label("开启新支流").
-							OnClick(func() {
-								sh.state.ShowBranchDrawer.Set(!sh.state.ShowBranchDrawer.Peek())
-							}).
-							Style(
-								styleRowHover, s.Padding(4, 10), s.Gap(5), s.Align(s.Center), s.NoShrink(true),
-								s.Background(Semantic.SubtleBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Cursor(s.CursorPointer),
-							).
-							Children(func() {
-								ui.Icon(iconGitBranch).Style(s.Width(12), s.Height(12), s.TextColor(Semantic.Accent), s.NoShrink(true))
-								ui.Text("开启新支流").Style(s.FontSize(11), s.TextColor(s.Palette.Text), s.MaxLines(1), s.NoShrink(true))
-							})
-					}
-					ui.Dynamic(func() {
-						sending := sh.state.MainSending.Get()[sessionID]
-						if !isMain {
-							sending = sh.state.TribSending.Get()[laneKey]
-						}
-						if sending {
-							ui.ButtonBase().
-								Label("中止").
-								OnClick(func() {
-									if isMain && sh.actions.OnCancelMain != nil {
-										sh.actions.OnCancelMain()
-									} else if !isMain && sh.actions.OnCancelTrib != nil {
-										sh.actions.OnCancelTrib(activeLane)
-									}
-								}).
-								Style(styleSoftDangerBtn, s.Padding(5, 12), s.Gap(6), s.Align(s.Center), s.NoShrink(true)).
-								Children(func() {
-									ui.Icon(iconStop).Style(s.Width(12), s.Height(12), s.NoShrink(true))
-									ui.Text("中止").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.MaxLines(1), s.NoShrink(true))
-								})
-							return
-						}
-						ui.ButtonBase().
-							Label("发送").
-							Disabled(func() bool { return strings.TrimSpace(draftSig.Get()) == "" }).
-							OnClick(doSend).
-							Style(stylePrimaryBtn, s.Padding(5, 14), s.Gap(6), s.Align(s.Center), s.NoShrink(true)).
-							Children(func() {
-								ui.Text("发送").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.MaxLines(1), s.NoShrink(true))
-								ui.Icon(iconSend).Style(s.Width(12), s.Height(12), s.NoShrink(true))
-							})
-					})
-				})
-			}
+			renderProfile := func() { sh.renderComposerProfile(sessionID, isMain) }
+			renderActions := func() { sh.renderComposerActionButtons(sessionID, activeLane, laneKey, isMain, draftSig, doSend) }
 
 			ui.DynamicOn(func() bool {
 				return sh.state.Controls.Snapshot.Get().Connected || sh.state.Controls.Loading.Get()
@@ -276,7 +213,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 				if !expanded {
 					ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
 						ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(renderProfile)
-						renderActionButtons()
+						renderActions()
 					})
 					return
 				}
@@ -289,7 +226,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 						ui.Row().Style(s.Grow(1), s.Align(s.Center), s.Gap(6)).Children(func() {
 							sh.renderComposerContextFooter(activeLane)
 						})
-						renderActionButtons()
+						renderActions()
 					})
 				})
 			})

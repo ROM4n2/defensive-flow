@@ -34,8 +34,9 @@ type SessionTurnRequest struct {
 	Profile        AgentProfile
 	WorkDir        string
 	Permission     PermissionMode
-	Prompt         string
-	AllowedScope   []string
+	Prompt             string
+	Attachments        []workflow.PromptAttachment
+	AllowedScope       []string
 	DiagnosticLog  io.Writer
 	OnEvent            StreamHandler
 	OnLifecycle        func(workflow.LifecycleEvent)
@@ -106,9 +107,10 @@ type liveACPSession struct {
 	role        workflow.Role
 	guardMode   workflow.GuardMode
 	permission  PermissionMode
-	mcpSig      string
-	version     string
-	sessionID   acp.SessionId
+	mcpSig         string
+	version        string
+	imageSupported bool
+	sessionID      acp.SessionId
 	containment *RuntimeContainmentInfo
 
 	proc       proc.Process
@@ -259,7 +261,7 @@ func (p *SessionPool) promptACP(ctx context.Context, key string, req SessionTurn
 	turnStart := time.Now()
 	promptResp, promptErr := sess.conn.Prompt(turnCtx, acp.PromptRequest{
 		SessionId: sess.sessionID,
-		Prompt:    []acp.ContentBlock{acp.TextBlock(req.Prompt)},
+		Prompt:    buildACPPromptBlocks(req.Prompt, req.Attachments, sess.imageSupported),
 	})
 	turnElapsedMs := time.Since(turnStart).Milliseconds()
 	sess.client.flushPending()
@@ -559,7 +561,8 @@ func (p *SessionPool) openACPSession(
 			MCPAttached:     len(acpMCPServers) > 0,
 		}
 	}
-	client.seedControlsFromSetup(setup, containmentMode, initResp.AgentCapabilities.PromptCapabilities.Audio)
+	sess.imageSupported = initResp.AgentCapabilities.PromptCapabilities.Image
+	client.seedControlsFromSetup(setup, containmentMode, initResp.AgentCapabilities.PromptCapabilities.Audio, sess.imageSupported)
 	pr.TouchActivity()
 	return sess, nil
 }
@@ -663,12 +666,21 @@ func (p *SessionPool) promptCLI(ctx context.Context, key string, req SessionTurn
 		p.mu.Unlock()
 	}()
 
+	cliPrompt := req.Prompt
+	if note := buildCLIAttachmentNote(req.Attachments); note != "" {
+		if strings.TrimSpace(cliPrompt) != "" {
+			cliPrompt += "\n\n" + note
+		} else {
+			cliPrompt = note
+		}
+	}
 	res, invErr := p.router.Invoke(turnCtx, InvokeRequest{
 		Role:           req.Role,
 		Profile:        req.Profile,
 		WorkDir:        absWork,
 		Permission:     req.effectivePermission(),
-		Prompt:         req.Prompt,
+		Prompt:         cliPrompt,
+		Attachments:    req.Attachments,
 		AllowedScope:   req.AllowedScope,
 		DiagnosticLog:  req.DiagnosticLog,
 		OnEvent:        req.OnEvent,

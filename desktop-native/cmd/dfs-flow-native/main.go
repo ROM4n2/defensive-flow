@@ -183,6 +183,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	guard := &closeGuard{}
 	w := newRuntimeWiring(st, guard, nil)
 	w.copyTextFn = mygo.Clipboard.WriteText
+	w.readClipboardImageFn = mygo.Clipboard.ReadImage
+	w.readClipboardFilesFn = mygo.Clipboard.ReadFiles
+	w.pickAttachmentsFn = func(title string) ([]string, error) {
+		return mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:   winRef.Load(),
+			Title:    title,
+			Multiple: true,
+		})
+	}
 
 	pickDir := func(title string) (string, error) {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
@@ -252,6 +261,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 			Content:   ui.View(rootRender),
 		})
 		winRef.Store(win)
+		w.notifier = newMyGoDesktopNotifier(win)
+		win.OnFileDrop(func(e *mygo.FileDropEvent) {
+			if e == nil || len(e.Paths) == 0 {
+				return
+			}
+			paths := append([]string(nil), e.Paths...)
+			w.post(func() { w.handleWindowFileDrop(paths) })
+		})
+		win.OnFocus(func() {
+			w.post(w.refreshTaskbarIndicator)
+		})
 		win.OnClose(func(e *mygo.CloseEvent) {
 			guard.handleCloseRequest(e.PreventDefault)
 		})
