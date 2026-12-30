@@ -58,6 +58,7 @@ type SessionControlsSnapshot struct {
 	ProfileID           string                `json:"profile_id,omitempty"`
 	Connected           bool                  `json:"connected"`
 	AudioInputSupported bool                  `json:"audio_input_supported,omitempty"`
+	ImageInputSupported bool                  `json:"image_input_supported,omitempty"`
 	Commands            []SlashCommand        `json:"commands,omitempty"`
 	ConfigOptions       []SessionConfigOption `json:"config_options,omitempty"`
 	CurrentMode         string                `json:"current_mode,omitempty"`

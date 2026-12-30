@@ -5,6 +5,7 @@ import (
 
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/views"
 	"github.com/ROM4n2/defensive-flow/internal/app"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
 func (w *runtimeWiring) uxActions() views.UXActions {
@@ -54,15 +55,34 @@ func (w *runtimeWiring) uxActions() views.UXActions {
 
 func (w *runtimeWiring) sendTributaryAsync(sessionID, tribID, msg string) {
 	laneKey := sessionID + ":" + tribID
+	atts := w.st.WaveA.ClearAttachmentsForLane(laneKey)
+	w.sendTributaryWithAttachmentsAsync(sessionID, tribID, msg, atts)
+}
+
+func (w *runtimeWiring) sendTributaryWithAttachmentsAsync(sessionID, tribID, msg string, atts []workflow.PromptAttachment) {
+	laneKey := sessionID + ":" + tribID
 	w.st.SetTribSending(laneKey, true)
 	w.st.SetOptimisticTrib(laneKey, msg)
+	w.refreshTaskbarIndicator()
 	w.runAsync(func() {
-		defer w.post(func() {
+		res, err := w.ctrl.SendTributaryMessage(app.SendTributaryMessageRequest{
+			SessionID:   sessionID,
+			TributaryID: tribID,
+			Message:     msg,
+			Attachments: atts,
+		})
+		turnOK := err == nil && res.Message.Status == "completed"
+		errText := ""
+		if err != nil {
+			errText = err.Error()
+		} else if res.Message.Error != "" {
+			errText = res.Message.Error
+		}
+		w.post(func() {
 			w.st.SetTribSending(laneKey, false)
 			w.st.SetOptimisticTrib(laneKey, "")
-		})
-		_, _ = w.ctrl.SendTributaryMessage(app.SendTributaryMessageRequest{
-			SessionID: sessionID, TributaryID: tribID, Message: msg,
+			w.notifyTurnFinished(sessionID, tribID, !turnOK, errText)
+			w.drainLaneQueue(sessionID, tribID, turnOK, "")
 		})
 	})
 }

@@ -29,18 +29,37 @@ func (w *runtimeWiring) resetPerSessionUI(lane string) {
 }
 
 func (w *runtimeWiring) sendMainAsync(sessionID, msg, override string) {
+	laneKey := sessionID + ":main"
+	atts := w.st.WaveA.ClearAttachmentsForLane(laneKey)
+	w.sendMainWithAttachmentsAsync(sessionID, msg, override, atts)
+}
+
+func (w *runtimeWiring) sendMainWithAttachmentsAsync(sessionID, msg, override string, atts []workflow.PromptAttachment) {
 	w.st.SetMainSending(sessionID, true)
 	w.st.SetOptimisticMain(sessionID, msg)
+	w.refreshTaskbarIndicator()
 	w.runAsync(func() {
-		defer w.post(func() {
-			w.st.SetMainSending(sessionID, false)
-			w.st.SetOptimisticMain(sessionID, "")
-		})
-		_, err := w.ctrl.SendSessionMessage(app.SendSessionMessageRequest{
-			SessionID: sessionID, Message: msg, OverrideProfile: override,
+		res, err := w.ctrl.SendSessionMessage(app.SendSessionMessageRequest{
+			SessionID:       sessionID,
+			Message:         msg,
+			Attachments:     atts,
+			OverrideProfile: override,
 		})
 		if err == nil {
 			_, _ = w.ctrl.RefreshSessions("")
 		}
+		turnOK := err == nil && res.Message.Status == "completed"
+		errText := ""
+		if err != nil {
+			errText = err.Error()
+		} else if res.Message.Error != "" {
+			errText = res.Message.Error
+		}
+		w.post(func() {
+			w.st.SetMainSending(sessionID, false)
+			w.st.SetOptimisticMain(sessionID, "")
+			w.notifyTurnFinished(sessionID, "main", !turnOK, errText)
+			w.drainLaneQueue(sessionID, "main", turnOK, "")
+		})
 	})
 }

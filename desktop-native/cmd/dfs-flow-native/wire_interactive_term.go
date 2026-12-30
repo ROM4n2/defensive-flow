@@ -114,6 +114,7 @@ func (w *runtimeWiring) attachInteractiveTerminalTab(termID string) {
 							t.Exited = cp.Exited
 							t.ExitCode = cp.ExitCode
 						})
+						w.notifyInteractiveAwaitingHuman(termID, cp)
 					})
 					if workflow.IsInteractiveTerminalFinal(cp.Phase) {
 						return

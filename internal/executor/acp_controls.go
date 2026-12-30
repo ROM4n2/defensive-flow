@@ -170,7 +170,7 @@ func (c *acpClient) setControlsHandler(onControls func(workflow.SessionControlsS
 	c.controlsMu.Unlock()
 }
 
-func (c *acpClient) seedControlsFromSetup(setup acpSessionSetupResult, containmentMode string, audioSupported bool) {
+func (c *acpClient) seedControlsFromSetup(setup acpSessionSetupResult, containmentMode string, audioSupported, imageSupported bool) {
 	var (
 		snap workflow.SessionControlsSnapshot
 		cb   func(workflow.SessionControlsSnapshot)
@@ -178,6 +178,7 @@ func (c *acpClient) seedControlsFromSetup(setup acpSessionSetupResult, containme
 	c.controlsMu.Lock()
 	c.controls.Connected = true
 	c.controls.AudioInputSupported = audioSupported
+	c.controls.ImageInputSupported = imageSupported
 	if c.controls.Telemetry == nil {
 		c.controls.Telemetry = &workflow.TurnTelemetry{Protocol: "acp"}
 	} else if c.controls.Telemetry.Protocol == "" {

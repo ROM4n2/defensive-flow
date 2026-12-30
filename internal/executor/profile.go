@@ -67,8 +67,9 @@ type InvokeRequest struct {
 	Profile        AgentProfile
 	WorkDir        string
 	Permission     PermissionMode
-	Prompt         string
-	AllowedScope   []string
+	Prompt             string
+	Attachments        []workflow.PromptAttachment
+	AllowedScope       []string
 	DiagnosticLog  io.Writer
 	OnEvent        StreamHandler
 	IdleTimeout    time.Duration

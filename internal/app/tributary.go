@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ROM4n2/defensive-flow/internal/executor"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	"github.com/ROM4n2/defensive-flow/internal/workspace"
 )
 
@@ -145,12 +146,13 @@ type StartTributaryResult struct {
 
 // SendTributaryMessageRequest 描述在支流内直接向 Worker 连续追问/纠偏的请求。
 type SendTributaryMessageRequest struct {
-	SessionID      string           `json:"session_id"`
-	TributaryID    string           `json:"tributary_id"`
-	Message        string           `json:"message"`
-	VerifyCommand  []string         `json:"verify_command,omitempty"`
-	SkipAutoVerify bool             `json:"skip_auto_verify,omitempty"`
-	OnDelta        SessionDeltaSink `json:"-"`
+	SessionID      string                      `json:"session_id"`
+	TributaryID    string                      `json:"tributary_id"`
+	Message        string                      `json:"message"`
+	Attachments    []workflow.PromptAttachment `json:"attachments,omitempty"`
+	VerifyCommand  []string                    `json:"verify_command,omitempty"`
+	SkipAutoVerify bool                        `json:"skip_auto_verify,omitempty"`
+	OnDelta        SessionDeltaSink            `json:"-"`
 }
 
 // SendTributaryMessageResult 返回支流追问一轮后的完整视图。

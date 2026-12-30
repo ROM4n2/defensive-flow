@@ -74,6 +74,7 @@ func (sh *WorkbenchShell) renderHistoryMessage(sessionID, laneID string, m app.S
 			s.BorderColor(border),
 		).Children(func() {
 			if isUser {
+				renderMessageAttachmentChips(m.Attachments)
 				ui.Text(m.Content).Style(s.FontSize(13), s.TextColor(s.Palette.Text))
 				return
 			}

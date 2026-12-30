@@ -67,6 +67,19 @@ type runtimeWiring struct {
 	newTermPaneFn     func(cfg terminalPaneConfig) (views.TerminalPane, error)
 	newConnTermPaneFn func(conn app.InteractiveViewerConn, onToggleDrawer func()) (views.TerminalPane, error)
 	termUnsubs        map[string]func()
+
+	queueSeq             atomic.Uint64
+	attSeq               atomic.Uint64
+	notifyTurnSeq        atomic.Uint64
+	pasteDedup           *controller.PasteDeduplicator
+	readClipboardImageFn func() []byte
+	readClipboardFilesFn func() ([]string, error)
+	pickAttachmentsFn    func(title string) ([]string, error)
+	notifyCoord          *controller.NotificationCoordinator
+	notifier             desktopNotifier
+	notifyMu             sync.Mutex
+	permBaselineSeen     map[string]bool
+	lastTribNotifySig    map[string]string
 }
 
 func (w *runtimeWiring) resetInspectorForRepo(repo string) {
@@ -90,11 +103,17 @@ func (w *runtimeWiring) resetInspectorForRepo(repo string) {
 }
 
 func newRuntimeWiring(st *views.UIState, guard *closeGuard, initialPost func(func())) *runtimeWiring {
-	w := &runtimeWiring{st: st, guard: guard}
+	w := &runtimeWiring{
+		st:          st,
+		guard:       guard,
+		pasteDedup:  controller.NewPasteDeduplicator(controller.DefaultPasteDedupWindow, nil),
+		notifyCoord: controller.NewNotificationCoordinator(),
+	}
 	if initialPost != nil {
 		fn := initialPost
 		w.postFn.Store(&fn)
 	}
+	w.initMarkdownOptions()
 	return w
 }
 
@@ -211,6 +230,9 @@ func (w *runtimeWiring) close() {
 		w.cancelActiveVoice()
 		w.cancelSpeechDownload()
 		w.closeAllTerminals()
+		if w.notifier != nil {
+			w.notifier.CloseAll()
+		}
 		if w.ctrl != nil {
 			w.ctrl.Close()
 		}
@@ -273,6 +295,7 @@ func (w *runtimeWiring) callbacks(pickDir func(title string) (string, error), pi
 			maps.Copy(next, prev)
 			next[tv.Tributary.ID] = tv
 			w.st.TributaryViews.Set(next)
+			w.notifyTributaryUpdate(tv)
 		},
 		OnLaneStream: func(laneKey string, ls controller.LaneStreamState) {
 			w.st.SetLaneStream(laneKey, ls)

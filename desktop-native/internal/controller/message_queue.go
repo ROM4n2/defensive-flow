@@ -1,0 +1,108 @@
+package controller
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
+)
+
+// MaxQueuedPerLane 限制单个泳道排队追问的最大条数。
+const MaxQueuedPerLane = 8
+
+// QueuedPrompt 描述忙碌期暂存等待本轮结束后自动发出的追问条目。
+type QueuedPrompt struct {
+	ID              string
+	Text            string
+	OverrideProfile string
+	Attachments     []workflow.PromptAttachment
+}
+
+// LaneQueueState 保存单个泳道的排队列表及暂停状态。
+type LaneQueueState struct {
+	Items       []QueuedPrompt
+	Paused      bool
+	PauseReason string
+}
+
+// CloneLaneQueue 返回泳道队列状态的深拷贝（含附件字节）。
+func CloneLaneQueue(in LaneQueueState) LaneQueueState {
+	out := LaneQueueState{
+		Paused:      in.Paused,
+		PauseReason: in.PauseReason,
+	}
+	if len(in.Items) > 0 {
+		out.Items = make([]QueuedPrompt, len(in.Items))
+		for i, it := range in.Items {
+			cp := it
+			cp.Attachments = workflow.ClonePromptAttachments(it.Attachments)
+			out.Items[i] = cp
+		}
+	}
+	return out
+}
+
+// EnqueuePrompt 将新条目追加到泳道队列末尾；超限或内容为空时拒绝。
+func EnqueuePrompt(q LaneQueueState, item QueuedPrompt) (LaneQueueState, bool) {
+	item.Text = strings.TrimSpace(item.Text)
+	if item.Text == "" && len(item.Attachments) == 0 {
+		return q, false
+	}
+	if len(q.Items) >= MaxQueuedPerLane {
+		return q, false
+	}
+	next := CloneLaneQueue(q)
+	item.Attachments = workflow.ClonePromptAttachments(item.Attachments)
+	next.Items = append(next.Items, item)
+	return next, true
+}
+
+// RemoveQueuedPrompt 删除指定 ID 的排队条目；队列清空时自动解除暂停态。
+func RemoveQueuedPrompt(q LaneQueueState, id string) (LaneQueueState, QueuedPrompt, bool) {
+	idx := slices.IndexFunc(q.Items, func(it QueuedPrompt) bool { return it.ID == id })
+	if idx < 0 {
+		return q, QueuedPrompt{}, false
+	}
+	next := CloneLaneQueue(q)
+	removed := next.Items[idx]
+	next.Items = slices.Delete(next.Items, idx, idx+1)
+	if len(next.Items) == 0 {
+		next.Paused = false
+		next.PauseReason = ""
+	}
+	return next, removed, true
+}
+
+// ShiftNextQueuedPrompt 在未暂停且队头存在时弹出下一条待发消息。
+func ShiftNextQueuedPrompt(q LaneQueueState) (LaneQueueState, QueuedPrompt, bool) {
+	if q.Paused || len(q.Items) == 0 {
+		return q, QueuedPrompt{}, false
+	}
+	next := CloneLaneQueue(q)
+	head := next.Items[0]
+	next.Items = slices.Delete(next.Items, 0, 1)
+	if len(next.Items) == 0 {
+		next.Paused = false
+		next.PauseReason = ""
+	}
+	return next, head, true
+}
+
+// PauseLaneQueue 在错误、取消或待审批时暂停自动出队，避免误发覆盖现场。
+func PauseLaneQueue(q LaneQueueState, reason string) LaneQueueState {
+	if len(q.Items) == 0 {
+		return q
+	}
+	next := CloneLaneQueue(q)
+	next.Paused = true
+	next.PauseReason = strings.TrimSpace(reason)
+	return next
+}
+
+// ResumeLaneQueue 清除暂停标记，允许继续出队。
+func ResumeLaneQueue(q LaneQueueState) LaneQueueState {
+	next := CloneLaneQueue(q)
+	next.Paused = false
+	next.PauseReason = ""
+	return next
+}
