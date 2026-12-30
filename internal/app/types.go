@@ -87,6 +87,7 @@ type Dependencies struct {
 	AcceptanceEvaluator *verifier.SuiteEvaluator
 	Proc                proc.Runner
 	Starter             proc.Starter
+	PTYStarter          proc.PTYStarter
 	IndexStore          RunIndexStore
 	AgentStore          AgentConfigStore
 	DiagLog             DiagLogStore

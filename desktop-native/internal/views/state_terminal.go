@@ -1,6 +1,7 @@
 package views
 
 import (
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,6 +21,7 @@ type TerminalTab struct {
 	Exited       bool
 	ExitCode     int
 	HasSelection bool
+	Interactive  *workflow.InteractiveTerminalSnapshot
 	Pane         TerminalPane
 }
 
@@ -31,6 +33,9 @@ type TerminalActions struct {
 	OnCloseTerminalTab       func(tabID string)
 	OnClearTerminal          func(tabID string)
 	OnQuoteTerminalSelection func(tabID string)
+	OnTakeOverInteractive    func(termID string)
+	OnHandBackInteractive    func(termID string)
+	OnCancelInteractive      func(termID string)
 }
 
 // TerminalState 集中持有底部可折叠内置终端抽屉的状态信号。

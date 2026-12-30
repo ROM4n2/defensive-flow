@@ -110,6 +110,27 @@ func (f *wireFakeBackend) PreviewDFSToml(context.Context, string) (app.PreviewDF
 func (f *wireFakeBackend) WriteDFSToml(context.Context, app.WriteDFSTomlRequest) (app.DFSRepoStatus, error) {
 	return app.DFSRepoStatus{}, nil
 }
+func (f *wireFakeBackend) ListInteractiveTerminals() []workflow.InteractiveTerminalSnapshot {
+	return nil
+}
+func (f *wireFakeBackend) InspectInteractiveTerminal(string) (workflow.InteractiveTerminalSnapshot, error) {
+	return workflow.InteractiveTerminalSnapshot{}, nil
+}
+func (f *wireFakeBackend) TakeOverInteractiveTerminal(string) (workflow.InteractiveTerminalSnapshot, error) {
+	return workflow.InteractiveTerminalSnapshot{}, nil
+}
+func (f *wireFakeBackend) HandBackInteractiveTerminal(string) (workflow.InteractiveTerminalSnapshot, error) {
+	return workflow.InteractiveTerminalSnapshot{}, nil
+}
+func (f *wireFakeBackend) CancelInteractiveTerminal(string) (workflow.InteractiveTerminalSnapshot, error) {
+	return workflow.InteractiveTerminalSnapshot{}, nil
+}
+func (f *wireFakeBackend) AttachInteractiveViewer(string) (app.InteractiveViewerConn, workflow.InteractiveTerminalSnapshot, error) {
+	return nil, workflow.InteractiveTerminalSnapshot{}, nil
+}
+func (f *wireFakeBackend) SubscribeInteractiveTerminal(string) (<-chan workflow.InteractiveTerminalSnapshot, func(), error) {
+	return nil, func() {}, nil
+}
 func (f *wireFakeBackend) StartTributary(context.Context, app.StartTributaryRequest) (app.StartTributaryResult, error) {
 	if f.startTribErr != nil {
 		return app.StartTributaryResult{}, f.startTribErr

@@ -12,6 +12,7 @@ require (
 require (
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.10.9 // indirect
+	github.com/charmbracelet/x/conpty v0.2.0 // indirect
 	github.com/cloudflare/circl v1.6.2 // indirect
 	github.com/coder/acp-go-sdk v0.20.0 // indirect
 	github.com/ebitengine/purego v0.11.1 // indirect

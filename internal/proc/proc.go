@@ -29,6 +29,8 @@ const (
 	FaultIdleTimeout FaultKind = "idle_timeout"
 	// FaultCeilingTimeout 表示命令触发绝对运行时上限。
 	FaultCeilingTimeout FaultKind = "ceiling_timeout"
+	// FaultHumanWaitTimeout 表示交互终端等待人工接管/操作超出有界窗口。
+	FaultHumanWaitTimeout FaultKind = "human_wait_timeout"
 	// FaultProcess 表示进程启动、归属绑定或回收阶段发生基础设施错误。
 	FaultProcess FaultKind = "process"
 )
@@ -153,6 +155,8 @@ func classifyCause(cause error) FaultKind {
 		return FaultIdleTimeout
 	case errors.Is(cause, ErrCeiling):
 		return FaultCeilingTimeout
+	case errors.Is(cause, ErrHumanWaitTimeout):
+		return FaultHumanWaitTimeout
 	default:
 		return FaultCancelled
 	}

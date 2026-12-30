@@ -20,6 +20,9 @@ var ErrIdle = errors.New("command produced no output within the idle timeout")
 // ErrCeiling 表示命令超出绝对运行时上限。可通过 context.Cause 获取。
 var ErrCeiling = errors.New("command exceeded the maximum runtime ceiling")
 
+// ErrHumanWaitTimeout 表示交互终端等待人工介入超出有界超时。可通过 context.Cause 获取。
+var ErrHumanWaitTimeout = errors.New("interactive command exceeded human wait timeout")
+
 // Clock 是 Monitor 读取时间的时钟接口；nil 默认使用真实时钟。
 type Clock interface {
 	Now() time.Time
@@ -44,7 +47,8 @@ type Monitor struct {
 
 	clock Clock
 	idle  time.Duration
-	last  atomic.Int64 // 最近一次输出（或启动）的 UnixNano
+	last       atomic.Int64 // 最近一次输出（或启动）的 UnixNano
+	idlePaused atomic.Bool
 
 	mu        sync.Mutex
 	idleTimer Timer
@@ -99,12 +103,48 @@ func (m *Monitor) Context() context.Context { return m.ctx }
 // Enabled 报告 Monitor 是否至少启用了一个超时维度。
 func (m *Monitor) Enabled() bool { return m.cancel != nil }
 
-// Touch 刷新空闲超时基准时间；未启用空闲检测时为空操作。
+// Touch 刷新空闲超时基准时间；未启用空闲检测或已暂停时为空操作。
 func (m *Monitor) Touch() {
-	if m.cancel == nil || m.idle <= 0 {
+	if m.cancel == nil || m.idle <= 0 || m.idlePaused.Load() {
 		return
 	}
 	m.last.Store(m.clock.Now().UnixNano())
+}
+
+// PauseIdle 在等待人工输入或人工接管期间暂停空闲卡死检测，避免将等待人工误判为无响应。
+// 绝对运行上限（CeilingTimeout）与上层 ctx 取消仍保持生效。
+func (m *Monitor) PauseIdle() {
+	if m.cancel == nil || m.idle <= 0 {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stopped || m.idlePaused.Load() {
+		return
+	}
+	m.idlePaused.Store(true)
+	if m.idleTimer != nil {
+		m.idleTimer.Stop()
+	}
+}
+
+// ResumeIdle 在人工明确交回控制权后恢复空闲卡死检测，并从当前时刻重新起算。
+func (m *Monitor) ResumeIdle() {
+	if m.cancel == nil || m.idle <= 0 {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stopped || !m.idlePaused.Load() {
+		return
+	}
+	m.idlePaused.Store(false)
+	m.last.Store(m.clock.Now().UnixNano())
+	if m.idleTimer != nil {
+		m.idleTimer.Reset(m.idle)
+	} else {
+		m.idleTimer = m.clock.AfterFunc(m.idle, m.checkIdle)
+	}
 }
 
 // Writer 包装 inner，每次写入都会刷新空闲计时器。
@@ -136,14 +176,26 @@ func (m *Monitor) Stop() {
 }
 
 func (m *Monitor) checkIdle() {
+	m.mu.Lock()
+	if m.stopped || m.idlePaused.Load() || m.idleTimer == nil {
+		m.mu.Unlock()
+		return
+	}
+	m.mu.Unlock()
 	since := m.clock.Now().Sub(time.Unix(0, m.last.Load()))
 	if since >= m.idle {
+		m.mu.Lock()
+		paused := m.idlePaused.Load() || m.stopped
+		m.mu.Unlock()
+		if paused {
+			return
+		}
 		m.cancel(ErrIdle)
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.stopped || m.idleTimer == nil {
+	if m.stopped || m.idlePaused.Load() || m.idleTimer == nil {
 		return
 	}
 	m.idleTimer.Reset(m.idle - since)

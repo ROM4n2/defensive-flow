@@ -60,6 +60,15 @@ func (w *runtimeWiring) terminalActions() views.TerminalActions {
 		OnQuoteTerminalSelection: func(tabID string) {
 			w.quoteTerminalSelection(tabID)
 		},
+		OnTakeOverInteractive: func(termID string) {
+			w.takeOverInteractiveTerminal(termID)
+		},
+		OnHandBackInteractive: func(termID string) {
+			w.handBackInteractiveTerminal(termID)
+		},
+		OnCancelInteractive: func(termID string) {
+			w.cancelInteractiveTerminal(termID)
+		},
 	}
 }
 
@@ -205,7 +214,15 @@ func (w *runtimeWiring) closeTerminalTab(tabID string) {
 		nextIdx := min(idx, len(tabs)-1)
 		w.st.Terminal.ActiveTabID.Set(tabs[nextIdx].ID)
 	}
+	var unsub func()
+	if w.termUnsubs != nil {
+		unsub = w.termUnsubs[tabID]
+		delete(w.termUnsubs, tabID)
+	}
 	w.termMu.Unlock()
+	if unsub != nil {
+		unsub()
+	}
 	if pane != nil {
 		_ = pane.Close()
 	}
@@ -249,9 +266,19 @@ func (w *runtimeWiring) closeAllTerminals() {
 			panes = append(panes, t.Pane)
 		}
 	}
+	var unsubs []func()
+	for _, fn := range w.termUnsubs {
+		if fn != nil {
+			unsubs = append(unsubs, fn)
+		}
+	}
+	w.termUnsubs = nil
 	w.st.Terminal.Tabs.Set([]views.TerminalTab{})
 	w.st.Terminal.ActiveTabID.Set("")
 	w.termMu.Unlock()
+	for _, fn := range unsubs {
+		fn()
+	}
 	for _, p := range panes {
 		_ = p.Close()
 	}

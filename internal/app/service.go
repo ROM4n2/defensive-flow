@@ -31,9 +31,11 @@ type Service struct {
 	listenMCP             func() (net.Listener, error)
 	verifiers             verifier.Verifier
 	acceptanceEval *verifier.SuiteEvaluator
-	proc           proc.Runner
-	starter        proc.Starter
-	indexStore     RunIndexStore
+	proc             proc.Runner
+	starter          proc.Starter
+	ptyStarter       proc.PTYStarter
+	interactiveTerms *interactiveTerminalManager
+	indexStore       RunIndexStore
 	agentStore     AgentConfigStore
 	diagLog        DiagLogStore
 	terminal       TerminalPort
@@ -71,6 +73,10 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 	starter := deps.Starter
 	if starter == nil {
 		starter = proc.NewOSStarter()
+	}
+	ptyStarter := deps.PTYStarter
+	if ptyStarter == nil {
+		ptyStarter = proc.NewOSPTYStarter()
 	}
 	ws := deps.Workspaces
 	if ws == nil {
@@ -143,9 +149,11 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 		sessionsDir:    strings.TrimSpace(deps.SessionsDir),
 		verifiers:      ver,
 		acceptanceEval: accEval,
-		proc:           runner,
-		starter:        starter,
-		indexStore:     idxStore,
+		proc:             runner,
+		starter:          starter,
+		ptyStarter:       ptyStarter,
+		interactiveTerms: newInteractiveTerminalManager(ptyStarter),
+		indexStore:       idxStore,
 		agentStore:     agentStore,
 		diagLog:        diagLog,
 		terminal:       terminal,

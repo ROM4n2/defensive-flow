@@ -129,6 +129,27 @@ func (f *fakeBackend) PreviewDFSToml(context.Context, string) (app.PreviewDFSTom
 func (f *fakeBackend) WriteDFSToml(context.Context, app.WriteDFSTomlRequest) (app.DFSRepoStatus, error) {
 	return app.DFSRepoStatus{}, nil
 }
+func (f *fakeBackend) ListInteractiveTerminals() []workflow.InteractiveTerminalSnapshot {
+	return nil
+}
+func (f *fakeBackend) InspectInteractiveTerminal(string) (workflow.InteractiveTerminalSnapshot, error) {
+	return workflow.InteractiveTerminalSnapshot{}, nil
+}
+func (f *fakeBackend) TakeOverInteractiveTerminal(string) (workflow.InteractiveTerminalSnapshot, error) {
+	return workflow.InteractiveTerminalSnapshot{}, nil
+}
+func (f *fakeBackend) HandBackInteractiveTerminal(string) (workflow.InteractiveTerminalSnapshot, error) {
+	return workflow.InteractiveTerminalSnapshot{}, nil
+}
+func (f *fakeBackend) CancelInteractiveTerminal(string) (workflow.InteractiveTerminalSnapshot, error) {
+	return workflow.InteractiveTerminalSnapshot{}, nil
+}
+func (f *fakeBackend) AttachInteractiveViewer(string) (app.InteractiveViewerConn, workflow.InteractiveTerminalSnapshot, error) {
+	return nil, workflow.InteractiveTerminalSnapshot{}, nil
+}
+func (f *fakeBackend) SubscribeInteractiveTerminal(string) (<-chan workflow.InteractiveTerminalSnapshot, func(), error) {
+	return nil, func() {}, nil
+}
 
 func (f *fakeBackend) StartTributary(ctx context.Context, req app.StartTributaryRequest) (app.StartTributaryResult, error) {
 	f.startTribHit.Add(1)
