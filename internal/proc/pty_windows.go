@@ -114,8 +114,10 @@ func (osPTYStarter) StartPTY(ctx context.Context, spec PTYSpec) (PTYProcess, err
 	if err := windows.AssignProcessToJobObject(job, procHandle); err != nil {
 		return abandon(fmt.Errorf("proc: assign conpty pid %d to job object: %w", pid, err))
 	}
-	if err := resumeProcessThreads(uint32(pid)); err != nil {
-		return abandon(fmt.Errorf("proc: resume conpty pid %d: %w", pid, err))
+	if resumeErr := resumeProcessByHandle(procHandle); resumeErr != nil {
+		if err := resumeProcessThreads(uint32(pid)); err != nil {
+			return abandon(fmt.Errorf("proc: resume conpty pid %d: %w (nt: %v)", pid, err, resumeErr))
+		}
 	}
 
 	mon := newProcessMonitor(ctx, spec.IdleTimeout, spec.CeilingTimeout, nil)
