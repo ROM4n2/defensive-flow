@@ -179,6 +179,12 @@ func (w *runtimeWiring) dispatchPaletteCommand(commandID string) {
 				fn(repo, "")
 			}
 		}
+	case "session.fork":
+		if sv := w.st.ActiveSession.Peek(); sv != nil {
+			w.forkSessionAsync(sv.Session.ID, "")
+		}
+	case "session.attach_acp":
+		w.openACPSessionsAsync()
 	case "session.search_all":
 		if w.st.Nav != nil {
 			w.st.Nav.SessionSearchOpen.Set(true)

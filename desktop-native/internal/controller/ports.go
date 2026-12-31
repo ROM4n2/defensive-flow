@@ -21,6 +21,9 @@ type ProjectSessionBackend interface {
 	UpdateSessionMeta(req app.UpdateSessionMetaRequest) (app.SessionView, error)
 	ExportSessionMarkdown(req app.ExportSessionMarkdownRequest) (app.ExportSessionMarkdownResult, error)
 	SearchSessions(ctx context.Context, req app.SearchSessionsRequest) (app.SearchSessionsResult, error)
+	ForkSession(ctx context.Context, req app.ForkSessionRequest) (app.ForkSessionResult, error)
+	ListRemoteACPSessions(ctx context.Context, req app.ListRemoteACPSessionsRequest) (app.ListRemoteACPSessionsResult, error)
+	AttachRemoteACPSession(ctx context.Context, req app.AttachRemoteACPSessionRequest) (app.SessionView, error)
 	SendSessionMessage(ctx context.Context, req app.SendSessionMessageRequest) (app.SendSessionMessageResult, error)
 	CancelSessionTurn(sessionID string) bool
 	DeleteSession(ctx context.Context, sessionID string) error

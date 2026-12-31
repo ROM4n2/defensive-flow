@@ -62,6 +62,18 @@ func (w *runtimeWiring) navigationActions() views.NavigationActions {
 		OnJumpSearchHit: func(hit app.SessionSearchHit) {
 			w.jumpToSearchHit(hit)
 		},
+		OnForkSession: func(sessionID, upToMessageID string) {
+			w.forkSessionAsync(sessionID, upToMessageID)
+		},
+		OnOpenACPSessions: func() {
+			w.openACPSessionsAsync()
+		},
+		OnRefreshACPSessions: func() {
+			w.refreshACPSessionsAsync()
+		},
+		OnAttachACPSession: func(remoteSessionID, title string) {
+			w.attachACPSessionAsync(remoteSessionID, title)
+		},
 	}
 }
 

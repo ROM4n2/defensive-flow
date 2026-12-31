@@ -2,10 +2,11 @@ package views
 
 import (
 	"github.com/ROM4n2/defensive-flow/internal/app"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	"github.com/egoist/mygo/ui"
 )
 
-// NavigationActions 封装会话/泳道导航历史、MRU 切换、元信息维护、侧栏目录拖入、脱敏导出与跨会话搜索动作。
+// NavigationActions 封装会话/泳道导航历史、MRU 切换、元信息维护、侧栏目录拖入、脱敏导出、跨会话搜索与分叉/挂载动作。
 type NavigationActions struct {
 	OnNavBack               func()
 	OnNavForward            func()
@@ -17,9 +18,13 @@ type NavigationActions struct {
 	OnOpenSessionSearch     func()
 	OnSearchSessions        func(query string, repoOnly bool)
 	OnJumpSearchHit         func(hit app.SessionSearchHit)
+	OnForkSession           func(sessionID, upToMessageID string)
+	OnOpenACPSessions       func()
+	OnRefreshACPSessions    func()
+	OnAttachACPSession      func(remoteSessionID, title string)
 }
 
-// NavigationState 持有导航历史可回退态、快捷键速查表、重命名/删除确认弹窗、侧栏拖放高亮、导出与跨会话搜索状态。
+// NavigationState 持有导航历史可回退态、快捷键速查表、重命名/删除确认弹窗、侧栏拖放高亮、导出、搜索与 ACP 会话挂载状态。
 type NavigationState struct {
 	CanNavBack             *ui.Signal[bool]
 	CanNavForward          *ui.Signal[bool]
@@ -40,6 +45,14 @@ type NavigationState struct {
 	SessionSearchSelected  *ui.Signal[int]
 	SessionSearchError     *ui.Signal[string]
 	SessionSearchScanned   *ui.Signal[int]
+	ACPSessionsOpen        *ui.Signal[bool]
+	ACPSessionsBusy        *ui.Signal[bool]
+	ACPSessionsProfileID   *ui.Signal[string]
+	ACPSessionsList        *ui.Signal[[]workflow.RemoteACPSession]
+	ACPSessionsSupported   *ui.Signal[bool]
+	ACPSessionsNote        *ui.Signal[string]
+	ACPSessionsError       *ui.Signal[string]
+	ACPSessionsManualID    *ui.Signal[string]
 }
 
 // NewNavigationState 创建初始化完备的 NavigationState。
@@ -64,6 +77,14 @@ func NewNavigationState() *NavigationState {
 		SessionSearchSelected: ui.NewSignal(0),
 		SessionSearchError:    ui.NewSignal(""),
 		SessionSearchScanned:  ui.NewSignal(0),
+		ACPSessionsOpen:       ui.NewSignal(false),
+		ACPSessionsBusy:       ui.NewSignal(false),
+		ACPSessionsProfileID:  ui.NewSignal(""),
+		ACPSessionsList:       ui.NewSignalFunc([]workflow.RemoteACPSession(nil), nil),
+		ACPSessionsSupported:  ui.NewSignal(true),
+		ACPSessionsNote:       ui.NewSignal(""),
+		ACPSessionsError:      ui.NewSignal(""),
+		ACPSessionsManualID:   ui.NewSignal(""),
 	}
 }
 

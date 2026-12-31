@@ -21,7 +21,7 @@ func (sh *WorkbenchShell) hasBlockingModalOpen() bool {
 		st.Inspector.DiscardDialogOpen.Peek() ||
 		st.Inspector.DirtyDialogOpen.Peek() ||
 		(st.GitOps != nil && (st.GitOps.BranchPopoverOpen.Peek() || st.GitOps.StashPopoverOpen.Peek() || st.GitOps.StashDropDialogOpen.Peek() || st.GitOps.WorktreeModalOpen.Peek() || st.GitOps.WorktreeRemoveDialogOpen.Peek())) ||
-		(st.Nav != nil && (st.Nav.RenameDialogOpen.Peek() || st.Nav.DeleteDialogOpen.Peek() || st.Nav.ShortcutsOpen.Peek() || st.Nav.SessionSearchOpen.Peek())) ||
+		(st.Nav != nil && (st.Nav.RenameDialogOpen.Peek() || st.Nav.DeleteDialogOpen.Peek() || st.Nav.ShortcutsOpen.Peek() || st.Nav.SessionSearchOpen.Peek() || st.Nav.ACPSessionsOpen.Peek())) ||
 		st.ShowBranchDrawer.Peek()
 }
 

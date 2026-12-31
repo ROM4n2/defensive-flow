@@ -62,7 +62,7 @@ func (sh *WorkbenchShell) renderHistoryMessage(sessionID, laneID string, m app.S
 					s.BorderColor(Semantic.DangerBorder),
 				)
 			}
-			sh.renderMessageActionBar(laneID, m, isUser, retryPrompt)
+			sh.renderMessageActionBar(sessionID, laneID, m, isUser, retryPrompt)
 		})
 		ui.Column().Style(
 			s.MaxWidth(maxW),

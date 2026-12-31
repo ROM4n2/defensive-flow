@@ -157,6 +157,8 @@ func (p *SessionPool) openACPSession(
 		}
 	}
 	sess.imageSupported = initResp.AgentCapabilities.PromptCapabilities.Image
+	sess.forkSupported = initResp.AgentCapabilities.SessionCapabilities.Fork != nil
+	sess.mcpCaps = initResp.AgentCapabilities.McpCapabilities
 	client.seedControlsFromSetup(setup, containmentMode, initResp.AgentCapabilities.PromptCapabilities.Audio, sess.imageSupported)
 	pr.TouchActivity()
 	return sess, nil

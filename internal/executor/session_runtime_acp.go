@@ -27,6 +27,8 @@ type liveACPSession struct {
 	mcpSig         string
 	version        string
 	imageSupported bool
+	forkSupported  bool
+	mcpCaps        acp.McpCapabilities
 	sessionID      acp.SessionId
 	containment    *RuntimeContainmentInfo
 
