@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ROM4n2/defensive-flow/internal/app"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	"github.com/sahilm/fuzzy"
 )
@@ -129,6 +130,26 @@ func FilterModelChoices(choices []workflow.ConfigOptionChoice, query string) []w
 	out := make([]workflow.ConfigOptionChoice, 0, len(indices))
 	for _, idx := range indices {
 		out = append(out, choices[idx])
+	}
+	return out
+}
+
+// FilterBranches 统一使用 sahilm/fuzzy 对本地与远端分支执行模糊筛选并保持当前分支优先。
+func FilterBranches(branches []app.BranchEntry, query string) []app.BranchEntry {
+	if len(branches) == 0 {
+		return nil
+	}
+	if strings.TrimSpace(query) == "" {
+		return slices.Clone(branches)
+	}
+	haystacks := make([]string, len(branches))
+	for i, b := range branches {
+		haystacks[i] = b.Name + " " + b.Upstream + " " + b.Subject
+	}
+	indices := FuzzyRankIndices(query, haystacks)
+	out := make([]app.BranchEntry, 0, len(indices))
+	for _, idx := range indices {
+		out = append(out, branches[idx])
 	}
 	return out
 }

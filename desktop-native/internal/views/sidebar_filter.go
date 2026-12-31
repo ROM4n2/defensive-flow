@@ -31,6 +31,14 @@ func (sh *WorkbenchShell) renderSidebarFilterBar() {
 					cf.SidebarQuery.Set("")
 				}, s.Padding(2), s.TextColor(s.Palette.TextMuted))
 			})
+			iconButton(iconSearch, "跨会话全文搜索", func() {
+				if sh.state.Nav != nil {
+					sh.state.Nav.SessionSearchOpen.Set(true)
+					if sh.actions.OnOpenSessionSearch != nil {
+						sh.actions.OnOpenSessionSearch()
+					}
+				}
+			}, s.Padding(2), s.TextColor(Semantic.Accent)).Tooltip("跨会话全文搜索 (" + ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyF) + ")")
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
 			ui.Segmented(cf.SidebarFilter, "全部", "运行中", "待处理").Label("会话状态筛选")

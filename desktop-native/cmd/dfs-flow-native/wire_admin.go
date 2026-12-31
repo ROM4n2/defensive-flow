@@ -179,6 +179,13 @@ func (w *runtimeWiring) dispatchPaletteCommand(commandID string) {
 				fn(repo, "")
 			}
 		}
+	case "session.search_all":
+		if w.st.Nav != nil {
+			w.st.Nav.SessionSearchOpen.Set(true)
+			w.openSessionSearch()
+		}
+	case "git.worktrees":
+		w.openWorktreesAsync()
 	case "session.copy_md":
 		w.exportSessionMarkdownAsync("", "", app.SessionExportClean, false)
 	case "session.export_md":

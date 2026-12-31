@@ -53,6 +53,15 @@ func (w *runtimeWiring) navigationActions() views.NavigationActions {
 		OnExportSessionMarkdown: func(sessionID, laneID, format string, saveToFile bool) {
 			w.exportSessionMarkdownAsync(sessionID, laneID, format, saveToFile)
 		},
+		OnOpenSessionSearch: func() {
+			w.openSessionSearch()
+		},
+		OnSearchSessions: func(query string, repoOnly bool) {
+			w.searchSessionsAsync(query, repoOnly)
+		},
+		OnJumpSearchHit: func(hit app.SessionSearchHit) {
+			w.jumpToSearchHit(hit)
+		},
 	}
 }
 

@@ -75,6 +75,8 @@ func coreWorkbenchManifest() ExtensionManifest {
 		Commands: []CommandContribution{
 			{ID: "project.add", Title: "添加本地项目文件夹", Category: "项目", When: "always"},
 			{ID: "session.new", Title: "在当前项目新建协调者对话", Category: "会话", When: "hasProject"},
+			{ID: "session.search_all", Title: "跨会话全文搜索", Category: "会话", Shortcut: "Ctrl+Shift+F", When: "always"},
+			{ID: "git.worktrees", Title: "管理与清理 Git Worktree", Category: "项目", When: "hasProject"},
 			{ID: "session.copy_md", Title: "复制当前对话为脱敏 Markdown", Category: "会话", When: "hasSession"},
 			{ID: "session.export_md", Title: "导出当前对话为 Markdown 文件", Category: "会话", When: "hasSession"},
 			{ID: "session.export_md_full", Title: "导出当前对话（含思考与工具明细）", Category: "会话", When: "hasSession"},

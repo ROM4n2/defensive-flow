@@ -157,6 +157,16 @@ type Manager interface {
 	StageAllWorkingTree(ctx context.Context, repo string) error
 	UnstageAllWorkingTree(ctx context.Context, repo string) error
 	CommitStagedChanges(ctx context.Context, repo, message string) (CommitResult, error)
+	ListBranches(ctx context.Context, repo string) ([]BranchEntry, error)
+	SwitchBranch(ctx context.Context, repo, branch string) error
+	CreateBranch(ctx context.Context, repo, name, startPoint string) error
+	ListStashes(ctx context.Context, repo string) ([]StashEntry, error)
+	PushStash(ctx context.Context, repo, message string, includeUntracked bool) error
+	ApplyStash(ctx context.Context, repo, ref string, pop bool) error
+	DropStash(ctx context.Context, repo, ref string) error
+	ListWorktrees(ctx context.Context, repo string) ([]WorktreeInfo, error)
+	RemoveWorktree(ctx context.Context, repo, worktreePath string, opts WorktreeRemoveOptions) error
+	PruneWorktrees(ctx context.Context, repo string) (WorktreePruneResult, error)
 	CheckoutDetached(ctx context.Context, repo, worktreesRoot, tag, candidateSHA string) (DetachedCheckout, error)
 	InspectWorktreeOwnership(ctx context.Context, req OwnershipCheckRequest) (WorktreeOwnership, error)
 }
