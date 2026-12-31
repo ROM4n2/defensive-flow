@@ -144,6 +144,10 @@ func (f *fakeBackend) AbandonUnconfirmedAttempt(ctx context.Context, req app.Aba
 	return app.ReconcileTributaryResult{}, nil
 }
 
+func (f *fakeBackend) CheckSystemicIssueDuplicates(context.Context, app.CheckSystemicIssueDuplicatesRequest) (app.CheckSystemicIssueDuplicatesResult, error) {
+	return app.CheckSystemicIssueDuplicatesResult{}, nil
+}
+
 func (f *fakeBackend) ListAgents(ctx context.Context) (app.AgentsCatalogResult, error) {
 	if f.listAgentsFn != nil {
 		return f.listAgentsFn(ctx)

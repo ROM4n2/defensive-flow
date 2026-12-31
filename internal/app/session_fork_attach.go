@@ -120,6 +120,7 @@ func (s *Service) ForkSession(ctx context.Context, req ForkSessionRequest) (Fork
 			WorkDir:    srcRec.Repo,
 			Permission: executor.PermNativeShell,
 			ResumeID:   providerRef,
+			MCPServers: s.resolveSessionExternalMCPs(srcRec.Repo),
 		}
 		forkedID, ferr := insp.ForkACPSession(ctx, srcID, forkReq)
 		if ferr == nil && strings.TrimSpace(forkedID) != "" {

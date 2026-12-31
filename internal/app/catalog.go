@@ -39,11 +39,12 @@ type RunIndex struct {
 	BranchDispatchMode       string         `json:"branch_dispatch_mode,omitempty"`
 	ThemeMode                string         `json:"theme_mode,omitempty"`
 	ExperimentalMainReadOnly bool           `json:"experimental_main_read_only,omitempty"`
-	CoordinatorMCPEnabled    bool                  `json:"coordinator_mcp_enabled,omitempty"`
-	Speech                   workflow.SpeechConfig       `json:"speech,omitempty"`
-	FavoriteModels           []string                    `json:"favorite_models,omitempty"`
-	WindowLayout             workflow.WindowLayoutConfig `json:"window_layout,omitempty"`
-	Projects                 []ProjectEntry              `json:"projects,omitempty"`
+	CoordinatorMCPEnabled    bool                         `json:"coordinator_mcp_enabled,omitempty"`
+	ExternalMCPServers       []workflow.ExternalMCPServer `json:"external_mcp_servers,omitempty"`
+	Speech                   workflow.SpeechConfig        `json:"speech,omitempty"`
+	FavoriteModels           []string                     `json:"favorite_models,omitempty"`
+	WindowLayout             workflow.WindowLayoutConfig  `json:"window_layout,omitempty"`
+	Projects                 []ProjectEntry               `json:"projects,omitempty"`
 }
 
 // WorkbenchSettings 返回给前端与 CLI 的工作台偏好视图。
@@ -51,11 +52,12 @@ type WorkbenchSettings struct {
 	BranchDispatchMode       string                `json:"branch_dispatch_mode"`
 	ThemeMode                string                `json:"theme_mode"`
 	ExperimentalMainReadOnly bool                  `json:"experimental_main_read_only,omitempty"`
-	CoordinatorMCPEnabled    bool                  `json:"coordinator_mcp_enabled,omitempty"`
-	Speech                   workflow.SpeechConfig       `json:"speech,omitempty"`
-	FavoriteModels           []string                    `json:"favorite_models,omitempty"`
-	WindowLayout             workflow.WindowLayoutConfig `json:"window_layout,omitempty"`
-	IndexPath                string                      `json:"index_path,omitempty"`
+	CoordinatorMCPEnabled    bool                         `json:"coordinator_mcp_enabled,omitempty"`
+	ExternalMCPServers       []workflow.ExternalMCPServer `json:"external_mcp_servers,omitempty"`
+	Speech                   workflow.SpeechConfig        `json:"speech,omitempty"`
+	FavoriteModels           []string                     `json:"favorite_models,omitempty"`
+	WindowLayout             workflow.WindowLayoutConfig  `json:"window_layout,omitempty"`
+	IndexPath                string                       `json:"index_path,omitempty"`
 }
 
 // UpdateSettingsRequest 更新工作台偏好设置（指针 nil 表示不修改）。
@@ -63,8 +65,9 @@ type UpdateSettingsRequest struct {
 	BranchDispatchMode       *string                `json:"branch_dispatch_mode,omitempty"`
 	ThemeMode                *string                `json:"theme_mode,omitempty"`
 	ExperimentalMainReadOnly *bool                  `json:"experimental_main_read_only,omitempty"`
-	CoordinatorMCPEnabled    *bool                  `json:"coordinator_mcp_enabled,omitempty"`
-	Speech                   *workflow.SpeechConfig       `json:"speech,omitempty"`
+	CoordinatorMCPEnabled    *bool                         `json:"coordinator_mcp_enabled,omitempty"`
+	ExternalMCPServers       *[]workflow.ExternalMCPServer `json:"external_mcp_servers,omitempty"`
+	Speech                   *workflow.SpeechConfig        `json:"speech,omitempty"`
 	FavoriteModels           *[]string                    `json:"favorite_models,omitempty"`
 	WindowLayout             *workflow.WindowLayoutConfig `json:"window_layout,omitempty"`
 }
@@ -168,6 +171,7 @@ func (s *Service) buildSettings(idx RunIndex) WorkbenchSettings {
 		ThemeMode:                themeMode,
 		ExperimentalMainReadOnly: idx.ExperimentalMainReadOnly,
 		CoordinatorMCPEnabled:    idx.CoordinatorMCPEnabled,
+		ExternalMCPServers:       workflow.CloneExternalMCPServers(idx.ExternalMCPServers),
 		Speech:                   workflow.NormalizeSpeechConfig(idx.Speech),
 		FavoriteModels:           slices.Clone(idx.FavoriteModels),
 		WindowLayout:             workflow.NormalizeWindowLayout(idx.WindowLayout),
@@ -215,6 +219,12 @@ func (s *Service) UpdateSettings(req UpdateSettingsRequest) (WorkbenchSettings, 
 	}
 	if req.CoordinatorMCPEnabled != nil {
 		idx.CoordinatorMCPEnabled = *req.CoordinatorMCPEnabled
+	}
+	if req.ExternalMCPServers != nil {
+		if err := validateExternalMCPServers(*req.ExternalMCPServers); err != nil {
+			return WorkbenchSettings{}, err
+		}
+		idx.ExternalMCPServers = workflow.CloneExternalMCPServers(*req.ExternalMCPServers)
 	}
 	if req.Speech != nil {
 		idx.Speech = workflow.NormalizeSpeechConfig(*req.Speech)

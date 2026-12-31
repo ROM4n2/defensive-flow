@@ -118,6 +118,10 @@ func (f *wireFakeBackend) AbandonUnconfirmedAttempt(context.Context, app.Abandon
 	return app.ReconcileTributaryResult{}, nil
 }
 
+func (f *wireFakeBackend) CheckSystemicIssueDuplicates(context.Context, app.CheckSystemicIssueDuplicatesRequest) (app.CheckSystemicIssueDuplicatesResult, error) {
+	return app.CheckSystemicIssueDuplicatesResult{}, nil
+}
+
 func (f *wireFakeBackend) ListAgents(context.Context) (app.AgentsCatalogResult, error) {
 	return app.AgentsCatalogResult{}, nil
 }

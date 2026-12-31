@@ -86,12 +86,15 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 		mcpEP      *coordinatorMCPEndpoint
 		mcpServers []executor.MCPServerEndpoint
 	)
-	if (prof.Protocol == executor.ProtocolACP || prof.Driver == "acp") && s.coordinatorMCPEnabled() {
-		if ep, mErr := s.ensureCoordinatorMCP(rec.ID); mErr == nil {
-			mcpEP = ep
-			mcpEP.beginTurn()
-			mcpServers = []executor.MCPServerEndpoint{ep.endpoint()}
+	if prof.Protocol == executor.ProtocolACP || prof.Driver == "acp" {
+		if s.coordinatorMCPEnabled() {
+			if ep, mErr := s.ensureCoordinatorMCP(rec.ID); mErr == nil {
+				mcpEP = ep
+				mcpEP.beginTurn()
+				mcpServers = append(mcpServers, ep.endpoint())
+			}
 		}
+		mcpServers = append(mcpServers, s.resolveSessionExternalMCPs(rec.Repo)...)
 	}
 
 	switchingProfile := rec.ProfileID != "" && rec.ProfileID != profileID

@@ -125,10 +125,13 @@ func (s *Service) buildControlsTurnRequest(sessionID, laneID, profileOverride st
 			return executor.SessionTurnRequest{}, "", "", pErr
 		}
 		var mcpServers []executor.MCPServerEndpoint
-		if (prof.Protocol == executor.ProtocolACP || prof.Driver == "acp") && s.coordinatorMCPEnabled() {
-			if ep, mErr := s.ensureCoordinatorMCP(rec.ID); mErr == nil {
-				mcpServers = []executor.MCPServerEndpoint{ep.endpoint()}
+		if prof.Protocol == executor.ProtocolACP || prof.Driver == "acp" {
+			if s.coordinatorMCPEnabled() {
+				if ep, mErr := s.ensureCoordinatorMCP(rec.ID); mErr == nil {
+					mcpServers = append(mcpServers, ep.endpoint())
+				}
 			}
+			mcpServers = append(mcpServers, s.resolveSessionExternalMCPs(rec.Repo)...)
 		}
 		resumeID := rec.ProviderSessionID
 		if rec.ProfileID != "" && rec.ProfileID != profileID {

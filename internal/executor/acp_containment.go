@@ -4,10 +4,13 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	acp "github.com/coder/acp-go-sdk"
+
+	"github.com/ROM4n2/defensive-flow/internal/proc"
 )
 
 // readOnlyModePriority 定义协调者只读模式自动协商优先级。
@@ -55,34 +58,105 @@ func isOpenCodeProfile(profile AgentProfile) bool {
 	return strings.Contains(s, "opencode")
 }
 
-// buildACPMCPServers 仅在 Agent 明确声明 mcpCapabilities.http 时映射临时 HTTP MCP 端点。
+// buildACPMCPServers 按 ACP 能力协商映射 stdio（基线必选）、http 与 sse 端点。
 func buildACPMCPServers(caps acp.AgentCapabilities, endpoints []MCPServerEndpoint) []acp.McpServer {
-	if len(endpoints) == 0 || !caps.McpCapabilities.Http {
+	if len(endpoints) == 0 {
 		return []acp.McpServer{}
 	}
 	out := make([]acp.McpServer, 0, len(endpoints))
 	for _, ep := range endpoints {
-		if strings.TrimSpace(ep.URL) == "" {
-			continue
-		}
 		name := strings.TrimSpace(ep.Name)
 		if name == "" {
 			name = "dfs-flow"
 		}
-		headers := make([]acp.HttpHeader, 0, len(ep.Headers))
-		for k, v := range ep.Headers {
-			if strings.TrimSpace(k) != "" {
-				headers = append(headers, acp.HttpHeader{Name: k, Value: v})
+		transport := strings.ToLower(strings.TrimSpace(ep.Transport))
+		if transport == "" {
+			if strings.TrimSpace(ep.Command) != "" {
+				transport = "stdio"
+			} else {
+				transport = "http"
 			}
 		}
-		out = append(out, acp.McpServer{
-			Http: &acp.McpServerHttpInline{
-				Type:    "http",
-				Name:    name,
-				Url:     ep.URL,
-				Headers: headers,
-			},
-		})
+		switch transport {
+		case "stdio":
+			cmd := strings.TrimSpace(ep.Command)
+			if cmd == "" {
+				continue
+			}
+			resolved := cmd
+			if !filepath.IsAbs(cmd) {
+				p, err := proc.CachedLookPath(cmd)
+				if err != nil {
+					continue
+				}
+				resolved = p
+			}
+			args := make([]string, len(ep.Args))
+			copy(args, ep.Args)
+			envVars := sortedACPEnvVars(ep.Env)
+			out = append(out, acp.McpServer{
+				Stdio: &acp.McpServerStdio{
+					Name:    name,
+					Command: resolved,
+					Args:    args,
+					Env:     envVars,
+				},
+			})
+		case "sse":
+			if !caps.McpCapabilities.Sse || strings.TrimSpace(ep.URL) == "" {
+				continue
+			}
+			out = append(out, acp.McpServer{
+				Sse: &acp.McpServerSseInline{
+					Type:    "sse",
+					Name:    name,
+					Url:     strings.TrimSpace(ep.URL),
+					Headers: sortedACPHeaders(ep.Headers),
+				},
+			})
+		default:
+			if !caps.McpCapabilities.Http || strings.TrimSpace(ep.URL) == "" {
+				continue
+			}
+			out = append(out, acp.McpServer{
+				Http: &acp.McpServerHttpInline{
+					Type:    "http",
+					Name:    name,
+					Url:     strings.TrimSpace(ep.URL),
+					Headers: sortedACPHeaders(ep.Headers),
+				},
+			})
+		}
+	}
+	return out
+}
+
+func sortedACPHeaders(headers map[string]string) []acp.HttpHeader {
+	out := make([]acp.HttpHeader, 0, len(headers))
+	keys := make([]string, 0, len(headers))
+	for k := range headers {
+		if strings.TrimSpace(k) != "" {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		out = append(out, acp.HttpHeader{Name: k, Value: headers[k]})
+	}
+	return out
+}
+
+func sortedACPEnvVars(env map[string]string) []acp.EnvVariable {
+	out := make([]acp.EnvVariable, 0, len(env))
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		if strings.TrimSpace(k) != "" {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		out = append(out, acp.EnvVariable{Name: k, Value: env[k]})
 	}
 	return out
 }
@@ -93,7 +167,37 @@ func mcpServersSignature(endpoints []MCPServerEndpoint) string {
 	}
 	parts := make([]string, 0, len(endpoints))
 	for _, ep := range endpoints {
-		parts = append(parts, ep.Name+"="+ep.URL)
+		t := strings.ToLower(strings.TrimSpace(ep.Transport))
+		if t == "" {
+			if strings.TrimSpace(ep.Command) != "" {
+				t = "stdio"
+			} else {
+				t = "http"
+			}
+		}
+		target := strings.TrimSpace(ep.URL)
+		if t == "stdio" {
+			target = strings.TrimSpace(ep.Command) + "|" + strings.Join(ep.Args, "\x00")
+		}
+		hKeys := make([]string, 0, len(ep.Headers))
+		for k := range ep.Headers {
+			hKeys = append(hKeys, k)
+		}
+		slices.Sort(hKeys)
+		var hBuf strings.Builder
+		for _, k := range hKeys {
+			hBuf.WriteString(k + ":" + ep.Headers[k] + ",")
+		}
+		eKeys := make([]string, 0, len(ep.Env))
+		for k := range ep.Env {
+			eKeys = append(eKeys, k)
+		}
+		slices.Sort(eKeys)
+		var eBuf strings.Builder
+		for _, k := range eKeys {
+			eBuf.WriteString(k + "=" + ep.Env[k] + ",")
+		}
+		parts = append(parts, t+"|"+ep.Name+"|"+target+"|h="+hBuf.String()+"|e="+eBuf.String())
 	}
 	slices.Sort(parts)
 	return strings.Join(parts, ";")

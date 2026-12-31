@@ -71,6 +71,7 @@ func (sh *WorkbenchShell) Render() {
 		sh.renderWorktreeModal()
 		sh.renderSessionSearchModal()
 		sh.renderACPSessionsModal()
+		sh.renderSystemicDupModal()
 
 		var buttonHandled bool
 		ui.AlertDialog(

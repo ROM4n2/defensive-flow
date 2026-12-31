@@ -18,6 +18,7 @@ func (sh *WorkbenchShell) hasBlockingModalOpen() bool {
 		st.Delivery.AcceptanceOpen.Peek() ||
 		st.Delivery.HandoffPreviewOpen.Peek() ||
 		st.Delivery.HandoffMenuOpen.Peek() ||
+		st.Delivery.SystemicDupOpen.Peek() ||
 		st.Inspector.DiscardDialogOpen.Peek() ||
 		st.Inspector.DirtyDialogOpen.Peek() ||
 		(st.GitOps != nil && (st.GitOps.BranchPopoverOpen.Peek() || st.GitOps.StashPopoverOpen.Peek() || st.GitOps.StashDropDialogOpen.Peek() || st.GitOps.WorktreeModalOpen.Peek() || st.GitOps.WorktreeRemoveDialogOpen.Peek())) ||

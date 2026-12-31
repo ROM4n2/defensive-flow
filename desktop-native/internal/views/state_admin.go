@@ -55,6 +55,14 @@ type AdminState struct {
 	SettingsThemeMode      *ui.Signal[int]
 	SettingsMainReadOnly   *ui.Signal[bool]
 	SettingsCoordinatorMCP *ui.Signal[bool]
+	SettingsExternalMCPs   *ui.Signal[[]workflow.ExternalMCPServer]
+	MCPFormName            *ui.Signal[string]
+	MCPFormTransport       *ui.Signal[int]
+	MCPFormCommand         *ui.Signal[string]
+	MCPFormArgs            *ui.Signal[string]
+	MCPFormURL             *ui.Signal[string]
+	MCPFormRepoScope       *ui.Signal[string]
+	MCPFormError           *ui.Signal[string]
 	SettingsSaving         *ui.Signal[bool]
 	Speech                 *SpeechSettingsState
 	SettingsCustomDir    *ui.Signal[string]
@@ -100,6 +108,14 @@ func NewAdminState() *AdminState {
 		SettingsThemeMode:      ui.NewSignal(0),
 		SettingsMainReadOnly:   ui.NewSignal(false),
 		SettingsCoordinatorMCP: ui.NewSignal(false),
+		SettingsExternalMCPs:   ui.NewSignalFunc([]workflow.ExternalMCPServer(nil), nil),
+		MCPFormName:            ui.NewSignal(""),
+		MCPFormTransport:       ui.NewSignal(0),
+		MCPFormCommand:         ui.NewSignal(""),
+		MCPFormArgs:            ui.NewSignal(""),
+		MCPFormURL:             ui.NewSignal(""),
+		MCPFormRepoScope:       ui.NewSignal(""),
+		MCPFormError:           ui.NewSignal(""),
 		SettingsSaving:         ui.NewSignal(false),
 		Speech:                 NewSpeechSettingsState(),
 		SettingsCustomDir:    ui.NewSignal(""),
@@ -162,5 +178,6 @@ func (a *AdminState) SyncSettings(ws app.WorkbenchSettings) {
 	}
 	a.SettingsMainReadOnly.Set(ws.ExperimentalMainReadOnly)
 	a.SettingsCoordinatorMCP.Set(ws.CoordinatorMCPEnabled)
+	a.SettingsExternalMCPs.Set(workflow.CloneExternalMCPServers(ws.ExternalMCPServers))
 	a.Speech.SyncFromConfig(ws.Speech)
 }

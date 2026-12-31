@@ -88,6 +88,7 @@ type DeliveryBackend interface {
 	ReconcileTributaryAttempt(ctx context.Context, sessionID, tribID string) (app.ReconcileTributaryResult, error)
 	ClaimRecoveredCandidate(ctx context.Context, req app.ClaimRecoveredCandidateRequest) (app.ReconcileTributaryResult, error)
 	AbandonUnconfirmedAttempt(ctx context.Context, req app.AbandonUnconfirmedAttemptRequest) (app.ReconcileTributaryResult, error)
+	CheckSystemicIssueDuplicates(ctx context.Context, req app.CheckSystemicIssueDuplicatesRequest) (app.CheckSystemicIssueDuplicatesResult, error)
 }
 
 // AdminBackend 收窄 Agent 管理、工作台设置与诊断日志相关 L2 端口。
