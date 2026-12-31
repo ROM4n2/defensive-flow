@@ -524,6 +524,19 @@ func TestCompact_OutcomesAndFailClosedGuard(t *testing.T) {
 		})
 	}
 
+	t.Run("cold async available_commands_update still detects compact", func(t *testing.T) {
+		repo, _ := makeGitRepoFixture(t)
+		svc, _, _ := newCompactFixtureService(t, "async-cmds")
+		sess, err := svc.CreateSession(ctx, CreateSessionRequest{Repo: repo, ProfileID: "fixture-acp"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, cmpErr := svc.CompactSessionLane(ctx, CompactSessionLaneRequest{SessionID: sess.Session.ID, LaneID: "main"})
+		if cmpErr != nil || res.Compaction.Outcome != workflow.CompactionOutcomeCompleted {
+			t.Fatalf("expected async-cmds cold compact to succeed, got res=%+v err=%v", res.Compaction, cmpErr)
+		}
+	})
+
 	t.Run("unsupported cli zero subprocess", func(t *testing.T) {
 		repo, _ := makeGitRepoFixture(t)
 		svc, _, _ := newCompactFixtureService(t, "full")

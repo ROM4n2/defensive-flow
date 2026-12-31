@@ -450,7 +450,12 @@ func (p *SessionPool) openACPSession(
 	}
 	strict := req.Guard.isStrict()
 	env, envSandbox := buildACPSessionEnvForMode(req.Profile, perm, strict)
-	pr, err := p.starter.Start(ctx, proc.Spec{
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// 长驻 ACP 进程生命周期归 SessionPool 所有（仅由 Close/CloseAll/evictACP 回收），
+	// 不得绑定单轮 caller ctx，避免 Turn 1 结束后 cancel() 误杀后续轮次的子进程。
+	pr, err := p.starter.Start(context.WithoutCancel(ctx), proc.Spec{
 		Path:           bin,
 		Args:           fullArgs,
 		Dir:            absWork,

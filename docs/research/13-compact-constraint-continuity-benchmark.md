@@ -28,3 +28,10 @@
 | `github.com/coder/acp-go-sdk@v0.20.0` | **复用（已在 `go.mod`）** | 最新版本，已完整提供压缩生命周期与补丁类型 |
 | `github.com/bmatcuk/doublestar/v4`、`github.com/gofrs/flock` | **复用（已在 `go.mod`）** | 既有范围校验与跨进程锁已覆盖所需能力 |
 | OPA / Casbin / CEL 等外部策略引擎 | **不引入** | 属于重做 `#18` 权限系统，违背 `#62` 最小验证/最小修复非目标 |
+
+## 4. 本机宿主实测补充（2026-12-31）
+
+- **`codex-acp`（`v2.18.0`）**：支持原生 ACP `compaction_update`（实测 `in_progress` → `completed`，`summary` 为空）；`available_commands_update` 在 `NewSession` 返回后异步到达。
+- **`agy-acp`（`v1.6.1`）**：声明 `/compact`，但实测仅返回 `end_turn`，**不发送 `compaction_update`**；宿主诚实归类为 `unverifiable` 且保持权威状态不变。
+- **`opencode-acp`**：异步推送 10 条命令，未声明 `/compact`。
+- **`codex-cli`**：CLI 通道不支持 ACP 原生 `/compact`，零子进程返回 `unsupported`。

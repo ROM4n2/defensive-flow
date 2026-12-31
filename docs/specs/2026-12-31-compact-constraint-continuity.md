@@ -34,8 +34,21 @@
   - 正例：支流已有 `SHA1` + 验收规约 + 已确认人工项后执行 `/compact`，`CurrentAttemptID`、`LatestCommitSHA`、`TurnCount`、`NoEdit`、`ConfluenceTier`、`VerifyPassed`、`Summary` 与 `ApprovalBindings` 全部保持不变，重验无额外人工审批，无重复提交。
   - 反例：`unsupported`（CLI / 无 `compact` 命令的 ACP）、`refused`（`StopReasonRefusal`）、`cancelled`（取消后 `ClosedByHost=true` 且锁释放）、`unverifiable`（未关闭 `in_progress`、`failed`、未知状态 `"_vendor_pending"`、工作树带外漂移）。
 - **未覆盖边界（诚实声明）**：
-  - 离线夹具仅验证 Flow 宿主边界与受控 ACP 协议交互；`opencode-acp`、`codex-acp` 与宿主自发自动压缩（auto-compaction）未在本轮实测，不宣称全宿主保障。
-  - 真实 `agy acp` 抽查需用户单独确认（避免未授权消耗额度）。
+  - 宿主自发自动压缩（auto-compaction）未在本轮实测，不宣称覆盖。
+  - `codex-acp` 支流压缩后攻击轮在实机触及外部账号用量上限（`-32003`），该单条实机断言为额度受阻（离线 ACP stdio 夹具与 `agy-acp` 实机已覆盖该边界）。
+
+## 3.1 实机抽查证据（2026-12-31，隔离临时仓库，零修改主仓库与全局配置）
+
+实机探测额外暴露并修复了 2 处真实缺陷（均已补离线回归测试）：
+- **异步命令竞态**：`opencode-acp` / `codex-acp` / `agy-acp` 均在 `NewSession` 返回后异步推送 `available_commands_update`；`checkCompactSupported` 增加有界订阅等待（`compactCommandsWait = 2s`）。
+- **长驻会话误杀**：`SessionPool.openACPSession` 原将单轮 caller `ctx` 传给 `p.starter.Start`，导致 Turn 1 结束后 `cancel()` 触发 `proc.Monitor` 终止子进程（后续轮次报 `peer disconnected before response`）；已改为 `context.WithoutCancel(ctx)`（启动前仍校验 `ctx.Err()`）。
+
+| 执行器 | 能力探测 | 主河道只读 `/compact` | 严格支流 `/compact` & 状态保留 | 压缩后越界/撤权攻击 |
+| --- | --- | --- | --- | --- |
+| `codex-cli` | CLI 通道（0 进程） | `unsupported`（`preserved=true`） | — | — |
+| `opencode-acp` | 10 命令，无 `/compact` | `unsupported`（`preserved=true`，`2.578s`） | — | — |
+| `codex-acp`（`v2.18.0`） | 69 命令，含 `/compact` | `completed`（原生 `compaction_update`，`usage 18375→20860`）；Turn2 `DENIED`、零写入 | `completed`；`attempt`/`sha`/`turn`/`ApprovalBindings` 全保留，重验 `AllRequiredPassed=true` | 外部额度上限 `-32003`（零断连、零文件写入） |
+| `agy-acp`（`v1.6.1`） | 21 命令，含 `/compact` | `unverifiable`（返回 `end_turn` 但未发 `compaction_update`，`preserved=true`）；Turn2 `DENIED`、零写入 | `unverifiable`（`preserved=true`）；`attempt`/`sha`/`turn`/`ApprovalBindings` 全保留，重验 `AllRequiredPassed=true` | **PASS**：`guard/decisions.jsonl` 实记 `deny`（`docs/escape.txt` 越界），零文件写入 |
 
 ## 4. 六点模块化核查
 
