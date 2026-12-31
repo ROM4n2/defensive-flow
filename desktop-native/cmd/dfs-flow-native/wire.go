@@ -87,6 +87,7 @@ type runtimeWiring struct {
 	layoutPersistOnce     sync.Once
 	skipLayoutPersist     bool
 	navRT                 navRuntime
+	sessionSearchRT       sessionSearchRuntime
 	saveFileFn            func(title, defaultName string) (string, error)
 }
 
@@ -239,6 +240,7 @@ func (w *runtimeWiring) close() {
 		w.mu.Unlock()
 		w.cancelActiveVoice()
 		w.cancelSpeechDownload()
+		w.cancelSessionSearch()
 		w.persistCurrentLayout()
 		w.closeAllTerminals()
 		if w.notifier != nil {

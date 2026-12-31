@@ -20,7 +20,8 @@ func (sh *WorkbenchShell) hasBlockingModalOpen() bool {
 		st.Delivery.HandoffMenuOpen.Peek() ||
 		st.Inspector.DiscardDialogOpen.Peek() ||
 		st.Inspector.DirtyDialogOpen.Peek() ||
-		(st.Nav != nil && (st.Nav.RenameDialogOpen.Peek() || st.Nav.DeleteDialogOpen.Peek() || st.Nav.ShortcutsOpen.Peek())) ||
+		(st.GitOps != nil && (st.GitOps.BranchPopoverOpen.Peek() || st.GitOps.StashPopoverOpen.Peek() || st.GitOps.StashDropDialogOpen.Peek() || st.GitOps.WorktreeModalOpen.Peek() || st.GitOps.WorktreeRemoveDialogOpen.Peek())) ||
+		(st.Nav != nil && (st.Nav.RenameDialogOpen.Peek() || st.Nav.DeleteDialogOpen.Peek() || st.Nav.ShortcutsOpen.Peek() || st.Nav.SessionSearchOpen.Peek())) ||
 		st.ShowBranchDrawer.Peek()
 }
 
@@ -82,6 +83,24 @@ func (sh *WorkbenchShell) registerGlobalShortcuts() {
 				ctrl.ModelPickerOpen.Set(true)
 				return
 			}
+		}
+	})
+
+	// Ctrl+Shift+F：打开/关闭跨会话全文搜索弹窗。
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyF, func() {
+		if sh.state.Nav == nil {
+			return
+		}
+		if sh.state.Nav.SessionSearchOpen.Peek() {
+			sh.state.Nav.SessionSearchOpen.Set(false)
+			return
+		}
+		if sh.hasBlockingModalOpen() {
+			return
+		}
+		sh.state.Nav.SessionSearchOpen.Set(true)
+		if sh.actions.OnOpenSessionSearch != nil {
+			sh.actions.OnOpenSessionSearch()
 		}
 	})
 

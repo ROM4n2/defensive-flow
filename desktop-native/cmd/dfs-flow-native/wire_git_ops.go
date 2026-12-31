@@ -35,6 +35,42 @@ func (w *runtimeWiring) gitOpsActions() views.GitOpsActions {
 		OnCommitStaged: func(msg string) {
 			w.commitStagedAsync(msg)
 		},
+		OnLoadBranches: func() {
+			w.loadBranchesAsync(w.activeRepo())
+		},
+		OnSwitchBranch: func(branch string) {
+			w.switchBranchAsync(branch)
+		},
+		OnCreateBranch: func(name string) {
+			w.createBranchAsync(name)
+		},
+		OnLoadStashes: func() {
+			w.loadStashesAsync(w.activeRepo())
+		},
+		OnPushStash: func(message string, includeUntracked bool) {
+			w.pushStashAsync(message, includeUntracked)
+		},
+		OnApplyStash: func(ref string) {
+			w.applyOrPopStashAsync(ref, false)
+		},
+		OnPopStash: func(ref string) {
+			w.applyOrPopStashAsync(ref, true)
+		},
+		OnDropStash: func(ref string) {
+			w.dropStashAsync(ref)
+		},
+		OnOpenWorktrees: func() {
+			w.openWorktreesAsync()
+		},
+		OnRefreshWT: func() {
+			w.refreshWorktreesAsync(w.activeRepo())
+		},
+		OnRemoveWorktree: func(path string, force, deleteBranch bool) {
+			w.removeWorktreeAsync(path, force, deleteBranch)
+		},
+		OnPruneWorktrees: func() {
+			w.pruneWorktreesAsync()
+		},
 	}
 }
 

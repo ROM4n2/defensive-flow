@@ -37,7 +37,7 @@
   - **`dfs-cli v5.5.0` 契约升级（已完成，`2026-12-31`）**：见 [research/11](research/11-dfs-cli-v55-acl-and-config.md) — PR `#57`（`d8a21f7`）落地 `strict_env = true` 跨会话缓存稳定性、窄 ACL `DFSImpactInspectSummary` 与只读 `inspect --toml` 建议展示。
   - **Alma 对标 Wave C + `#27` 工程收敛与域命名/门禁根治（已完成，`2026-12-31`）**：见 [research/12](research/12-alma-wave-c-navigation-telemetry-export.md) — `114d849` 引入 `sahilm/fuzzy@v0.1.3`（MIT）统一模糊检索、L2 脱敏收敛与两档会话 Markdown 导出、逐轮/累计遥测分列、删除确认/右键菜单/`Ctrl+Tab`/导航历史/快捷键速查、队列拖拽重排与安全即发、Diff 暂存分组筛选/全折展、Files 选区引用，并将全仓 `wave_*`/`mN_*`/`_ux` 命名重构为稳定业务域且落地 Rule 10–13 机械门禁。
   - **原生 `/compact` 约束连续性（`#62` · 已完成并关单，`2026-12-31`）**：见 [research/13](research/13-compact-constraint-continuity-benchmark.md) — PR `#63`（`f39ec74` + `5002c98`，0 新增依赖）完成 ACP 原生 `session.compaction` 消费、非驱逐 `DenyWrites`、长驻 ACP 进程生命周期解耦与 4 宿主真机探针；Issue `#62` 已关单。
-  - **大文件拆解 + `#62` 压缩 UI 卡片 + Alma 对标 Wave D（进行中，`2026-12-31`）**：见 [research/14](research/14-workbench-git-worktree-search-benchmark.md) — 拆解 `acp.go` / `session_runtime.go` / `tributary_exec.go` / `session.go` 并收紧 Rule 13 棘轮；新增 `#62` 压缩结果卡片与导出块；零新增依赖落地 Git 分支/Stash、Worktree 生命周期安全清理与跨会话全文搜索（`Ctrl+Shift+F`）。
+  - **大文件拆解 + `#62` 压缩 UI 卡片 + Alma 对标 Wave D（已完成，`2026-12-31`）**：见 [research/14](research/14-workbench-git-worktree-search-benchmark.md) — 拆解 `acp.go` / `session_runtime.go` / `tributary_exec.go` / `session.go` 并收紧 Rule 13 棘轮；新增 `#62` 压缩结果卡片与导出块；零新增依赖落地 Git 分支/Stash、Worktree 生命周期安全清理与跨会话全文搜索（`Ctrl+Shift+F`）。
 - **Wave 4（P3 · 条件触发，暂不立项）**：`FLOW-D2 / #20`（Windows 主机 + Android 伴侣只读/审批；D1 不是 D2 的硬依赖，且 `#20` 不纳入 `#19` 迁移范围）。
 
 ## 后续演进项（Backlog / Emergent Ideas）

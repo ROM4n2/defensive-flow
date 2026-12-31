@@ -20,6 +20,7 @@ type ProjectSessionBackend interface {
 	InspectSession(sessionID string) (app.SessionView, error)
 	UpdateSessionMeta(req app.UpdateSessionMetaRequest) (app.SessionView, error)
 	ExportSessionMarkdown(req app.ExportSessionMarkdownRequest) (app.ExportSessionMarkdownResult, error)
+	SearchSessions(ctx context.Context, req app.SearchSessionsRequest) (app.SearchSessionsResult, error)
 	SendSessionMessage(ctx context.Context, req app.SendSessionMessageRequest) (app.SendSessionMessageResult, error)
 	CancelSessionTurn(sessionID string) bool
 	DeleteSession(ctx context.Context, sessionID string) error
@@ -45,6 +46,17 @@ type InspectorBackend interface {
 	StageAllWorkingTree(ctx context.Context, repo string) error
 	UnstageAllWorkingTree(ctx context.Context, repo string) error
 	CommitStagedChanges(ctx context.Context, req app.CommitWorkingTreeRequest) (app.CommitWorkingTreeResult, error)
+	ListBranches(ctx context.Context, repo string) (app.ListBranchesResult, error)
+	SwitchBranch(ctx context.Context, req app.SwitchBranchRequest) (app.ListBranchesResult, error)
+	CreateBranch(ctx context.Context, req app.CreateBranchRequest) (app.ListBranchesResult, error)
+	ListStashes(ctx context.Context, repo string) (app.ListStashesResult, error)
+	PushStash(ctx context.Context, req app.PushStashRequest) (app.ListStashesResult, error)
+	ApplyStash(ctx context.Context, req app.StashActionRequest) (app.ListStashesResult, error)
+	PopStash(ctx context.Context, req app.StashActionRequest) (app.ListStashesResult, error)
+	DropStash(ctx context.Context, req app.StashActionRequest) (app.ListStashesResult, error)
+	ListRepoWorktrees(ctx context.Context, repo string) (app.ListRepoWorktreesResult, error)
+	RemoveRepoWorktree(ctx context.Context, req app.RemoveRepoWorktreeRequest) (app.ListRepoWorktreesResult, error)
+	PruneRepoWorktrees(ctx context.Context, repo string) (app.PruneRepoWorktreesResult, error)
 	ReadRepoDiff(ctx context.Context, req app.RepoDiffRequest) (app.DiffView, error)
 	ReadRepoGitGraph(ctx context.Context, repo string, limit int) (app.GitGraphView, error)
 	ReadCommitDetail(ctx context.Context, repo, sha string) (app.CommitDetail, error)

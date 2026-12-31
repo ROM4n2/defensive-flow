@@ -20,6 +20,7 @@ func workbenchShortcutsList() []shortcutEntry {
 		{Category: "导航与会话", Label: "后退 / 前进导航", KeyText: ui.ShortcutText(ui.Alt, ui.KeyLeft) + " / " + ui.ShortcutText(ui.Alt, ui.KeyRight)},
 		{Category: "导航与会话", Label: "重命名当前对话", KeyText: ui.ShortcutText(0, ui.KeyF2)},
 		{Category: "对话与编辑", Label: "搜索当前对话", KeyText: ui.ShortcutText(ui.Cmd, ui.KeyF)},
+		{Category: "对话与编辑", Label: "跨会话全文搜索", KeyText: ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyF)},
 		{Category: "对话与编辑", Label: "打开模型选择器", KeyText: ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyM)},
 		{Category: "对话与编辑", Label: "输入框历史（首行/末行）", KeyText: "↑ / ↓"},
 		{Category: "对话与编辑", Label: "中止流式回复 / 关闭搜索条", KeyText: ui.ShortcutText(0, ui.KeyEscape)},

@@ -68,6 +68,8 @@ func (sh *WorkbenchShell) Render() {
 		sh.renderSessionRenameDialog()
 		sh.renderSessionDeleteDialog()
 		sh.renderShortcutsModal()
+		sh.renderWorktreeModal()
+		sh.renderSessionSearchModal()
 
 		var buttonHandled bool
 		ui.AlertDialog(
