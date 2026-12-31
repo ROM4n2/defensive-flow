@@ -1,11 +1,7 @@
 package app
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
@@ -188,14 +184,7 @@ func (s *Service) AbsorbTributaryToMain(sessionID, tribID string) (AbsorbTributa
 		}
 	}
 	if updated {
-		var buf bytes.Buffer
-		for _, m := range mainMsgs {
-			if b, mErr := json.Marshal(m); mErr == nil {
-				buf.Write(b)
-				buf.WriteByte('\n')
-			}
-		}
-		_ = os.WriteFile(filepath.Join(sessionDir, sessionMessagesFileName), buf.Bytes(), 0o600)
+		_ = writeSessionMessages(sessionDir, mainMsgs)
 	}
 	mainRec, err := loadSessionRecord(sessionDir)
 	if err == nil {
@@ -223,4 +212,33 @@ func (s *Service) AbsorbTributaryToMain(sessionID, tribID string) (AbsorbTributa
 		},
 		Summary: summary,
 	}, nil
+}
+
+// syncConfluenceAcceptance 将支流验收摘要同步到主线汇流卡，保持 L0 展示与权威证据一致。
+func (s *Service) syncConfluenceAcceptance(sessionID, tribID string, summary AcceptanceSummary) {
+	sessionDir, err := s.sessionDirPath(sessionID)
+	if err != nil {
+		return
+	}
+	mainMu := s.sessionFileMu(sessionID)
+	mainMu.Lock()
+	defer mainMu.Unlock()
+	msgs, err := loadSessionMessages(sessionDir)
+	if err != nil {
+		return
+	}
+	updated := false
+	for i := range msgs {
+		if msgs[i].Confluence == nil || msgs[i].Confluence.TributaryID != tribID {
+			continue
+		}
+		card := *msgs[i].Confluence
+		card.Acceptance = &summary
+		msgs[i].Confluence = &card
+		updated = true
+	}
+	if !updated {
+		return
+	}
+	_ = writeSessionMessages(sessionDir, msgs)
 }

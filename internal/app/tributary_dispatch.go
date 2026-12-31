@@ -1,12 +1,9 @@
 package app
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
@@ -182,20 +179,9 @@ func (s *Service) UpdateBranchProposalStatus(sessionID, messageID, proposalID, s
 		return SessionView{}, appErr("input", "未找到对应的并行支流提案", proposalID, "", false)
 	}
 
-	var buf bytes.Buffer
-	for _, m := range msgs {
-		data, mErr := json.Marshal(m)
-		if mErr != nil {
-			mu.Unlock()
-			return SessionView{}, appErr("evidence", "序列化会话消息失败", mErr.Error(), "", false)
-		}
-		buf.Write(data)
-		buf.WriteByte('\n')
-	}
-	msgPath := filepath.Join(sessionDir, sessionMessagesFileName)
-	if err := os.WriteFile(msgPath, buf.Bytes(), 0o600); err != nil {
+	if err := writeSessionMessages(sessionDir, msgs); err != nil {
 		mu.Unlock()
-		return SessionView{}, appErr("evidence", "写回会话消息失败", err.Error(), msgPath, false)
+		return SessionView{}, err
 	}
 	rec, err := loadSessionRecord(sessionDir)
 	if err != nil {
