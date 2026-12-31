@@ -19,6 +19,7 @@ type ProjectSessionBackend interface {
 	ListSessions(repoFilter string) (app.ListSessionsResult, error)
 	InspectSession(sessionID string) (app.SessionView, error)
 	UpdateSessionMeta(req app.UpdateSessionMetaRequest) (app.SessionView, error)
+	ExportSessionMarkdown(req app.ExportSessionMarkdownRequest) (app.ExportSessionMarkdownResult, error)
 	SendSessionMessage(ctx context.Context, req app.SendSessionMessageRequest) (app.SendSessionMessageResult, error)
 	CancelSessionTurn(sessionID string) bool
 	DeleteSession(ctx context.Context, sessionID string) error

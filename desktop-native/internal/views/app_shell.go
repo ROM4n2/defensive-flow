@@ -66,6 +66,8 @@ func (sh *WorkbenchShell) Render() {
 		sh.renderModelPickerDialog()
 		sh.renderDFSModal()
 		sh.renderSessionRenameDialog()
+		sh.renderSessionDeleteDialog()
+		sh.renderShortcutsModal()
 
 		var buttonHandled bool
 		ui.AlertDialog(

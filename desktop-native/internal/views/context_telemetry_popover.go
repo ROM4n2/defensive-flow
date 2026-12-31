@@ -80,8 +80,8 @@ func (sh *WorkbenchShell) renderContextTelemetryPopover(anchor ui.Element, snap 
 			}
 		})
 
-		// 本轮/累计遥测区（仅在有真实上报字段时展示）。
-		if tel := snap.Telemetry; tel != nil && (tel.Turns > 0 || tel.LastDurationMs > 0 || tel.TotalTokens > 0 || tel.InputTokens > 0 || tel.OutputTokens > 0) {
+		// 本轮/累计遥测区（仅在有真实上报字段时展示，严格分列本轮与累计）。
+		if tel := snap.Telemetry; tel != nil && (tel.Turns > 0 || tel.LastDurationMs > 0 || tel.TotalTokens > 0 || tel.InputTokens > 0 || tel.OutputTokens > 0 || tel.CumulativeTotalTokens > 0) {
 			ui.Column().Style(
 				s.Width(s.Fill),
 				s.Padding(8, 10),
@@ -90,6 +90,19 @@ func (sh *WorkbenchShell) renderContextTelemetryPopover(anchor ui.Element, snap 
 				s.Background(Semantic.SubtleBg),
 			).Children(func() {
 				ui.Text("协议层轮次遥测").Style(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+				var metaParts []string
+				if tel.Model != "" {
+					metaParts = append(metaParts, "模型 "+tel.Model)
+				}
+				switch tel.Source {
+				case "acp_prompt_response":
+					metaParts = append(metaParts, "来源 ACP")
+				case "acp_timing_only":
+					metaParts = append(metaParts, "仅耗时（未上报 Token）")
+				}
+				if len(metaParts) > 0 {
+					ui.Text(strings.Join(metaParts, " · ")).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+				}
 				if tel.Turns > 0 || tel.LastDurationMs > 0 {
 					parts := make([]string, 0, 2)
 					if tel.Turns > 0 {
@@ -107,7 +120,9 @@ func (sh *WorkbenchShell) renderContextTelemetryPopover(anchor ui.Element, snap 
 				if tel.OutputTokens > 0 {
 					tokParts = append(tokParts, "输出 "+humanTokens(tel.OutputTokens))
 				}
-				if tel.CachedReadTokens > 0 {
+				if tel.CacheReported {
+					tokParts = append(tokParts, "缓存 "+humanTokens(tel.CachedReadTokens))
+				} else if tel.CachedReadTokens > 0 {
 					tokParts = append(tokParts, "缓存 "+humanTokens(tel.CachedReadTokens))
 				}
 				if tel.ThoughtTokens > 0 {
@@ -116,8 +131,43 @@ func (sh *WorkbenchShell) renderContextTelemetryPopover(anchor ui.Element, snap 
 				if tel.TotalTokens > 0 {
 					tokParts = append(tokParts, "总计 "+humanTokens(tel.TotalTokens))
 				}
+				if tel.Source == "acp_prompt_response" && !tel.CacheReported && len(tokParts) > 0 {
+					tokParts = append(tokParts, "缓存 未知")
+				}
 				if len(tokParts) > 0 {
 					ui.Text(strings.Join(tokParts, " · ")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				}
+
+				hasCum := tel.CumulativeTotalTokens > 0 || tel.CumulativeInputTokens > 0 || tel.CumulativeOutputTokens > 0 || (tel.Turns > 1 && tel.CumulativeDurationMs > 0)
+				if hasCum {
+					hdr := "会话累计"
+					if tel.UsageTurns > 0 && tel.UsageTurns < tel.Turns {
+						hdr = fmt.Sprintf("会话累计 · 已计量 %d/%d 轮", tel.UsageTurns, tel.Turns)
+					}
+					ui.Divider()
+					ui.Text(hdr).Style(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+					var cumParts []string
+					if tel.CumulativeInputTokens > 0 {
+						cumParts = append(cumParts, "输入 "+humanTokens(tel.CumulativeInputTokens))
+					}
+					if tel.CumulativeOutputTokens > 0 {
+						cumParts = append(cumParts, "输出 "+humanTokens(tel.CumulativeOutputTokens))
+					}
+					if tel.CumulativeCachedReadTokens > 0 {
+						cumParts = append(cumParts, "缓存 "+humanTokens(tel.CumulativeCachedReadTokens))
+					}
+					if tel.CumulativeThoughtTokens > 0 {
+						cumParts = append(cumParts, "思考 "+humanTokens(tel.CumulativeThoughtTokens))
+					}
+					if tel.CumulativeTotalTokens > 0 {
+						cumParts = append(cumParts, "总计 "+humanTokens(tel.CumulativeTotalTokens))
+					}
+					if d := formatDurationShort(tel.CumulativeDurationMs); d != "" && tel.Turns > 1 {
+						cumParts = append(cumParts, "总耗时 "+d)
+					}
+					if len(cumParts) > 0 {
+						ui.Text(strings.Join(cumParts, " · ")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					}
 				}
 			})
 		}

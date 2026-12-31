@@ -11,6 +11,15 @@ func (f *wireFakeBackend) ReadWorkingTreeDiff(_ context.Context, req app.Working
 	return app.WorkingTreeDiffResult{Repo: req.Repo}, nil
 }
 
+func (f *wireFakeBackend) ExportSessionMarkdown(req app.ExportSessionMarkdownRequest) (app.ExportSessionMarkdownResult, error) {
+	return app.ExportSessionMarkdownResult{
+		Filename: "dfs-flow-wire.md",
+		Title:    "wire",
+		Format:   req.Format,
+		Markdown: "# wire\n",
+	}, nil
+}
+
 func (f *wireFakeBackend) DiscardWorkingTreeFile(context.Context, app.DiscardWorkingTreeFileRequest) error {
 	return nil
 }

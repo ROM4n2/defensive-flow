@@ -186,6 +186,7 @@ func (w *runtimeWiring) createNewSession(repo, opening string) {
 				w.st.SelectedProfile.Set(cp.Session.ProfileID)
 				w.switchSessionDraft(cp.Session.ID)
 				w.st.ActiveSession.Set(&cp)
+				w.recordNavVisit(cp.Session.ID, "main")
 				w.resetPerSessionUI("main")
 				w.loadGraphAsync(cp.Session.Repo)
 				w.loadWTDiffAsync(cp.Session.Repo)

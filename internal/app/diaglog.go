@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -110,8 +111,33 @@ func (f *FileDiagLogStore) rotateLimit() int64 {
 	return maxDiagLogBytes
 }
 
+type secretPatternRule struct {
+	re   *regexp.Regexp
+	repl string
+}
+
+var sensitiveTextPatterns = []secretPatternRule{
+	{regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----`), "[REDACTED]"},
+	{regexp.MustCompile(`(?i)\b(Bearer\s+)[A-Za-z0-9._\-+/=]{8,}`), "${1}[REDACTED]"},
+	{regexp.MustCompile(`\bsk-[A-Za-z0-9_\-]{12,}`), "[REDACTED]"},
+	{regexp.MustCompile(`\bghp_[A-Za-z0-9]{12,}`), "[REDACTED]"},
+	{regexp.MustCompile(`\bgho_[A-Za-z0-9]{12,}`), "[REDACTED]"},
+	{regexp.MustCompile(`\bgithub_pat_[A-Za-z0-9_]{12,}`), "[REDACTED]"},
+	{regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`), "[REDACTED]"},
+	{regexp.MustCompile(`(?i)(--(?:token|api[-_]?key|secret|password)\s*[= ]\s*)("[^"]*"|'[^']*'|[^\s"']+)`), "${1}[REDACTED]"},
+}
+
+// RedactSensitiveText 对崩溃堆栈、日志与导出文本执行确定性密钥脱敏（单一真源）。
+func RedactSensitiveText(raw string) string {
+	out := proc.DefaultEnvRedactor().Redact(raw)
+	for _, rule := range sensitiveTextPatterns {
+		out = rule.re.ReplaceAllString(out, rule.repl)
+	}
+	return out
+}
+
 func sanitizeDiagText(s string, maxBytes int) string {
-	s = proc.DefaultEnvRedactor().Redact(s)
+	s = RedactSensitiveText(s)
 	s = strings.ReplaceAll(s, "\r", " ")
 	s = strings.ReplaceAll(s, "\n", " ")
 	s = strings.TrimSpace(s)

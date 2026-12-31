@@ -21,7 +21,7 @@ func (sh *WorkbenchShell) renderComposerCompletion(
 			tribs = sv.Tributaries
 		}
 		agentCmds := sh.state.Controls.Snapshot.Get().Commands
-		files := sh.state.UX.MentionFiles.Get()
+		files := sh.state.ChatFlow.MentionFiles.Get()
 		menu := controller.ResolveCompletionWithFiles(mode, draftSig.Get(), tribs, files, agentCmds...)
 		if menu == nil || len(menu.Items) == 0 {
 			return

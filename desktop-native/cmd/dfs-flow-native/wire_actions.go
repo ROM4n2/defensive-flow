@@ -12,31 +12,7 @@ import (
 func (w *runtimeWiring) actions() views.Actions {
 	return views.Actions{
 		OnAddProject: func() {
-			w.runAsync(func() {
-				info, err := w.ctrl.AddProject("")
-				if err != nil || info.Repo == "" {
-					return
-				}
-				seq := w.beginSelect("")
-				pSeq := w.projectSeq.Add(1)
-				cp := info
-				w.post(func() {
-					if !w.isCurrentSeq(seq) || w.projectSeq.Load() != pSeq {
-						return
-					}
-					if !strings.EqualFold(w.st.SelectedRepo.Peek(), cp.Repo) || !strings.EqualFold(w.st.Inspector.FilesRepo.Peek(), cp.Repo) {
-						w.resetInspectorForRepo(cp.Repo)
-					}
-					w.st.SelectedRepo.Set(cp.Repo)
-					w.st.ProjectInfo.Set(&cp)
-					w.switchSessionDraft("")
-					w.st.ActiveSession.Set(nil)
-					w.resetPerSessionUI("main")
-					w.loadGraphAsync(cp.Repo)
-					w.loadWTDiffAsync(cp.Repo)
-					w.loadDFSStatusAsync(cp.Repo)
-				})
-			})
+			w.addProjectByPathAsync("")
 		},
 		OnRefreshProjects: func() {
 			w.st.LoadingProjects.Set(true)
@@ -111,6 +87,7 @@ func (w *runtimeWiring) actions() views.Actions {
 					w.st.SelectedProfile.Set(cp.Session.ProfileID)
 					w.switchSessionDraft(cp.Session.ID)
 					w.st.ActiveSession.Set(&cp)
+					w.recordNavVisit(cp.Session.ID, "main")
 					w.loadGraphAsync(cp.Session.Repo)
 					w.loadWTDiffAsync(cp.Session.Repo)
 					w.loadDFSStatusAsync(cp.Session.Repo)
@@ -129,7 +106,8 @@ func (w *runtimeWiring) actions() views.Actions {
 				w.post(func() {
 					w.st.Delivery.PruneSessionQuotes(sessionID)
 					w.st.PruneSessionDraft(sessionID)
-					w.st.WaveA.PruneSession(sessionID)
+					w.st.Media.PruneSession(sessionID)
+					w.pruneNavSession(sessionID)
 					if w.inputHistory != nil {
 						w.inputHistory.PruneSession(sessionID)
 					}
@@ -195,6 +173,7 @@ func (w *runtimeWiring) actions() views.Actions {
 			}
 			sid := cur.Session.ID
 			repo := cur.Session.Repo
+			w.recordNavVisit(sid, laneID)
 			w.warmControlsAsync(sid, laneID, "")
 			if laneID == "main" {
 				return
@@ -284,12 +263,13 @@ func (w *runtimeWiring) actions() views.Actions {
 		InspectorActions: w.inspectorActions(),
 		DeliveryActions:  w.deliveryActions(),
 		AdminActions:     w.adminActions(),
-		ControlsActions:    w.controlsActions(),
-		UXActions:          w.uxActions(),
-		DFSActions:         w.dfsActions(),
-		ReviewQueueActions: w.reviewQueueActions(),
-		TerminalActions:    w.terminalActions(),
-		WaveAActions:       w.waveAActions(),
-		WaveBActions:       w.waveBActions(),
+		ControlsActions:      w.controlsActions(),
+		ChatFlowActions:      w.chatFlowActions(),
+		DFSActions:           w.dfsActions(),
+		ReviewQueueActions:   w.reviewQueueActions(),
+		TerminalActions:      w.terminalActions(),
+		ComposerMediaActions: w.composerMediaActions(),
+		NavigationActions:    w.navigationActions(),
+		GitOpsActions:        w.gitOpsActions(),
 	}
 }

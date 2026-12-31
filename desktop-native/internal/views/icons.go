@@ -50,6 +50,11 @@ var (
 	iconStop            = parseStrokeIcon(`<rect x="4" y="4" width="8" height="8" rx="1"/>`)
 	iconMic             = parseStrokeIcon(`<rect x="5.5" y="2" width="5" height="7.5" rx="2.5"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0"/><line x1="8" y1="12" x2="8" y2="14.5"/><line x1="5.5" y1="14.5" x2="10.5" y2="14.5"/>`)
 	iconArrowDown       = parseStrokeIcon(`<line x1="8" y1="3" x2="8" y2="13"/><polyline points="4 9 8 13 12 9"/>`)
+	iconArrowUp         = parseStrokeIcon(`<line x1="8" y1="13" x2="8" y2="3"/><polyline points="4 7 8 3 12 7"/>`)
+	iconArrowLeft       = parseStrokeIcon(`<line x1="13" y1="8" x2="3" y2="8"/><polyline points="7 4 3 8 7 12"/>`)
+	iconArrowRight      = parseStrokeIcon(`<line x1="3" y1="8" x2="13" y2="8"/><polyline points="9 4 13 8 9 12"/>`)
+	iconDownload        = parseStrokeIcon(`<line x1="8" y1="2.5" x2="8" y2="10.5"/><polyline points="4.5 7 8 10.5 11.5 7"/><path d="M2.5 11.5v1.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-1.5"/>`)
+	iconKeyboard        = parseStrokeIcon(`<rect x="1.5" y="4" width="13" height="8" rx="1.5"/><line x1="4" y1="7" x2="4.5" y2="7"/><line x1="7" y1="7" x2="7.5" y2="7"/><line x1="10" y1="7" x2="10.5" y2="7"/><line x1="12" y1="7" x2="12.2" y2="7"/><line x1="5" y1="9.5" x2="11" y2="9.5"/>`)
 	iconEdit            = parseStrokeIcon(`<path d="M11.5 2.5l2 2-7.5 7.5-2.5.5.5-2.5z"/>`)
 	iconPaperclip       = parseStrokeIcon(`<path d="M13 7.5l-5.2 5.2a3.2 3.2 0 0 1-4.5-4.5l5.6-5.6a2.1 2.1 0 0 1 3 3L6.3 11.2a1 1 0 0 1-1.4-1.4l4.8-4.8"/>`)
 )
@@ -86,6 +91,11 @@ func allIcons() []namedIcon {
 		{"stop", iconStop},
 		{"mic", iconMic},
 		{"arrowDown", iconArrowDown},
+		{"arrowUp", iconArrowUp},
+		{"arrowLeft", iconArrowLeft},
+		{"arrowRight", iconArrowRight},
+		{"download", iconDownload},
+		{"keyboard", iconKeyboard},
 		{"edit", iconEdit},
 		{"paperclip", iconPaperclip},
 	}

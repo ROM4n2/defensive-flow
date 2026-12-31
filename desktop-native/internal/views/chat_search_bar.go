@@ -11,14 +11,14 @@ import (
 )
 
 func (sh *WorkbenchShell) renderChatSearchBar(messages []app.SessionMessage) {
-	wb := sh.state.WaveB
-	if wb == nil || !wb.ChatSearchOpen.Get() {
+	cf := sh.state.ChatFlow
+	if cf == nil || !cf.ChatSearchOpen.Get() {
 		return
 	}
-	query := wb.ChatSearchQuery.Get()
+	query := cf.ChatSearchQuery.Get()
 	matches := controller.ChatSearchMatches(messages, query)
 	total := len(matches)
-	curIdx := wb.ChatSearchMatchIdx.Get()
+	curIdx := cf.ChatSearchMatchIdx.Get()
 	if curIdx >= total {
 		curIdx = 0
 	}
@@ -30,7 +30,7 @@ func (sh *WorkbenchShell) renderChatSearchBar(messages []app.SessionMessage) {
 			countText = fmt.Sprintf("%d / %d", curIdx+1, total)
 		}
 	}
-	onlyMatches := wb.ChatSearchOnlyMatches.Get()
+	onlyMatches := cf.ChatSearchOnlyMatches.Get()
 
 	ui.Row().Style(
 		s.Width(s.Fill),
@@ -42,12 +42,12 @@ func (sh *WorkbenchShell) renderChatSearchBar(messages []app.SessionMessage) {
 		s.BorderColor(s.Palette.Border),
 	).Children(func() {
 		ui.Icon(iconSearch).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-		ui.TextInput(wb.ChatSearchQuery).
+		ui.TextInput(cf.ChatSearchQuery).
 			Placeholder("搜索当前对话正文、思考过程或工具标题…").
-			OnChange(func() { wb.ChatSearchMatchIdx.Set(0) }).
+			OnChange(func() { cf.ChatSearchMatchIdx.Set(0) }).
 			OnSubmit(func() {
 				if total > 0 {
-					wb.ChatSearchMatchIdx.Set(controller.NextSearchIndex(wb.ChatSearchMatchIdx.Peek(), total, 1))
+					cf.ChatSearchMatchIdx.Set(controller.NextSearchIndex(cf.ChatSearchMatchIdx.Peek(), total, 1))
 				}
 			}).
 			Label("搜索对话").
@@ -59,14 +59,14 @@ func (sh *WorkbenchShell) renderChatSearchBar(messages []app.SessionMessage) {
 			Label("上一个匹配").
 			Disabled(total == 0).
 			OnClick(func() {
-				wb.ChatSearchMatchIdx.Set(controller.NextSearchIndex(wb.ChatSearchMatchIdx.Peek(), total, -1))
+				cf.ChatSearchMatchIdx.Set(controller.NextSearchIndex(cf.ChatSearchMatchIdx.Peek(), total, -1))
 			}).
 			Style(s.Padding(2, 7), s.FontSize(11), s.Radius(5))
 		ui.Button("↓").
 			Label("下一个匹配").
 			Disabled(total == 0).
 			OnClick(func() {
-				wb.ChatSearchMatchIdx.Set(controller.NextSearchIndex(wb.ChatSearchMatchIdx.Peek(), total, 1))
+				cf.ChatSearchMatchIdx.Set(controller.NextSearchIndex(cf.ChatSearchMatchIdx.Peek(), total, 1))
 			}).
 			Style(s.Padding(2, 7), s.FontSize(11), s.Radius(5))
 
@@ -76,10 +76,10 @@ func (sh *WorkbenchShell) renderChatSearchBar(messages []app.SessionMessage) {
 		}
 		ui.Button("仅看匹配").
 			Label("仅看匹配消息").
-			OnClick(func() { wb.ChatSearchOnlyMatches.Set(!wb.ChatSearchOnlyMatches.Peek()) }).
+			OnClick(func() { cf.ChatSearchOnlyMatches.Set(!cf.ChatSearchOnlyMatches.Peek()) }).
 			Style(filterStyle)
 		iconButton(iconClose, "关闭对话搜索", func() {
-			wb.ChatSearchOpen.Set(false)
+			cf.ChatSearchOpen.Set(false)
 		}, s.TextColor(s.Palette.TextMuted))
 	})
 }

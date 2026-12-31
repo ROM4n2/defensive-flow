@@ -111,7 +111,7 @@ func (sh *WorkbenchShell) renderTerminalDrawer() {
 						Label("受控运行").
 						Tooltip("以可人工接管模式启动交互命令（FLOW-C2 / #16）").
 						OnClick(func() {
-							sh.state.WaveB.TermRunOpen.Set(!sh.state.WaveB.TermRunOpen.Peek())
+							sh.state.Terminal.TermRunOpen.Set(!sh.state.Terminal.TermRunOpen.Peek())
 						}).
 						Style(
 							styleRowHover, s.Padding(3, 8), s.Gap(4), s.Align(s.Center), s.Radius(6),

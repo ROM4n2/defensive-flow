@@ -23,7 +23,7 @@
 - `internal/proc/`：统一跨平台子进程运行时（进程组/Job Object 回收、空闲/上限超时、`CachedLookPath`）。
 - `internal/workspace/`：Git 探测、工作树隔离、提交 Diff / Working-Tree Diff 适配器。
 - `internal/executor/`：可插拔执行器与有状态会话运行时（ACP 长连接优先、CLI 候补、权限回调与可选只读策略）。
-- `internal/arch_test.go`：静态守护单向依赖 DAG、`os/exec` 唯一出口、未审视 `go.mod` `replace` 与 Wails 退场防回归。
+- `internal/arch_test.go` 与 `internal/arch_hygiene_test.go`：静态守护单向依赖 DAG（Rule 1–9）及域命名/子包导入/统一检索/大文件棘轮门禁（Rule 10–13）。
 - `desktop-native/`：唯一正式桌面入口（独立纯 Go MyGo 子模块，仅导入 `internal/app` 与 `internal/workflow`）。
 - `docs/architecture.md`、`docs/adr/`、`docs/specs/`、`docs/research/`（入口 `docs/research/README.md`）、`docs/roadmap.md`、`docs/project.md`。
 
@@ -37,6 +37,19 @@
   - 叶子包（`proc`/`workspace`/`executor`/`verifier`/`evidence`）禁反向依赖 `internal/app`。
   - `internal/workflow` 保持零 I/O；外部子进程统一经 `internal/proc`，禁裸调 `os/exec.Command`。
   - 禁止上帝文件；扩展新执行器、验收器、面板或钩子须经插槽与注册表接入。
+
+## 编码前强制三查（Pre-Code Reuse Gate）
+
+每次新增 UI 交互、通用工具或协议能力前，**必须按顺序核查以下三项，严禁跳过直接手写**：
+
+1. **查底座原生 API（`go doc`）**：优先直接复用 `egoist/mygo` 内置能力（如 `Element.ContextMenu`、`ui.PopoverMenuButton`、`Element.Drag`/`OnDrop`、`Element.OnFileDrop`/`OnFileDragHover`、`ui.ShortcutText`、`mygo.Dialog.Save`、`ui.AlertDialog`、`editor.State.Selection`），禁止重复自造菜单、弹窗、拖拽或选区器。
+2. **查仓内公共能力真源（[docs/architecture.md](architecture.md) §2.5）**：模糊检索统一走 `controller.FuzzyMatchText`/`FuzzyRankIndices`（封装 `sahilm/fuzzy`）；敏感脱敏统一走 `app.RedactSensitiveText` + `redactHostPaths`；证据引用统一走 `controller.EvidenceQuote` 与 `extractEditorQuote`/`extractFileEditorQuote`；导航历史统一走 `controller.NavHistory`。
+3. **查 `go.mod` 与成熟 OSS 库**：先查现有依赖与 [docs/research/README.md](research/README.md)，再查 MIT/Apache-2.0/BSD 成熟 Go 库并在计划说明后引入。
+
+## 命名与分层硬红线（机械门禁限死）
+
+- **严禁按波次/里程碑/临时标签命名**：禁止新增 `*_wave*`、`*_m[0-9]*`、`*_ux*.go` 文件或 `Wave*State`/`UXState`/`*Actions` 结构体；新文件与类型一律按长期稳定**业务域**命名（如 `state_navigation.go`、`wire_composer_media.go`、`search_match.go`）。
+- **严禁杂乱引用穿透**：`desktop-native/internal/controller` 禁导 `github.com/egoist/mygo/...`；`desktop-native/internal/views` 禁导 `os`/`os/exec`/`io/fs`/`net/http`/`regexp`/MyGo 根包或 `plugins/...`/`github.com/sahilm/fuzzy`；除 `search_match.go` 与 `chat_search.go` 外禁手写 `strings.Contains(strings.ToLower(...), ...)`。以上规则与大文件棘轮已由 `internal/arch_hygiene_test.go`（Rule 10–13）与 `views_guardrails_test.go` 在 `go test` / `dfs-cli run` / CI 机械阻断。
 
 ## 依赖与复用策略（ADR-0009/0015）
 

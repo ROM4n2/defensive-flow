@@ -6,7 +6,7 @@ import (
 )
 
 func (sh *WorkbenchShell) renderSidebarFilterBar() {
-	ux := sh.state.UX
+	cf := sh.state.ChatFlow
 	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 		ui.Row().Style(
 			s.Width(s.Fill),
@@ -19,21 +19,21 @@ func (sh *WorkbenchShell) renderSidebarFilterBar() {
 			s.BorderColor(s.Palette.Border),
 		).Children(func() {
 			ui.Icon(iconSearch).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-			ui.TextInput(ux.SidebarQuery).
+			ui.TextInput(cf.SidebarQuery).
 				Placeholder("筛选项目或对话…").
 				Label("侧栏搜索框").
 				Style(s.Grow(1))
 			ui.Dynamic(func() {
-				if ux.SidebarQuery.Get() == "" {
+				if cf.SidebarQuery.Get() == "" {
 					return
 				}
 				iconButton(iconClose, "清空筛选", func() {
-					ux.SidebarQuery.Set("")
+					cf.SidebarQuery.Set("")
 				}, s.Padding(2), s.TextColor(s.Palette.TextMuted))
 			})
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
-			ui.Segmented(ux.SidebarFilter, "全部", "运行中", "待处理").Label("会话状态筛选")
+			ui.Segmented(cf.SidebarFilter, "全部", "运行中", "待处理").Label("会话状态筛选")
 		})
 	})
 }

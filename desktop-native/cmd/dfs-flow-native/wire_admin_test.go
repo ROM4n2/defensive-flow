@@ -112,7 +112,7 @@ func TestWireM3AdminAgentsSettingsDiagAndPanicPersistence(t *testing.T) {
 	// Settings open, save, dir picker.
 	acts.OnOpenSettings()
 	waitUI(func() bool {
-		return st.Admin.SettingsOpen.Peek() && !st.Admin.DiagLoading.Peek() && len(st.Admin.Extensions.Peek().Commands) == 9
+		return st.Admin.SettingsOpen.Peek() && !st.Admin.DiagLoading.Peek() && len(st.Admin.Extensions.Peek().Commands) == 13
 	})
 	confirm := app.BranchDispatchConfirm
 	acts.OnSaveSettings(app.UpdateSettingsRequest{BranchDispatchMode: &confirm})
@@ -153,6 +153,10 @@ func TestWireM3AdminAgentsSettingsDiagAndPanicPersistence(t *testing.T) {
 	acts.OnRunPaletteCommand("ui.toggle_right")
 	if st.Inspector.Collapsed.Peek() == prevRight {
 		t.Fatal("ui.toggle_right must toggle Inspector.Collapsed")
+	}
+	acts.OnRunPaletteCommand("shortcuts.open")
+	if !st.Nav.ShortcutsOpen.Peek() {
+		t.Fatal("shortcuts.open must open ShortcutsOpen")
 	}
 	acts.OnRunPaletteCommand("view.agents")
 	acts.OnRunPaletteCommand("settings.open")

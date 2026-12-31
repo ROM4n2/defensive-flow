@@ -8,8 +8,8 @@ import (
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
-func (w *runtimeWiring) uxActions() views.UXActions {
-	return views.UXActions{
+func (w *runtimeWiring) chatFlowActions() views.ChatFlowActions {
+	return views.ChatFlowActions{
 		OnMentionFileSearch: func(query string) {
 			repo := w.activeRepo()
 			if repo == "" {
@@ -26,8 +26,8 @@ func (w *runtimeWiring) uxActions() views.UXActions {
 					if w.mentionFileSeq.Load() != seq || !strings.EqualFold(w.activeRepo(), repo) || err != nil {
 						return
 					}
-					w.st.UX.MentionFilesRepo.Set(repo)
-					w.st.UX.MentionFiles.Set(res.Entries)
+					w.st.ChatFlow.MentionFilesRepo.Set(repo)
+					w.st.ChatFlow.MentionFiles.Set(res.Entries)
 				})
 			})
 		},
@@ -50,12 +50,18 @@ func (w *runtimeWiring) uxActions() views.UXActions {
 			}
 			w.sendTributaryAsync(cur.Session.ID, laneID, trimmed)
 		},
+		OnStepInputHistory: func(laneKey string, isUp bool, text string, selStart, selEnd int) (string, bool) {
+			if w.inputHistory == nil {
+				return "", false
+			}
+			return w.inputHistory.Step(laneKey, isUp, text, selStart, selEnd)
+		},
 	}
 }
 
 func (w *runtimeWiring) sendTributaryAsync(sessionID, tribID, msg string) {
 	laneKey := sessionID + ":" + tribID
-	atts := w.st.WaveA.ClearAttachmentsForLane(laneKey)
+	atts := w.st.Media.ClearAttachmentsForLane(laneKey)
 	w.sendTributaryWithAttachmentsAsync(sessionID, tribID, msg, atts)
 }
 

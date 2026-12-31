@@ -20,7 +20,7 @@ func (sh *WorkbenchShell) hasBlockingModalOpen() bool {
 		st.Delivery.HandoffMenuOpen.Peek() ||
 		st.Inspector.DiscardDialogOpen.Peek() ||
 		st.Inspector.DirtyDialogOpen.Peek() ||
-		st.WaveB.RenameDialogOpen.Peek() ||
+		(st.Nav != nil && (st.Nav.RenameDialogOpen.Peek() || st.Nav.DeleteDialogOpen.Peek() || st.Nav.ShortcutsOpen.Peek())) ||
 		st.ShowBranchDrawer.Peek()
 }
 
@@ -87,14 +87,75 @@ func (sh *WorkbenchShell) registerGlobalShortcuts() {
 
 	// Ctrl+F：展开/收起当前对话内搜索条。
 	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
-		if sh.hasBlockingModalOpen() || sh.state.ActiveSession.Peek() == nil || sh.state.WaveB == nil {
+		if sh.hasBlockingModalOpen() || sh.state.ActiveSession.Peek() == nil || sh.state.ChatFlow == nil {
 			return
 		}
-		next := !sh.state.WaveB.ChatSearchOpen.Peek()
-		sh.state.WaveB.ChatSearchOpen.Set(next)
+		next := !sh.state.ChatFlow.ChatSearchOpen.Peek()
+		sh.state.ChatFlow.ChatSearchOpen.Set(next)
 		if !next {
-			sh.state.WaveB.ChatSearchOnlyMatches.Set(false)
+			sh.state.ChatFlow.ChatSearchOnlyMatches.Set(false)
 		}
+	})
+
+	// Ctrl+Tab / Ctrl+Shift+Tab：按 MRU 循环切换会话。
+	ui.Shortcut(ui.Ctrl, ui.KeyTab, func() {
+		if !sh.hasBlockingModalOpen() && sh.actions.OnCycleSession != nil {
+			sh.actions.OnCycleSession(1)
+		}
+	})
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab, func() {
+		if !sh.hasBlockingModalOpen() && sh.actions.OnCycleSession != nil {
+			sh.actions.OnCycleSession(-1)
+		}
+	})
+
+	// Alt+← / Alt+→ 及鼠标侧键 KeyBack / KeyForward：导航历史回退与前进。
+	goBack := func() {
+		if !sh.hasBlockingModalOpen() && sh.actions.OnNavBack != nil {
+			sh.actions.OnNavBack()
+		}
+	}
+	goForward := func() {
+		if !sh.hasBlockingModalOpen() && sh.actions.OnNavForward != nil {
+			sh.actions.OnNavForward()
+		}
+	}
+	ui.Shortcut(ui.Alt, ui.KeyLeft, goBack)
+	ui.Shortcut(0, ui.KeyBack, goBack)
+	ui.Shortcut(ui.Alt, ui.KeyRight, goForward)
+	ui.Shortcut(0, ui.KeyForward, goForward)
+
+	// F2：重命名当前活跃对话。
+	ui.Shortcut(0, ui.KeyF2, func() {
+		if sh.hasBlockingModalOpen() || sh.state.Nav == nil {
+			return
+		}
+		sv := sh.state.ActiveSession.Peek()
+		if sv == nil {
+			return
+		}
+		title := sv.Session.Title
+		if title == "" {
+			title = "新对话"
+		}
+		sh.state.Nav.RenameSessionID.Set(sv.Session.ID)
+		sh.state.Nav.RenameTitle.Set(title)
+		sh.state.Nav.RenameDialogOpen.Set(true)
+	})
+
+	// Ctrl+/：打开或关闭快捷键速查表。
+	ui.Shortcut(ui.Cmd, ui.KeySlash, func() {
+		if sh.state.Nav == nil {
+			return
+		}
+		if sh.state.Nav.ShortcutsOpen.Peek() {
+			sh.state.Nav.ShortcutsOpen.Set(false)
+			return
+		}
+		if sh.hasBlockingModalOpen() {
+			return
+		}
+		sh.state.Nav.ShortcutsOpen.Set(true)
 	})
 
 	// Esc（无弹窗打开）：优先关闭对话搜索条，否则中止流式回复。
@@ -102,9 +163,9 @@ func (sh *WorkbenchShell) registerGlobalShortcuts() {
 		if sh.hasBlockingModalOpen() {
 			return
 		}
-		if sh.state.WaveB != nil && sh.state.WaveB.ChatSearchOpen.Peek() {
-			sh.state.WaveB.ChatSearchOpen.Set(false)
-			sh.state.WaveB.ChatSearchOnlyMatches.Set(false)
+		if sh.state.ChatFlow != nil && sh.state.ChatFlow.ChatSearchOpen.Peek() {
+			sh.state.ChatFlow.ChatSearchOpen.Set(false)
+			sh.state.ChatFlow.ChatSearchOnlyMatches.Set(false)
 			return
 		}
 		sv := sh.state.ActiveSession.Peek()

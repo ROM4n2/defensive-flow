@@ -33,28 +33,35 @@ type TerminalActions struct {
 	OnCloseTerminalTab       func(tabID string)
 	OnClearTerminal          func(tabID string)
 	OnQuoteTerminalSelection func(tabID string)
-	OnTakeOverInteractive    func(termID string)
-	OnHandBackInteractive    func(termID string)
-	OnCancelInteractive      func(termID string)
+	OnTakeOverInteractive     func(termID string)
+	OnHandBackInteractive     func(termID string)
+	OnCancelInteractive       func(termID string)
+	OnStartInteractiveCommand func(dir, rawCommand string)
 }
 
-// TerminalState 集中持有底部可折叠内置终端抽屉的状态信号。
+// TerminalState 集中持有底部可折叠内置终端抽屉与受控交互命令栏状态信号。
 type TerminalState struct {
-	Collapsed   *ui.Signal[bool]
-	Height      *ui.Signal[float32]
-	Tabs        *ui.Signal[[]TerminalTab]
-	ActiveTabID *ui.Signal[string]
-	Error       *ui.Signal[string]
+	Collapsed      *ui.Signal[bool]
+	Height         *ui.Signal[float32]
+	Tabs           *ui.Signal[[]TerminalTab]
+	ActiveTabID    *ui.Signal[string]
+	Error          *ui.Signal[string]
+	TermRunOpen    *ui.Signal[bool]
+	TermRunCommand *ui.Signal[string]
+	TermRunBusy    *ui.Signal[bool]
 }
 
 // NewTerminalState 创建默认折叠的内置终端抽屉状态。
 func NewTerminalState() *TerminalState {
 	return &TerminalState{
-		Collapsed:   ui.NewSignal(true),
-		Height:      ui.NewSignal[float32](260),
-		Tabs:        ui.NewSignalFunc([]TerminalTab{}, nil),
-		ActiveTabID: ui.NewSignal(""),
-		Error:       ui.NewSignal(""),
+		Collapsed:      ui.NewSignal(true),
+		Height:         ui.NewSignal[float32](260),
+		Tabs:           ui.NewSignalFunc([]TerminalTab{}, nil),
+		ActiveTabID:    ui.NewSignal(""),
+		Error:          ui.NewSignal(""),
+		TermRunOpen:    ui.NewSignal(false),
+		TermRunCommand: ui.NewSignal(""),
+		TermRunBusy:    ui.NewSignal(false),
 	}
 }
 

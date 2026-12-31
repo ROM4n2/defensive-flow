@@ -8,23 +8,23 @@ import (
 )
 
 func (sh *WorkbenchShell) renderInteractiveLaunchBar() {
-	wb := sh.state.WaveB
-	if wb == nil {
+	term := sh.state.Terminal
+	if term == nil {
 		return
 	}
 	ui.Dynamic(func() {
-		if !wb.TermRunOpen.Get() {
+		if !term.TermRunOpen.Get() {
 			return
 		}
-		busy := wb.TermRunBusy.Get()
+		busy := term.TermRunBusy.Get()
 		launch := func() {
-			raw := strings.TrimSpace(wb.TermRunCommand.Peek())
+			raw := strings.TrimSpace(term.TermRunCommand.Peek())
 			if busy || raw == "" || sh.actions.OnStartInteractiveCommand == nil {
 				return
 			}
 			dir, _ := sh.preferredTerminalTarget()
-			wb.TermRunCommand.Set("")
-			wb.TermRunOpen.Set(false)
+			term.TermRunCommand.Set("")
+			term.TermRunOpen.Set(false)
 			sh.actions.OnStartInteractiveCommand(dir, raw)
 		}
 		ui.Row().Style(
@@ -37,18 +37,18 @@ func (sh *WorkbenchShell) renderInteractiveLaunchBar() {
 			s.BorderColor(s.Palette.Border),
 		).Children(func() {
 			ui.Text("受控命令").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-			ui.TextInput(wb.TermRunCommand).
+			ui.TextInput(term.TermRunCommand).
 				Placeholder("输入可人工接管命令，例如：gh auth status 或 npm login").
 				OnSubmit(launch).
 				Label("受控交互命令").
 				Style(s.Grow(1))
 			ui.Button("运行").
 				Label("启动受控交互命令").
-				Disabled(func() bool { return busy || strings.TrimSpace(wb.TermRunCommand.Get()) == "" }).
+				Disabled(func() bool { return busy || strings.TrimSpace(term.TermRunCommand.Get()) == "" }).
 				OnClick(launch).
 				Style(stylePrimaryBtn, s.Padding(3, 10), s.FontSize(11))
 			ui.Button("取消").
-				OnClick(func() { wb.TermRunOpen.Set(false) }).
+				OnClick(func() { term.TermRunOpen.Set(false) }).
 				Style(s.Padding(3, 8), s.FontSize(11), s.Radius(6))
 		})
 	})

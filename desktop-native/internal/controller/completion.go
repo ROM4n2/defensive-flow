@@ -69,12 +69,12 @@ func ResolveCompletion(mode, draft string, tributaries []app.TributarySummary, a
 // ResolveCompletionWithFiles 计算 / 指令与 @ 补全候选（主河道含支流 + 仓库文件，支流仅含仓库文件）。
 func ResolveCompletionWithFiles(mode, draft string, tributaries []app.TributarySummary, files []app.WorkspaceFileEntry, agentCommands ...workflow.SlashCommand) *CompletionMenu {
 	if match := slashPattern.FindStringSubmatch(draft); len(match) >= 2 {
-		q := strings.ToLower(match[1])
+		q := strings.TrimSpace(match[1])
 		seen := make(map[string]bool, len(slashCommands)+len(agentCommands))
 		var items []CompletionItem
 		for _, cmd := range slashCommands {
 			name := strings.TrimPrefix(cmd.Command, "/")
-			if strings.HasPrefix(name, q) || strings.Contains(strings.ToLower(cmd.Description), q) {
+			if q == "" || strings.HasPrefix(name, strings.ToLower(q)) || FuzzyMatchText(q, cmd.Description) {
 				seen[name] = true
 				items = append(items, cmd)
 			}
@@ -84,8 +84,7 @@ func ResolveCompletionWithFiles(mode, draft string, tributaries []app.TributaryS
 			if name == "" || seen[name] {
 				continue
 			}
-			lowName := strings.ToLower(name)
-			if q == "" || strings.Contains(lowName, q) || strings.Contains(strings.ToLower(cmd.Description), q) {
+			if q == "" || FuzzyMatchText(q, name+" "+cmd.Description) {
 				seen[name] = true
 				items = append(items, CompletionItem{
 					ID:          "agent:" + name,
@@ -107,11 +106,11 @@ func ResolveCompletionWithFiles(mode, draft string, tributaries []app.TributaryS
 	if len(match) < 2 {
 		return nil
 	}
-	q := strings.ToLower(match[1])
+	q := strings.TrimSpace(match[1])
 	var items []CompletionItem
 	if mode == "main" {
 		for _, tr := range tributaries {
-			if strings.Contains(strings.ToLower(tr.ID), q) || strings.Contains(strings.ToLower(tr.Title), q) {
+			if q == "" || FuzzyMatchText(q, tr.ID+" "+tr.Title) {
 				items = append(items, CompletionItem{
 					ID:          tr.ID,
 					Label:       "@" + tr.ID,
@@ -127,7 +126,7 @@ func ResolveCompletionWithFiles(mode, draft string, tributaries []app.TributaryS
 		if f.IsDir || f.Path == "" {
 			continue
 		}
-		if q != "" && !strings.Contains(strings.ToLower(f.Path), q) && !strings.Contains(strings.ToLower(f.Name), q) {
+		if q != "" && !MatchDiffPath(f.Path, q) && !FuzzyMatchText(q, f.Name) {
 			continue
 		}
 		items = append(items, CompletionItem{

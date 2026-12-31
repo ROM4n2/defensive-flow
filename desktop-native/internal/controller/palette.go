@@ -61,17 +61,24 @@ func BuildPaletteItems(commands []app.CommandContribution, projects []app.Projec
 	return items
 }
 
-// FilterPaletteItems 严格按 when 可见性及大小写不敏感子串过滤命令面板条目。
+// FilterPaletteItems 严格按 when 可见性及统一模糊检索（sahilm/fuzzy）过滤并排序命令面板条目。
 func FilterPaletteItems(items []PaletteItem, query string, hasProject, hasSession bool) []PaletteItem {
-	q := strings.ToLower(strings.TrimSpace(query))
-	out := make([]PaletteItem, 0, len(items))
+	visible := make([]PaletteItem, 0, len(items))
+	haystacks := make([]string, 0, len(items))
 	for _, item := range items {
 		if !isPaletteItemVisible(item, hasProject, hasSession) {
 			continue
 		}
-		if q == "" || matchesPaletteQuery(item, q) {
-			out = append(out, item)
-		}
+		visible = append(visible, item)
+		haystacks = append(haystacks, item.Category+" "+item.Title+" "+item.ID+" "+item.RepoName+" "+item.Repo)
+	}
+	if strings.TrimSpace(query) == "" {
+		return visible
+	}
+	indices := FuzzyRankIndices(query, haystacks)
+	out := make([]PaletteItem, 0, len(indices))
+	for _, idx := range indices {
+		out = append(out, visible[idx])
 	}
 	return out
 }
@@ -90,9 +97,4 @@ func isPaletteItemVisible(item PaletteItem, hasProject, hasSession bool) bool {
 	default:
 		return true
 	}
-}
-
-func matchesPaletteQuery(item PaletteItem, q string) bool {
-	haystack := item.Category + " " + item.Title + " " + item.ID + " " + item.RepoName + " " + item.Repo
-	return strings.Contains(strings.ToLower(haystack), q)
 }

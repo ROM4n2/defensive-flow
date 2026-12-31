@@ -18,6 +18,7 @@ type QuoteSource string
 
 const (
 	QuoteSourceDiff     QuoteSource = "diff"
+	QuoteSourceFile     QuoteSource = "file"
 	QuoteSourceLog      QuoteSource = "log"
 	QuoteSourceVerify   QuoteSource = "verify"
 	QuoteSourceTerminal QuoteSource = "terminal"
@@ -77,6 +78,8 @@ func FormatEvidenceQuote(q EvidenceQuote) string {
 	switch q.Source {
 	case QuoteSourceDiff:
 		meta = append(meta, "Diff")
+	case QuoteSourceFile:
+		meta = append(meta, "文件")
 	case QuoteSourceLog:
 		meta = append(meta, "验收日志")
 	case QuoteSourceVerify:

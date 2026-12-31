@@ -43,7 +43,7 @@ func TestWave1MentionFileCompletionAndMessageActions(t *testing.T) {
 	}
 	st.ActiveSession.Set(sv)
 	st.SelectedRepo.Set("repo-a")
-	st.UX.MentionFiles.Set([]app.WorkspaceFileEntry{
+	st.ChatFlow.MentionFiles.Set([]app.WorkspaceFileEntry{
 		{Path: "internal/app/session.go", Name: "session.go", IsDir: false},
 	})
 
@@ -52,7 +52,7 @@ func TestWave1MentionFileCompletionAndMessageActions(t *testing.T) {
 		InspectorActions: InspectorActions{
 			OnCopyText: func(text, _ string) { copied = text },
 		},
-		UXActions: UXActions{
+		ChatFlowActions: ChatFlowActions{
 			OnMentionFileSearch: func(q string) { searched = q },
 			OnRetryMessage: func(lane, prompt string) {
 				retryLane = lane
@@ -163,7 +163,7 @@ func TestWave1ShortcutsExpandedComposerAndSidebarFilter(t *testing.T) {
 	}
 
 	// 筛选到「待处理」仅保留 s2。
-	st.UX.SidebarFilter.Set(2)
+	st.ChatFlow.SidebarFilter.Set(2)
 	tt.Frame()
 	if tt.HasText("正在运行") {
 		t.Fatal("expected working session hidden under 待处理 filter")
@@ -171,7 +171,7 @@ func TestWave1ShortcutsExpandedComposerAndSidebarFilter(t *testing.T) {
 	if !tt.HasText("待审批会话") {
 		t.Fatal("expected needs_input session visible under 待处理 filter")
 	}
-	st.UX.SidebarFilter.Set(0)
+	st.ChatFlow.SidebarFilter.Set(0)
 	tt.Frame()
 
 	// 快捷键：Ctrl+B 折叠左栏，Ctrl+\ 折叠右栏，Ctrl+N 新建对话，Ctrl+Shift+M 打开模型选择器。
@@ -200,7 +200,7 @@ func TestWave1ShortcutsExpandedComposerAndSidebarFilter(t *testing.T) {
 	if err := tt.Click("切换大输入框"); err != nil {
 		t.Fatalf("click expand composer failed: %v", err)
 	}
-	if !st.UX.ComposerExpanded.Peek() {
+	if !st.ChatFlow.ComposerExpanded.Peek() {
 		t.Fatal("expected ComposerExpanded=true after toggle")
 	}
 	st.DraftMain.Set("长提示第一行")

@@ -193,3 +193,37 @@ func extractEditorQuote(ed *editor.State, src controller.QuoteSource, label, can
 		Truncated:    startIdx > 0,
 	}
 }
+
+// extractFileEditorQuote 从只读代码/文本预览器提取选区引用（无选区时截取头部有界行数）。
+func extractFileEditorQuote(ed *editor.State, filePath, fullText string) controller.EvidenceQuote {
+	if ed != nil {
+		sel := ed.Selection()
+		if !sel.Empty() {
+			start := ed.Buffer.Pos(sel.Start())
+			end := ed.Buffer.Pos(sel.End())
+			return controller.EvidenceQuote{
+				ID:        fmt.Sprintf("file:%s:%d-%d", filePath, start.Line+1, end.Line+1),
+				Source:    controller.QuoteSourceFile,
+				Label:     filePath,
+				Path:      filePath,
+				StartLine: start.Line + 1,
+				EndLine:   end.Line + 1,
+				Snippet:   ed.SelectedText(),
+			}
+		}
+	}
+	trimmed := strings.TrimSuffix(strings.ReplaceAll(fullText, "\r\n", "\n"), "\n")
+	lines := strings.Split(trimmed, "\n")
+	endIdx := min(controller.MaxQuoteLines, len(lines))
+	head := strings.Join(lines[:endIdx], "\n")
+	return controller.EvidenceQuote{
+		ID:        fmt.Sprintf("file:%s:1-%d", filePath, endIdx),
+		Source:    controller.QuoteSourceFile,
+		Label:     filePath,
+		Path:      filePath,
+		StartLine: 1,
+		EndLine:   endIdx,
+		Snippet:   head,
+		Truncated: len(lines) > controller.MaxQuoteLines,
+	}
+}

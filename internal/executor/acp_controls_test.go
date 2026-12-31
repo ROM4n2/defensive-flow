@@ -374,3 +374,66 @@ func TestSessionPoolConcurrentEnsureAndPromptSingleFlight(t *testing.T) {
 		t.Fatalf("concurrent errors: err1=%v err2=%v", err1, err2)
 	}
 }
+
+func TestACPClientRecordTurnTelemetrySplitAndDedup(t *testing.T) {
+	c := &acpClient{}
+	c.initControls("s-tel", "fake-acp", nil)
+	c.controlsMu.Lock()
+	c.controls.ConfigOptions = []workflow.SessionConfigOption{
+		{ID: "model", Category: "model", CurrentValue: "claude-sonnet-4"},
+	}
+	c.controlsMu.Unlock()
+
+	cached := int64(200)
+	thought := int64(50)
+	// 第 1 轮：上报完整用量（含缓存）
+	c.recordTurnTelemetry(1200, 1, &acp.Usage{
+		InputTokens:      1000,
+		OutputTokens:     300,
+		CachedReadTokens: &cached,
+		ThoughtTokens:    &thought,
+		TotalTokens:      1550,
+	})
+	// 同轮次重复回调：必须幂等，不可重复累加
+	c.recordTurnTelemetry(9999, 1, &acp.Usage{
+		InputTokens:  5000,
+		OutputTokens: 5000,
+		TotalTokens:  10000,
+	})
+	s1 := c.controlsSnapshot()
+	if s1.Telemetry == nil || s1.Telemetry.Model != "claude-sonnet-4" || s1.Telemetry.Source != "acp_prompt_response" {
+		t.Fatalf("unexpected turn 1 meta: %+v", s1.Telemetry)
+	}
+	if !s1.Telemetry.CacheReported || s1.Telemetry.CumulativeTotalTokens != 1550 || s1.Telemetry.CumulativeDurationMs != 1200 || s1.Telemetry.UsageTurns != 1 {
+		t.Fatalf("duplicate turn 1 should not double-count: %+v", s1.Telemetry)
+	}
+
+	// 第 2 轮：无缓存字段上报，本轮 CacheReported=false 且不残留旧缓存值，累计正确叠加
+	c.recordTurnTelemetry(800, 2, &acp.Usage{
+		InputTokens:  400,
+		OutputTokens: 100,
+		TotalTokens:  500,
+	})
+	s2 := c.controlsSnapshot()
+	if s2.Telemetry.CacheReported || s2.Telemetry.CachedReadTokens != 0 || s2.Telemetry.ThoughtTokens != 0 {
+		t.Fatalf("turn 2 should clear unreported cache/thought fields: %+v", s2.Telemetry)
+	}
+	if s2.Telemetry.CumulativeInputTokens != 1400 || s2.Telemetry.CumulativeOutputTokens != 400 ||
+		s2.Telemetry.CumulativeCachedReadTokens != 200 || s2.Telemetry.CumulativeThoughtTokens != 50 ||
+		s2.Telemetry.CumulativeTotalTokens != 2050 || s2.Telemetry.CumulativeDurationMs != 2000 || s2.Telemetry.UsageTurns != 2 {
+		t.Fatalf("unexpected cumulative totals after turn 2: %+v", s2.Telemetry)
+	}
+
+	// 第 3 轮：仅耗时无 usage（usage == nil）
+	c.recordTurnTelemetry(500, 3, nil)
+	s3 := c.controlsSnapshot()
+	if s3.Telemetry.Source != "acp_timing_only" || s3.Telemetry.Turns != 3 || s3.Telemetry.UsageTurns != 2 {
+		t.Fatalf("unexpected timing-only turn 3: %+v", s3.Telemetry)
+	}
+	if s3.Telemetry.InputTokens != 0 || s3.Telemetry.OutputTokens != 0 || s3.Telemetry.TotalTokens != 0 || s3.Telemetry.CacheReported {
+		t.Fatalf("timing-only turn must zero per-turn tokens: %+v", s3.Telemetry)
+	}
+	if s3.Telemetry.CumulativeTotalTokens != 2050 || s3.Telemetry.CumulativeDurationMs != 2500 {
+		t.Fatalf("timing-only turn must preserve cumulative totals and add duration: %+v", s3.Telemetry)
+	}
+}

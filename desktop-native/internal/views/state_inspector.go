@@ -67,6 +67,7 @@ type InspectorState struct {
 	PendingDiscardPath *ui.Signal[string]
 	DiscardDialogOpen  *ui.Signal[bool]
 	DiffClosedFiles    *ui.Signal[map[string]bool]
+	DiffFilterQuery    *ui.Signal[string]
 	SelectedFromSHA    *ui.Signal[string]
 	SelectedToSHA      *ui.Signal[string]
 
@@ -128,6 +129,7 @@ func NewInspectorState() *InspectorState {
 		PendingDiscardPath:  ui.NewSignal(""),
 		DiscardDialogOpen:   ui.NewSignal(false),
 		DiffClosedFiles:     ui.NewSignalFunc(map[string]bool{}, nil),
+		DiffFilterQuery:     ui.NewSignal(""),
 		SelectedFromSHA:     ui.NewSignal(""),
 		SelectedToSHA:       ui.NewSignal(""),
 		Graph:               ui.NewSignalFunc[*app.GitGraphView](nil, nil),
@@ -176,6 +178,7 @@ func (is *InspectorState) ResetForRepo(repo string) {
 	is.SelectedFromSHA.Set("")
 	is.SelectedToSHA.Set("")
 	is.DiffClosedFiles.Set(map[string]bool{})
+	is.DiffFilterQuery.Set("")
 	is.PendingDiscardPath.Set("")
 	is.DiscardDialogOpen.Set(false)
 	is.DiscardingPath.Set("")

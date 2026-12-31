@@ -2,8 +2,8 @@ package views
 
 import (
 	"slices"
-	"strings"
 
+	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -81,7 +81,7 @@ func (sh *WorkbenchShell) renderModelPickerDialog() {
 			ui.Dynamic(func() {
 				snap := ctrl.Snapshot.Get()
 				cfgID := ctrl.ModelPickerConfigID.Get()
-				query := strings.ToLower(strings.TrimSpace(ctrl.ModelPickerQuery.Get()))
+				query := ctrl.ModelPickerQuery.Get()
 				favs := ctrl.FavoriteModels.Get()
 
 				var target *workflow.SessionConfigOption
@@ -97,15 +97,7 @@ func (sh *WorkbenchShell) renderModelPickerDialog() {
 				}
 
 				choices := dedupeModelChoices(target.Options)
-				var matched []workflow.ConfigOptionChoice
-				for _, c := range choices {
-					if query == "" ||
-						strings.Contains(strings.ToLower(c.Name), query) ||
-						strings.Contains(strings.ToLower(c.Value), query) ||
-						strings.Contains(strings.ToLower(c.Group), query) {
-						matched = append(matched, c)
-					}
-				}
+				matched := controller.FilterModelChoices(choices, query)
 				if len(matched) == 0 {
 					ui.Text("没有匹配的模型。").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8))
 					return

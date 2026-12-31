@@ -69,6 +69,9 @@ func (w *runtimeWiring) terminalActions() views.TerminalActions {
 		OnCancelInteractive: func(termID string) {
 			w.cancelInteractiveTerminal(termID)
 		},
+		OnStartInteractiveCommand: func(dir, rawCmd string) {
+			w.startInteractiveCommandAsync(dir, rawCmd)
+		},
 	}
 }
 

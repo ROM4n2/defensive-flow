@@ -10,7 +10,7 @@ import (
 
 func (sh *WorkbenchShell) renderDiffGitBar() {
 	insp := sh.state.Inspector
-	wb := sh.state.WaveB
+	gitOps := sh.state.GitOps
 	ui.Dynamic(func() {
 		if insp.DiffSourceMode.Get() != "working" {
 			return
@@ -26,9 +26,9 @@ func (sh *WorkbenchShell) renderDiffGitBar() {
 				staged++
 			}
 		}
-		busy := wb.GitOpBusy.Get()
+		busy := gitOps.GitOpBusy.Get()
 		submitCommit := func() {
-			msg := strings.TrimSpace(wb.CommitMessage.Peek())
+			msg := strings.TrimSpace(gitOps.CommitMessage.Peek())
 			if busy || staged == 0 || msg == "" || sh.actions.OnCommitStaged == nil {
 				return
 			}
@@ -77,7 +77,7 @@ func (sh *WorkbenchShell) renderDiffGitBar() {
 
 			if sh.actions.OnCommitStaged != nil {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-					ui.TextInput(wb.CommitMessage).
+					ui.TextInput(gitOps.CommitMessage).
 						Placeholder("输入提交说明（仅提交已暂存改动，绝不自动推送）…").
 						OnSubmit(submitCommit).
 						Label("提交说明").
@@ -85,7 +85,7 @@ func (sh *WorkbenchShell) renderDiffGitBar() {
 					ui.Button("提交").
 						Label("提交暂存改动").
 						Disabled(func() bool {
-							return busy || staged == 0 || strings.TrimSpace(wb.CommitMessage.Get()) == ""
+							return busy || staged == 0 || strings.TrimSpace(gitOps.CommitMessage.Get()) == ""
 						}).
 						OnClick(submitCommit).
 						Style(stylePrimaryBtn, s.Padding(4, 10), s.FontSize(11))

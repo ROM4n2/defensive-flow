@@ -30,12 +30,12 @@ func TestWaveAComposerQueueAndAttachmentChips(t *testing.T) {
 	st.SetMainSending("s1", true)
 	st.DraftMain.Set("补充一条约束")
 	st.Controls.Snapshot.Set(workflow.SessionControlsSnapshot{Connected: true, ImageInputSupported: false})
-	st.WaveA.SetQueueForLane("s1:main", controller.LaneQueueState{
+	st.Media.SetQueueForLane("s1:main", controller.LaneQueueState{
 		Paused:      true,
 		PauseReason: "上一轮出错",
 		Items:       []controller.QueuedPrompt{{ID: "q1", Text: "下一步跑单测"}},
 	})
-	st.WaveA.SetAttachmentsForLane("s1:main", []workflow.PromptAttachment{
+	st.Media.SetAttachmentsForLane("s1:main", []workflow.PromptAttachment{
 		{ID: "a1", Kind: workflow.AttachmentKindImage, Name: "ui.png", MimeType: "image/png", SizeBytes: 4096},
 		{ID: "a2", Kind: workflow.AttachmentKindFile, Name: "app.log", Path: "app.log", SizeBytes: 1024},
 	})
@@ -43,7 +43,7 @@ func TestWaveAComposerQueueAndAttachmentChips(t *testing.T) {
 	var enqueuedMsg, resumedLane, editedID, removedAttID string
 	var enqueuedAtts int
 	sh := NewWorkbenchShell(st, Actions{
-		WaveAActions: WaveAActions{
+		ComposerMediaActions: ComposerMediaActions{
 			OnEnqueuePrompt: func(_ string, msg, _ string, atts []workflow.PromptAttachment) {
 				enqueuedMsg = msg
 				enqueuedAtts = len(atts)

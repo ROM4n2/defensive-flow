@@ -31,26 +31,30 @@ func TestWaveBGitBarSearchPinRenameAndInteractiveLaunch(t *testing.T) {
 			{Path: "b.go", Status: "M", Staged: false, Additions: 1},
 		},
 	})
-	st.WaveB.CommitMessage.Set("feat: wave b")
-	st.WaveB.ChatSearchOpen.Set(true)
-	st.WaveB.ChatSearchQuery.Set("timeout")
-	st.WaveB.ChatSearchOnlyMatches.Set(true)
+	st.GitOps.CommitMessage.Set("feat: git ops")
+	st.ChatFlow.ChatSearchOpen.Set(true)
+	st.ChatFlow.ChatSearchQuery.Set("timeout")
+	st.ChatFlow.ChatSearchOnlyMatches.Set(true)
 	st.Terminal.Collapsed.Set(false)
-	st.WaveB.TermRunOpen.Set(true)
-	st.WaveB.TermRunCommand.Set("gh auth status")
+	st.Terminal.TermRunOpen.Set(true)
+	st.Terminal.TermRunCommand.Set("gh auth status")
 
 	var stagedPath, unstagedPath, committedMsg, launchedCmd string
 	var pinnedID string
 	var pinnedVal bool
 	sh := NewWorkbenchShell(st, Actions{
-		WaveBActions: WaveBActions{
-			OnStageFile:               func(p string) { stagedPath = p },
-			OnUnstageFile:             func(p string) { unstagedPath = p },
-			OnStageAll:                func() {},
-			OnUnstageAll:              func() {},
-			OnCommitStaged:            func(m string) { committedMsg = m },
-			OnTogglePinSession:        func(id string, pin bool) { pinnedID = id; pinnedVal = pin },
-			OnRenameSession:           func(string, string) {},
+		GitOpsActions: GitOpsActions{
+			OnStageFile:    func(p string) { stagedPath = p },
+			OnUnstageFile:  func(p string) { unstagedPath = p },
+			OnStageAll:     func() {},
+			OnUnstageAll:   func() {},
+			OnCommitStaged: func(m string) { committedMsg = m },
+		},
+		NavigationActions: NavigationActions{
+			OnTogglePinSession: func(id string, pin bool) { pinnedID = id; pinnedVal = pin },
+			OnRenameSession:    func(string, string) {},
+		},
+		TerminalActions: TerminalActions{
 			OnStartInteractiveCommand: func(_, raw string) { launchedCmd = raw },
 		},
 	})
@@ -75,7 +79,7 @@ func TestWaveBGitBarSearchPinRenameAndInteractiveLaunch(t *testing.T) {
 	tt.Click("启动受控交互命令")
 	tt.Frame()
 
-	if stagedPath != "b.go" || unstagedPath != "a.go" || committedMsg != "feat: wave b" {
+	if stagedPath != "b.go" || unstagedPath != "a.go" || committedMsg != "feat: git ops" {
 		t.Fatalf("unexpected git callbacks: stage=%q unstage=%q commit=%q", stagedPath, unstagedPath, committedMsg)
 	}
 	if pinnedID != "s1" || pinnedVal {
