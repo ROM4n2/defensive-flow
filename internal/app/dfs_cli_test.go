@@ -252,6 +252,10 @@ func TestDFSCLIJSONV1ContractAndStderrIsolation(t *testing.T) {
 				return proc.Result{Exited: true, ExitCode: 0},
 					`{"schema_version":1,"read_only":true,"status":"ok","totals":{"runs":3,"passed":3},"rates":{"reuse":0.33,"impact":null,"unit_reuse":null},"fallbacks":{},"recent":[]}`,
 					"", nil
+			case strings.HasSuffix(joined, "inspect --impact --json"):
+				return proc.Result{Exited: true, ExitCode: 0},
+					`{"schema_version":1,"read_only":true,"advisory":true,"adapter":"go","mode":"auto","decision":"fallback","baseline_source":"impact_baseline","baseline_tree":"aaa111","current_tree":"bbb222","modules":[".","desktop-native"],"changed_files_count":2,"total_testable":13,"selected_count":0,"run_count":0,"reuse_count":0,"matched_triggers":[],"fallback_reason":"env changed under ` + strings.ReplaceAll(winSample, `\`, `\\`) + `","changed_env_keys":["ANTIGRAVITY_SESSION","BAD_KEY=secret"],"removed_env_keys_count":2}`,
+					"stderr warning ignored\n", nil
 			case strings.HasSuffix(joined, "inspect --events --json"):
 				return proc.Result{Exited: true, ExitCode: 0},
 					`{"schema_version":1,"read_only":true,"max_entries":50,"count":2,"events":[{"timestamp":"2026-12-30T01:00:00Z","severity":"warn","kind":"unmatched_diff_runner","detail":"hit ` + strings.ReplaceAll(winSample, `\`, `\\`) + `"},{"timestamp":"2026-12-30T02:00:00Z","kind":"impact_fallback","detail":"seen ` + posixSample + `"}]}`,
@@ -287,6 +291,18 @@ func TestDFSCLIJSONV1ContractAndStderrIsolation(t *testing.T) {
 	if !strings.Contains(st.IssueDraft, "<host-path>") || !strings.Contains(st.IssueDraft, "<home-path>") {
 		t.Fatalf("expected redaction placeholders in draft:\n%s", st.IssueDraft)
 	}
+	if st.ImpactInspect == nil || st.ImpactInspect.Decision != "fallback" || st.ImpactInspect.Mode != "auto" || st.ImpactInspect.TotalTestable != 13 {
+		t.Fatalf("unexpected impact inspect: %+v", st.ImpactInspect)
+	}
+	if !slices.Equal(st.ImpactInspect.Modules, []string{".", "desktop-native"}) {
+		t.Fatalf("unexpected impact modules: %v", st.ImpactInspect.Modules)
+	}
+	if !slices.Equal(st.ImpactInspect.ChangedEnvKeys, []string{"ANTIGRAVITY_SESSION", "BAD_KEY"}) || st.ImpactInspect.RemovedEnvKeysCount != 2 {
+		t.Fatalf("expected sanitized env key names only, got keys=%v removed=%d", st.ImpactInspect.ChangedEnvKeys, st.ImpactInspect.RemovedEnvKeysCount)
+	}
+	if strings.Contains(st.ImpactInspect.FallbackReason, "secret") || !strings.Contains(st.ImpactInspect.FallbackReason, "<host-path>") {
+		t.Fatalf("expected redacted fallback reason, got %q", st.ImpactInspect.FallbackReason)
+	}
 }
 
 func TestDFSCLISchemaV2FailClosedWithoutTextFallback(t *testing.T) {
@@ -305,6 +321,8 @@ func TestDFSCLISchemaV2FailClosedWithoutTextFallback(t *testing.T) {
 				return proc.Result{Exited: true, ExitCode: 0}, "", "", nil
 			case strings.HasSuffix(joined, "inspect --stats --json"):
 				return proc.Result{Exited: true, ExitCode: 0}, `{"schema_version":2,"read_only":true,"status":"ok"}`, "", nil
+			case strings.HasSuffix(joined, "inspect --impact --json"):
+				return proc.Result{Exited: true, ExitCode: 0}, `{"schema_version":2,"read_only":true,"decision":"impact"}`, "", nil
 			case strings.HasSuffix(joined, "inspect --events --json"):
 				return proc.Result{Exited: true, ExitCode: 0}, `{"schema_version":2,"read_only":true,"events":[]}`, "", nil
 			default:
@@ -329,6 +347,9 @@ func TestDFSCLISchemaV2FailClosedWithoutTextFallback(t *testing.T) {
 	}
 	if st.Receipt.SchemaNotice == "" || st.SchemaNotice == "" || st.Stats != nil || len(st.Events) != 0 {
 		t.Fatalf("expected schema notice and nil stats/events, got %+v", st)
+	}
+	if st.ImpactInspect != nil || !strings.Contains(st.SchemaNotice, "inspect --impact --json") {
+		t.Fatalf("expected fail-closed impact inspect notice, got impact=%+v notice=%q", st.ImpactInspect, st.SchemaNotice)
 	}
 	if slices.ContainsFunc(calls, func(c string) bool { return strings.HasSuffix(c, " receipt") || strings.HasSuffix(c, "inspect --stats") || strings.HasSuffix(c, "inspect --events") }) {
 		t.Fatalf("legacy text fallback must not run on schema_version mismatch: %v", calls)
@@ -374,5 +395,66 @@ func TestDFSCLILegacyUnsupportedJSONFlagFallsBackToText(t *testing.T) {
 	}
 	if st.StatsRaw != "Totals: runs=1 passed=1" || st.EventCount != 1 {
 		t.Fatalf("unexpected legacy stats/events: %+v", st)
+	}
+	if st.ImpactInspect != nil {
+		t.Fatalf("expected nil impact inspect on legacy CLI, got %+v", st.ImpactInspect)
+	}
+}
+
+func TestDFSCLIExtractTomlAdvisoryHeader(t *testing.T) {
+	raw := "# Advisory proposal only: existing .dfs.toml was preserved and not modified.\n" +
+		"[tests]\ncommand = [\"go\", \"test\", \"./...\"]\n" +
+		"[BLOCK] nested projects require a reviewed whole-repository command\n" +
+		"[NEXT] review before saving\n"
+	tomlContent, notice := ExtractDFSTomlProposal(raw)
+	if strings.Contains(tomlContent, "Advisory proposal only") || strings.Contains(tomlContent, "[BLOCK]") || strings.Contains(tomlContent, "[NEXT]") {
+		t.Fatalf("notice lines leaked into toml content:\n%s", tomlContent)
+	}
+	if !strings.Contains(tomlContent, "command = [\"go\", \"test\", \"./...\"]") {
+		t.Fatalf("expected clean TOML body, got:\n%s", tomlContent)
+	}
+	for _, want := range []string{"Advisory proposal only:", "[BLOCK]", "[NEXT]"} {
+		if !strings.Contains(notice, want) {
+			t.Fatalf("expected %q in notice, got:\n%s", want, notice)
+		}
+	}
+}
+
+func TestDFSCLIPreviewTomlExistingIncludesAdvisory(t *testing.T) {
+	repo := t.TempDir()
+	existing := "[tests]\ncommand = [\"go\", \"test\", \"./...\"]\n"
+	if err := os.WriteFile(filepath.Join(repo, ".dfs.toml"), []byte(existing), 0o600); err != nil {
+		t.Fatalf("write existing .dfs.toml: %v", err)
+	}
+	runner := fakeDFSRunner{
+		handler: func(spec proc.Spec) (proc.Result, string, error) {
+			joined := strings.Join(spec.Args, " ")
+			if strings.HasSuffix(joined, "inspect --toml") {
+				return proc.Result{Exited: true, ExitCode: 1},
+					"# Advisory proposal only: existing .dfs.toml was preserved and not modified.\n[tests]\ncommand = [\"go\", \"test\", \"./...\"]\n\n[tests.cache]\nstrict_env = true\n[BLOCK] nested projects\n",
+					nil
+			}
+			return proc.Result{Exited: true, ExitCode: 1}, "unexpected: " + joined, nil
+		},
+	}
+	svc := NewServiceWithDeps(Dependencies{
+		Proc:       runner,
+		IndexStore: NewFileRunIndexStore(filepath.Join(t.TempDir(), "index.json")),
+		DiagLog:    NewFileDiagLogStore(filepath.Join(t.TempDir(), "diag.jsonl")),
+	})
+	svc.dfsLookPath = func(string) (string, error) { return "dfs-cli", nil }
+
+	prev, err := svc.PreviewDFSToml(context.Background(), repo)
+	if err != nil {
+		t.Fatalf("PreviewDFSToml failed: %v", err)
+	}
+	if !prev.AlreadyExists || prev.ExistingContent != existing || prev.ProposedContent != existing {
+		t.Fatalf("existing .dfs.toml must stay preserved as default proposal: %+v", prev)
+	}
+	if !strings.Contains(prev.AdvisoryProposal, "strict_env = true") {
+		t.Fatalf("expected advisory proposal, got %q", prev.AdvisoryProposal)
+	}
+	if !strings.Contains(prev.AdvisoryNotice, "Advisory proposal only:") || !strings.Contains(prev.AdvisoryNotice, "[BLOCK]") {
+		t.Fatalf("expected advisory notice, got %q", prev.AdvisoryNotice)
 	}
 }

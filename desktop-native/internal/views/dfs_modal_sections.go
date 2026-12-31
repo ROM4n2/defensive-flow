@@ -48,6 +48,59 @@ func (sh *WorkbenchShell) renderDFSReceiptDetails(st *app.DFSRepoStatus) {
 	}
 }
 
+func dfsImpactDecisionBadgeStyle(decision string) (label string, bg, fg s.Color) {
+	switch decision {
+	case "reuse_full":
+		return "全量缓存可复用", Semantic.SuccessSoft, Semantic.Success
+	case "impact":
+		return "影响选择", Semantic.AccentSoft, Semantic.Accent
+	case "fallback":
+		return "回退全量", Semantic.WarningSoft, Semantic.WarningText
+	default:
+		return "未知", Semantic.SubtleBg, s.Palette.TextMuted
+	}
+}
+
+func (sh *WorkbenchShell) renderDFSImpactInspectCard(st *app.DFSRepoStatus) {
+	if st == nil || st.ImpactInspect == nil {
+		return
+	}
+	imp := st.ImpactInspect
+	ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(12), s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Wrap(true), s.Gap(6)).Children(func() {
+			ui.Text("影响选择与缓存诊断").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+			label, bg, fg := dfsImpactDecisionBadgeStyle(imp.Decision)
+			ui.Badge(label).Style(s.Background(bg), s.TextColor(fg))
+		})
+		mode := imp.Mode
+		if mode == "" {
+			mode = "unknown"
+		}
+		mods := strings.Join(imp.Modules, ", ")
+		if mods == "" {
+			mods = "-"
+		}
+		summary := fmt.Sprintf("模式 %s · 模块 %s · 改动 %d 文件 · 选中 %d/%d（执行 %d / 复用 %d）",
+			mode, mods, imp.ChangedFilesCount, imp.SelectedCount, imp.TotalTestable, imp.RunCount, imp.ReuseCount)
+		ui.Text(summary).Style(s.FontSize(11), s.TextColor(s.Palette.Text))
+		if imp.FallbackReason != "" {
+			ui.Text("回退原因：" + imp.FallbackReason).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.MaxLines(3))
+		}
+		if len(imp.ChangedEnvKeys) > 0 || imp.RemovedEnvKeysCount > 0 {
+			var parts []string
+			if len(imp.ChangedEnvKeys) > 0 {
+				parts = append(parts, "变化环境键（仅键名）："+strings.Join(imp.ChangedEnvKeys, ", "))
+			}
+			if imp.RemovedEnvKeysCount > 0 {
+				parts = append(parts, fmt.Sprintf("移除 %d 个", imp.RemovedEnvKeysCount))
+			}
+			ui.Text(strings.Join(parts, " · ")).Style(s.FontSize(10), s.TextColor(Semantic.WarningText), s.MaxLines(3))
+			ui.Text("建议在 .dfs.toml 中启用 [tests.cache] strict_env = true 以稳定跨会话缓存。").
+				Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+		}
+	})
+}
+
 func (sh *WorkbenchShell) renderDFSDiagnosticsCard(st *app.DFSRepoStatus) {
 	if st == nil || (st.Stats == nil && st.StatsRaw == "" && len(st.Events) == 0 && st.EventsRaw == "") {
 		return

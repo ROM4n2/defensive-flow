@@ -13,6 +13,7 @@ type DFSActions struct {
 	OnWriteDFSToml      func(content string, overwrite bool)
 	OnCopyDFSMarkdown   func(md string)
 	OnCopyDFSIssueDraft func(draft string)
+	OnCopyDFSAdvisory   func(content string)
 }
 
 // DFSState 持有当前仓库的 dfs-cli 回执观测、诊断与 .dfs.toml 预览状态。
@@ -25,9 +26,11 @@ type DFSState struct {
 	LastResult        *ui.Signal[*app.DFSCommandResult]
 	Error             *ui.Signal[string]
 	TomlPreviewOpen   *ui.Signal[bool]
-	TomlDraft         *ui.Signal[string]
-	TomlNotice        *ui.Signal[string]
-	TomlAlreadyExists *ui.Signal[bool]
+	TomlDraft          *ui.Signal[string]
+	TomlNotice         *ui.Signal[string]
+	TomlAdvisory       *ui.Signal[string]
+	TomlAdvisoryNotice *ui.Signal[string]
+	TomlAlreadyExists  *ui.Signal[bool]
 	TomlLoading       *ui.Signal[bool]
 	TomlSaving        *ui.Signal[bool]
 }
@@ -43,9 +46,11 @@ func NewDFSState() *DFSState {
 		LastResult:        ui.NewSignalFunc[*app.DFSCommandResult](nil, nil),
 		Error:             ui.NewSignal(""),
 		TomlPreviewOpen:   ui.NewSignal(false),
-		TomlDraft:         ui.NewSignal(""),
-		TomlNotice:        ui.NewSignal(""),
-		TomlAlreadyExists: ui.NewSignal(false),
+		TomlDraft:          ui.NewSignal(""),
+		TomlNotice:         ui.NewSignal(""),
+		TomlAdvisory:       ui.NewSignal(""),
+		TomlAdvisoryNotice: ui.NewSignal(""),
+		TomlAlreadyExists:  ui.NewSignal(false),
 		TomlLoading:       ui.NewSignal(false),
 		TomlSaving:        ui.NewSignal(false),
 	}
@@ -65,6 +70,8 @@ func (d *DFSState) ResetForRepo(repo string) {
 	d.TomlPreviewOpen.Set(false)
 	d.TomlDraft.Set("")
 	d.TomlNotice.Set("")
+	d.TomlAdvisory.Set("")
+	d.TomlAdvisoryNotice.Set("")
 	d.TomlAlreadyExists.Set(false)
 	d.TomlLoading.Set(false)
 	d.TomlSaving.Set(false)

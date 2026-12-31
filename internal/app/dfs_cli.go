@@ -50,19 +50,20 @@ type DFSReceiptSummary struct {
 
 // DFSRepoStatus 描述目标仓库的 dfs-cli 可用性、配置存在性、回执与只读诊断信息。
 type DFSRepoStatus struct {
-	Repo         string            `json:"repo"`
-	Installed    bool              `json:"installed"`
-	Version      string            `json:"version,omitempty"`
-	HasConfig    bool              `json:"has_config"`
-	Receipt      DFSReceiptSummary `json:"receipt"`
-	Stats        *DFSStatsSummary  `json:"stats,omitempty"`
-	StatsRaw     string            `json:"stats_raw,omitempty"`
-	Events       []DFSEventSummary `json:"events,omitempty"`
-	EventsRaw    string            `json:"events_raw,omitempty"`
-	EventCount   int               `json:"event_count"`
-	Anomalies    []string          `json:"anomalies,omitempty"`
-	SchemaNotice string            `json:"schema_notice,omitempty"`
-	IssueDraft   string            `json:"issue_draft,omitempty"`
+	Repo          string                   `json:"repo"`
+	Installed     bool                     `json:"installed"`
+	Version       string                   `json:"version,omitempty"`
+	HasConfig     bool                     `json:"has_config"`
+	Receipt       DFSReceiptSummary        `json:"receipt"`
+	ImpactInspect *DFSImpactInspectSummary `json:"impact_inspect,omitempty"`
+	Stats         *DFSStatsSummary         `json:"stats,omitempty"`
+	StatsRaw      string                   `json:"stats_raw,omitempty"`
+	Events        []DFSEventSummary        `json:"events,omitempty"`
+	EventsRaw     string                   `json:"events_raw,omitempty"`
+	EventCount    int                      `json:"event_count"`
+	Anomalies     []string                 `json:"anomalies,omitempty"`
+	SchemaNotice  string                   `json:"schema_notice,omitempty"`
+	IssueDraft    string                   `json:"issue_draft,omitempty"`
 }
 
 // RunDFSCommandRequest 定义受白名单约束的 dfs-cli 执行请求。
@@ -83,11 +84,13 @@ type DFSCommandResult struct {
 
 // PreviewDFSTomlResult 返回目标仓库的 .dfs.toml 现状与初始化提案。
 type PreviewDFSTomlResult struct {
-	Repo            string `json:"repo"`
-	AlreadyExists   bool   `json:"already_exists"`
-	ExistingContent string `json:"existing_content,omitempty"`
-	ProposedContent string `json:"proposed_content"`
-	Notice          string `json:"notice,omitempty"`
+	Repo             string `json:"repo"`
+	AlreadyExists    bool   `json:"already_exists"`
+	ExistingContent  string `json:"existing_content,omitempty"`
+	ProposedContent  string `json:"proposed_content"`
+	Notice           string `json:"notice,omitempty"`
+	AdvisoryProposal string `json:"advisory_proposal,omitempty"`
+	AdvisoryNotice   string `json:"advisory_notice,omitempty"`
 }
 
 // WriteDFSTomlRequest 定义经用户显式确认后的 .dfs.toml 原子写入请求。
@@ -214,6 +217,14 @@ func BuildSanitizedDFSIssueDraft(version string, anomalies []string) string {
 
 // ExtractDFSTomlProposal 分离 `dfs-cli inspect --toml` 输出中的提示行与可落盘 TOML 内容。
 func ExtractDFSTomlProposal(raw string) (tomlContent, notice string) {
+	tomlContent, notice, hasProposal := extractDFSTomlProposalWithFlag(raw)
+	if !hasProposal {
+		tomlContent = "# .dfs.toml（初始化模板，请按仓库实际测试命令调整）\n[tests]\n# command = [\"go\", \"test\", \"./...\"]\n"
+	}
+	return tomlContent, notice
+}
+
+func extractDFSTomlProposalWithFlag(raw string) (tomlContent, notice string, hasProposal bool) {
 	var tomlLines, noticeLines []string
 	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
 		t := strings.TrimSpace(line)
@@ -221,14 +232,15 @@ func ExtractDFSTomlProposal(raw string) (tomlContent, notice string) {
 			noticeLines = append(noticeLines, t)
 			continue
 		}
+		if strings.HasPrefix(t, "# Advisory proposal only:") {
+			noticeLines = append(noticeLines, strings.TrimSpace(strings.TrimPrefix(t, "#")))
+			continue
+		}
 		tomlLines = append(tomlLines, line)
 	}
 	tomlContent = strings.TrimSpace(strings.Join(tomlLines, "\n"))
 	notice = strings.TrimSpace(strings.Join(noticeLines, "\n"))
-	if tomlContent == "" {
-		tomlContent = "# .dfs.toml（初始化模板，请按仓库实际测试命令调整）\n[tests]\n# command = [\"go\", \"test\", \"./...\"]\n"
-	}
-	return tomlContent, notice
+	return tomlContent, notice, tomlContent != ""
 }
 
 func (s *Service) lookupDFSCLI() (string, bool) {
@@ -290,6 +302,11 @@ func (s *Service) InspectDFSStatus(ctx context.Context, repo string) (DFSRepoSta
 	var notices []string
 	if status.Receipt.SchemaNotice != "" {
 		notices = append(notices, status.Receipt.SchemaNotice)
+	}
+	impactSum, impactNotice := s.inspectDFSImpact(ctx, bin, repoRoot)
+	status.ImpactInspect = impactSum
+	if impactNotice != "" {
+		notices = append(notices, impactNotice)
 	}
 	statsSum, statsRaw, statsNotice := s.inspectDFSStats(ctx, bin, repoRoot)
 	status.Stats = statsSum
@@ -370,13 +387,24 @@ func (s *Service) PreviewDFSToml(ctx context.Context, repo string) (PreviewDFSTo
 			return PreviewDFSTomlResult{}, appErr("evidence", "读取现有 .dfs.toml 失败", err.Error(), target, false)
 		}
 		existing := string(raw)
-		return PreviewDFSTomlResult{
+		res := PreviewDFSTomlResult{
 			Repo:            repoRoot,
 			AlreadyExists:   true,
 			ExistingContent: existing,
 			ProposedContent: existing,
 			Notice:          "仓库已存在 .dfs.toml；默认保留原文件，仅在确认覆盖时写回。",
-		}, nil
+		}
+		if bin, ok := s.lookupDFSCLI(); ok {
+			_, out, _ := s.runDFSQuick(ctx, bin, repoRoot, []string{"-C", repoRoot, "inspect", "--toml"}, dfsReadOnlyTimeout)
+			if strings.TrimSpace(out) != "" {
+				advToml, advNotice, hasProposal := extractDFSTomlProposalWithFlag(out)
+				if hasProposal && strings.TrimSpace(advToml) != strings.TrimSpace(existing) {
+					res.AdvisoryProposal = advToml
+					res.AdvisoryNotice = advNotice
+				}
+			}
+		}
+		return res, nil
 	}
 	if bin, ok := s.lookupDFSCLI(); ok {
 		_, out, _ := s.runDFSQuick(ctx, bin, repoRoot, []string{"-C", repoRoot, "inspect", "--toml"}, dfsReadOnlyTimeout)

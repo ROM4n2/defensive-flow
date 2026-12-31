@@ -1,2 +1,6 @@
 [tests]
 command = ["go", "test", "./..."]
+
+[tests.cache]
+strict_env = true
+max_full_entries = 16
