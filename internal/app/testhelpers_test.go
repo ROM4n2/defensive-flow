@@ -37,6 +37,9 @@ func runParallel(t *testing.T) {
 }
 
 func TestMain(m *testing.M) {
+	if os.Getenv("DFS_INTERACTIVE_HELPER") == "1" {
+		os.Exit(m.Run())
+	}
 	tempRoot, err := os.MkdirTemp("", "dfs-flow-app-test-*")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "create test temp root: %v\n", err)

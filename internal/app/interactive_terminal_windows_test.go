@@ -3,37 +3,60 @@
 package app
 
 import (
-	"bytes"
+	"bufio"
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/ROM4n2/defensive-flow/internal/proc"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
-func buildInteractiveFixture(t *testing.T) string {
-	t.Helper()
-	bin := filepath.Join(t.TempDir(), "interactivefixture.exe")
-	var diag bytes.Buffer
-	res, err := proc.NewOSRunner().Run(t.Context(), proc.Spec{
-		Path:           "go",
-		Args:           []string{"build", "-o", bin, "./testdata/interactivefixture"},
-		Stderr:         &diag,
-		CeilingTimeout: time.Minute,
-	})
-	if err != nil || res.ExitCode != 0 {
-		t.Fatalf("build interactivefixture failed: res=%+v err=%v\n%s", res, err, diag.String())
+func TestInteractiveFixtureHelper(t *testing.T) {
+	if os.Getenv("DFS_INTERACTIVE_HELPER") != "1" {
+		return
 	}
-	return bin
+	token := os.Getenv("DFS_INTERACTIVE_TOKEN")
+	if token == "" {
+		token = "default-token"
+	}
+	pid := os.Getpid()
+	fmt.Printf("STARTUP_TOKEN=%s PID=%d\r\n", token, pid)
+	fmt.Printf("STEP1_DONE\r\n")
+	fmt.Printf("WAITING_FOR_HUMAN: type continue\r\n")
+
+	sc := bufio.NewScanner(os.Stdin)
+	if !sc.Scan() {
+		fmt.Printf("ABORTED_EOF PID=%d\r\n", pid)
+		os.Exit(2)
+	}
+	if strings.TrimSpace(sc.Text()) != "continue" {
+		fmt.Printf("UNEXPECTED_HUMAN_INPUT PID=%d\r\n", pid)
+		os.Exit(3)
+	}
+	fmt.Printf("HUMAN_ACK PID=%d\r\n", pid)
+	fmt.Printf("STEP2_WAITING_AGENT\r\n")
+
+	if !sc.Scan() {
+		fmt.Printf("ABORTED_EOF_STEP2 PID=%d\r\n", pid)
+		os.Exit(4)
+	}
+	if strings.TrimSpace(sc.Text()) != "agent-go" {
+		fmt.Printf("UNEXPECTED_AGENT_INPUT=%s PID=%d\r\n", strings.TrimSpace(sc.Text()), pid)
+		os.Exit(5)
+	}
+	fmt.Printf("RESUMED_OK PID=%d STARTUP_COUNT=1\r\n", pid)
+	os.Exit(0)
 }
 
 func TestInteractiveTerminalWindowsSameProcessAndBounds(t *testing.T) {
-	bin := buildInteractiveFixture(t)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	helperCmd := []string{exe, "-test.run=^TestInteractiveFixtureHelper$"}
 	svc := NewService()
 	defer svc.CloseSessions(t.Context())
 
@@ -44,11 +67,11 @@ func TestInteractiveTerminalWindowsSameProcessAndBounds(t *testing.T) {
 		TributaryID:      "t-win",
 		TaskTitle:        "FLOW-C2 Windows 同进程夹具",
 		WorktreeDir:      t.TempDir(),
-		Command:          []string{bin},
-		Env:              append(os.Environ(), "DFS_INTERACTIVE_TOKEN="+token),
+		Command:          helperCmd,
+		Env:              append(os.Environ(), "DFS_INTERACTIVE_HELPER=1", "DFS_INTERACTIVE_TOKEN="+token),
 		WaitPromptMarker: "WAITING_FOR_HUMAN",
 		WaitReason:       "请输入 continue 完成人工步骤",
-		IdleTimeout:      1000 * time.Millisecond,
+		IdleTimeout:      1500 * time.Millisecond,
 		HumanWaitTimeout: 10 * time.Second,
 		CeilingTimeout:   15 * time.Second,
 	})
@@ -74,8 +97,8 @@ func TestInteractiveTerminalWindowsSameProcessAndBounds(t *testing.T) {
 		t.Fatalf("expected awaiting_human, got %+v output=%q", cur, out)
 	}
 
-	// 停在等待人工态超过 IdleTimeout（1000ms），不得误杀为超时。
-	time.Sleep(1250 * time.Millisecond)
+	// 停在等待人工态超过 IdleTimeout（1500ms），不得误杀为超时。
+	time.Sleep(1800 * time.Millisecond)
 	cur, _ = svc.InspectInteractiveTerminal(snap.ID)
 	if cur.Phase != workflow.InteractivePhaseAwaitingHuman || cur.PID != pid {
 		t.Fatalf("expected still awaiting_human with same PID=%d, got %+v", pid, cur)
@@ -122,7 +145,8 @@ func TestInteractiveTerminalWindowsSameProcessAndBounds(t *testing.T) {
 	// 2. 人工等待超时必须终止进程且不误报成功。
 	tSnap, err := svc.StartInteractiveCommand(t.Context(), StartInteractiveCommandRequest{
 		WorktreeDir:      t.TempDir(),
-		Command:          []string{bin},
+		Command:          helperCmd,
+		Env:              append(os.Environ(), "DFS_INTERACTIVE_HELPER=1"),
 		InitialOwner:     workflow.TerminalOwnerHuman,
 		HumanWaitTimeout: 250 * time.Millisecond,
 		CeilingTimeout:   5 * time.Second,
@@ -138,7 +162,8 @@ func TestInteractiveTerminalWindowsSameProcessAndBounds(t *testing.T) {
 	// 3. 显式取消必须终止进程且不误报成功。
 	cSnap, err := svc.StartInteractiveCommand(t.Context(), StartInteractiveCommandRequest{
 		WorktreeDir:    t.TempDir(),
-		Command:        []string{bin},
+		Command:        helperCmd,
+		Env:            append(os.Environ(), "DFS_INTERACTIVE_HELPER=1"),
 		InitialOwner:   workflow.TerminalOwnerHuman,
 		CeilingTimeout: 5 * time.Second,
 	})
