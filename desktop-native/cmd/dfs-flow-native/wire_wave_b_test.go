@@ -132,14 +132,17 @@ func TestWireWaveBGitOpsFocusDebounceLayoutMetaAndInteractiveLaunch(t *testing.T
 	waitWaveA(t, uiMu, "wave B async actions", func() bool {
 		fb.mu.Lock()
 		defer fb.mu.Unlock()
-		return len(fb.stageCalls) == 1 && len(fb.unstageCalls) == 1 && len(fb.commitMsgs) == 1 && len(fb.metaReqs) == 1 && len(st.Terminal.Tabs.Peek()) == 1
+		return len(fb.stageCalls) == 1 && len(fb.unstageCalls) == 1 && len(fb.commitMsgs) == 1 && len(fb.metaReqs) == 1 && len(st.Terminal.Tabs.Peek()) == 1 && fb.wtReads.Load() >= 3
 	})
 
 	// 聚焦刷新在 2s 冷却内只触发一次。
 	before := fb.wtReads.Load()
 	w.refreshActiveRepoOnFocus()
 	w.refreshActiveRepoOnFocus()
-	time.Sleep(30 * time.Millisecond)
+	waitWaveA(t, uiMu, "focus refresh read", func() bool {
+		return fb.wtReads.Load() >= before+1
+	})
+	time.Sleep(20 * time.Millisecond)
 	if delta := fb.wtReads.Load() - before; delta != 1 {
 		t.Fatalf("expected focus refresh debounced to 1 read, got %d", delta)
 	}
