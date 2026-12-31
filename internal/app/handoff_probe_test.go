@@ -82,6 +82,7 @@ func (p *handoffProbe) Run(ctx context.Context, s proc.Spec) (proc.Result, error
 }
 
 func TestHandoffStartupProbe(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	bin := filepath.Join(t.TempDir(), "probe.exe")
 	var diag bytes.Buffer
@@ -90,6 +91,7 @@ func TestHandoffStartupProbe(t *testing.T) {
 	}
 	for _, mode := range []string{"retry", "silent", "no-ready", "open-retry"} {
 		t.Run(mode, func(t *testing.T) {
+			runParallel(t)
 			repo, sha := makeGitRepoFixture(t)
 			out := t.TempDir()
 			task := workflow.Task{BaseSHA: sha, Brief: "读取 hello.txt", Acceptance: "hello"}

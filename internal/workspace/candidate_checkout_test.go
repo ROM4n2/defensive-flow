@@ -9,6 +9,7 @@ import (
 )
 
 func TestCandidateCheckoutRejectsInvalidOrMissingCommit(t *testing.T) {
+	runParallel(t)
 	repo, _, task := fixtureRepo(t, nil)
 	m := NewGitManager(nil)
 	for _, bad := range []string{"", task.BaseSHA[:8], strings.Repeat("0", 40)} {
@@ -24,6 +25,7 @@ func TestCandidateCheckoutRejectsInvalidOrMissingCommit(t *testing.T) {
 }
 
 func TestCandidateCheckoutCleansUpAfterVerificationFailure(t *testing.T) {
+	runParallel(t)
 	repo, _, task := fixtureRepo(t, nil)
 	m := NewGitManager(nil)
 	var checkoutDir string

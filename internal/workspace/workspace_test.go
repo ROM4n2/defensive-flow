@@ -48,22 +48,9 @@ func gitTest(t *testing.T, dir string, args ...string) string {
 func fixtureRepo(t *testing.T, scope []string) (repo, out string, task workflow.Task) {
 	t.Helper()
 	root := t.TempDir()
-	t.Setenv("USERPROFILE", root)
-	t.Setenv("HOME", root)
 	repo = filepath.Join(root, "repo")
-	must(t, os.Mkdir(repo, 0o700))
-	g := func(args ...string) string { return gitTest(t, repo, args...) }
-	g("init", "-b", "main")
-	g("config", "user.email", "test@example.org")
-	g("config", "user.name", "Workspace")
-	put(t, repo, "README.md", "# Demo\n")
-	put(t, repo, ".gitignore", "junk\n")
-	put(t, repo, "src/app.ts", "export const v = 0;\n")
-	put(t, repo, "src/old.ts", "export const old = true;\n")
-	put(t, repo, "docs/guide.md", "guide\n")
-	g("add", ".")
-	g("commit", "-m", "base")
-	base := g("rev-parse", "HEAD")
+	must(t, copyDirTree(templateFixtureRepoDir, repo))
+	base := templateFixtureHeadSHA
 
 	out = filepath.Join(root, "out")
 	must(t, os.Mkdir(out, 0o700))
@@ -90,6 +77,7 @@ func fixtureRepo(t *testing.T, scope []string) (repo, out string, task workflow.
 }
 
 func TestInspectGenericRepoWithoutGoMod(t *testing.T) {
+	runParallel(t)
 	mgr := NewGitManager(nil)
 	repo, _, task := fixtureRepo(t, nil)
 
@@ -104,10 +92,12 @@ func TestInspectGenericRepoWithoutGoMod(t *testing.T) {
 }
 
 func TestMultiFileCommitWithAndWithoutScope(t *testing.T) {
+	t.Parallel()
 	mgr := NewGitManager(nil)
 	ctx := t.Context()
 
 	t.Run("no_scope_allows_add_modify_delete", func(t *testing.T) {
+		runParallel(t)
 		repo, out, task := fixtureRepo(t, nil)
 		sess, err := mgr.Prepare(ctx, repo, out, "mf-open", task)
 		must(t, err)
@@ -151,6 +141,7 @@ func TestMultiFileCommitWithAndWithoutScope(t *testing.T) {
 	})
 
 	t.Run("scope_allows_matching_and_rejects_outside", func(t *testing.T) {
+		runParallel(t)
 		repo, out, task := fixtureRepo(t, []string{"src"})
 		sess, err := mgr.Prepare(ctx, repo, out, "mf-scope", task)
 		must(t, err)
@@ -172,13 +163,12 @@ func TestMultiFileCommitWithAndWithoutScope(t *testing.T) {
 	})
 
 	t.Run("rejects_agent_self_commit_head_drift", func(t *testing.T) {
+		runParallel(t)
 		repo, out, task := fixtureRepo(t, nil)
 		sess, err := mgr.Prepare(ctx, repo, out, "mf-drift", task)
 		must(t, err)
 
 		put(t, sess.BuilderDir(), "src/app.ts", "export const v = 99;\n")
-		gitTest(t, sess.BuilderDir(), "config", "user.email", "agent@example.org")
-		gitTest(t, sess.BuilderDir(), "config", "user.name", "Agent")
 		gitTest(t, sess.BuilderDir(), "add", "src/app.ts")
 		gitTest(t, sess.BuilderDir(), "commit", "-m", "rogue self commit")
 
@@ -201,6 +191,7 @@ func TestCommitRejectsForbiddenGitEnv(t *testing.T) {
 }
 
 func TestEquivalentDirectorySpelling(t *testing.T) {
+	runParallel(t)
 	mgr := NewGitManager(nil)
 	repo, out, task := fixtureRepo(t, nil)
 	ctx := t.Context()
@@ -219,15 +210,11 @@ func TestEquivalentDirectorySpelling(t *testing.T) {
 }
 
 func TestReadCommitDiffAllModes(t *testing.T) {
+	runParallel(t)
 	mgr := NewGitManager(nil)
 	ctx := t.Context()
-	root := t.TempDir()
-	repo := filepath.Join(root, "repo")
-	must(t, os.Mkdir(repo, 0o700))
+	repo := copyEmptyGitRepo(t)
 	g := func(args ...string) string { return gitTest(t, repo, args...) }
-	g("init", "-b", "main")
-	g("config", "user.email", "test@example.org")
-	g("config", "user.name", "Diff")
 
 	put(t, repo, "a.go", "package p\nfunc A() int { return 0 }\n")
 	put(t, repo, "note.txt", "line1\nline2\nline3\nline4\nline5\nline6\n")
@@ -286,14 +273,10 @@ func TestReadCommitDiffAllModes(t *testing.T) {
 }
 
 func TestReadCommitGraphBranchesAndLimit(t *testing.T) {
+	runParallel(t)
 	ctx := t.Context()
-	root := t.TempDir()
-	repo := filepath.Join(root, "repo")
-	must(t, os.Mkdir(repo, 0o700))
+	repo := copyEmptyGitRepo(t)
 	g := func(args ...string) string { return gitTest(t, repo, args...) }
-	g("init", "-b", "main")
-	g("config", "user.email", "test@example.org")
-	g("config", "user.name", "Graph")
 	put(t, repo, "base.txt", "base\n")
 	g("add", "base.txt")
 	g("commit", "-m", "chore: base")
@@ -340,14 +323,10 @@ func TestReadCommitGraphBranchesAndLimit(t *testing.T) {
 }
 
 func TestReadCommitDetailBodyFilesAndPatch(t *testing.T) {
+	runParallel(t)
 	ctx := t.Context()
-	root := t.TempDir()
-	repo := filepath.Join(root, "repo")
-	must(t, os.Mkdir(repo, 0o700))
+	repo := copyEmptyGitRepo(t)
 	g := func(args ...string) string { return gitTest(t, repo, args...) }
-	g("init", "-b", "main")
-	g("config", "user.email", "test@example.org")
-	g("config", "user.name", "Detail")
 	put(t, repo, "hello.txt", "line1\nline2\n")
 	g("add", "hello.txt")
 	g("commit", "-m", "feat: add hello\n\nSecond paragraph body\nwith detail.")

@@ -2,31 +2,12 @@ package app
 
 import (
 	"context"
-	"os/exec"
 	"testing"
 	"time"
 
 	"github.com/ROM4n2/defensive-flow/internal/executor"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
-
-func initControlsTestRepo(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	for _, args := range [][]string{
-		{"init", "-b", "main"},
-		{"config", "user.email", "test@example.com"},
-		{"config", "user.name", "Test"},
-		{"commit", "--allow-empty", "-m", "init"},
-	} {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v failed: %v\n%s", args, err, out)
-		}
-	}
-	return dir
-}
 
 type fakeControlsSessionRT struct {
 	ensureCalls int
@@ -100,7 +81,8 @@ func (f *fakeControlsSessionRT) SetSessionMode(_ context.Context, _ string, mode
 }
 
 func TestWarmSubscribeAndSwitchSessionControls(t *testing.T) {
-	repo := initControlsTestRepo(t)
+	runParallel(t)
+	repo, _ := makeGitRepoFixture(t)
 	rt := &fakeControlsSessionRT{}
 	reg := executor.NewProfileRegistry(executor.AgentProfile{
 		ID:       "acp-test",

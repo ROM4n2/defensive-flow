@@ -47,15 +47,12 @@ func (m *GitManager) CheckoutDetached(ctx context.Context, repo, worktreesRoot, 
 	if overlap(source, root) {
 		return DetachedCheckout{}, fmt.Errorf("overlapping paths")
 	}
-	if _, err := m.git(ctx, source, "rev-parse", "--verify", candidateSHA+"^{commit}"); err != nil {
-		return DetachedCheckout{}, err
-	}
-	revInfo, err := m.git(ctx, source, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	revInfo, err := m.git(ctx, source, "rev-parse", "--path-format=absolute", "--git-common-dir", "--verify", candidateSHA+"^{commit}")
 	if err != nil {
 		return DetachedCheckout{}, err
 	}
 	commonFields := revParseLines(revInfo)
-	if len(commonFields) != 1 || commonFields[0] == "" {
+	if len(commonFields) != 2 || commonFields[0] == "" {
 		return DetachedCheckout{}, fmt.Errorf("missing git common directory")
 	}
 	common := commonFields[0]

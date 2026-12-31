@@ -130,23 +130,34 @@ func (m *GitManager) isAncestor(ctx context.Context, dir, ancestor, descendant s
 	return false, fmt.Errorf("git merge-base: exit %d", res.ExitCode)
 }
 
-func (m *GitManager) matchUniqueTrailer(ctx context.Context, dir, headSHA, key, want string) (bool, error) {
+func uniqueTrailerMatch(raw, want string) bool {
 	if strings.TrimSpace(want) == "" {
-		return false, nil
-	}
-	format := fmt.Sprintf("%%(trailers:key=%s,valueonly)", key)
-	out, err := m.git(ctx, dir, "log", "-1", "--format="+format, headSHA)
-	if err != nil {
-		return false, err
+		return false
 	}
 	var vals []string
-	for _, line := range strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n") {
+	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
 		v := strings.TrimSpace(line)
 		if v != "" {
 			vals = append(vals, v)
 		}
 	}
-	return len(vals) == 1 && vals[0] == want, nil
+	return len(vals) == 1 && vals[0] == want
+}
+
+func (m *GitManager) matchUniqueTrailers(ctx context.Context, dir, headSHA, keyA, wantA, keyB, wantB string) (bool, bool, error) {
+	if strings.TrimSpace(wantA) == "" && strings.TrimSpace(wantB) == "" {
+		return false, false, nil
+	}
+	format := fmt.Sprintf("%%(trailers:key=%s,valueonly)%%x00%%(trailers:key=%s,valueonly)", keyA, keyB)
+	out, err := m.git(ctx, dir, "log", "-1", "--format="+format, headSHA)
+	if err != nil {
+		return false, false, err
+	}
+	partA, partB, ok := strings.Cut(out, "\x00")
+	if !ok {
+		return false, false, fmt.Errorf("unexpected trailer probe output")
+	}
+	return uniqueTrailerMatch(partA, wantA), uniqueTrailerMatch(partB, wantB), nil
 }
 
 // InspectWorktreeOwnership 对指定隔离 Worktree 执行纯只读 Git 归属核对，绝不改动任何文件或 Git 状态。
@@ -212,18 +223,18 @@ func (m *GitManager) InspectWorktreeOwnership(ctx context.Context, req Ownership
 	own.Clean = len(dirty) == 0
 
 	if shaPattern.MatchString(req.StartSHA) && shaPattern.MatchString(own.HeadSHA) {
-		anc, aErr := m.isAncestor(ctx, wtDir, req.StartSHA, own.HeadSHA)
-		if aErr != nil {
-			return own, aErr
+		if req.StartSHA == own.HeadSHA {
+			own.StartIsAncestor = true
+		} else {
+			anc, aErr := m.isAncestor(ctx, wtDir, req.StartSHA, own.HeadSHA)
+			if aErr != nil {
+				return own, aErr
+			}
+			own.StartIsAncestor = anc
 		}
-		own.StartIsAncestor = anc
 	}
 	if own.HeadSHA != "" && own.HeadSHA != req.StartSHA && shaPattern.MatchString(own.HeadSHA) {
-		attOK, tErr := m.matchUniqueTrailer(ctx, wtDir, own.HeadSHA, TrailerAttemptID, req.AttemptID)
-		if tErr != nil {
-			return own, tErr
-		}
-		tribOK, tErr := m.matchUniqueTrailer(ctx, wtDir, own.HeadSHA, TrailerTributaryID, req.TributaryID)
+		attOK, tribOK, tErr := m.matchUniqueTrailers(ctx, wtDir, own.HeadSHA, TrailerAttemptID, req.AttemptID, TrailerTributaryID, req.TributaryID)
 		if tErr != nil {
 			return own, tErr
 		}

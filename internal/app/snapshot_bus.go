@@ -254,19 +254,33 @@ func (s *Service) RecordTributaryLifecycle(sessionID, tribID string, ev workflow
 	return true
 }
 
+func (s *Service) hasStateSubscribers(sessionID string) bool {
+	if s == nil || s.stateBus == nil {
+		return false
+	}
+	s.stateBus.mu.Lock()
+	n := len(s.stateBus.subs[sessionID])
+	s.stateBus.mu.Unlock()
+	return n > 0
+}
+
 func (s *Service) publishSessionDelta(sessionID, tribID string, kind workflow.StateDeltaKind) {
-	if s == nil || s.stateBus == nil || !validSessionID(strings.TrimSpace(sessionID)) {
+	sid := strings.TrimSpace(sessionID)
+	if s == nil || s.stateBus == nil || !validSessionID(sid) {
 		return
 	}
-	ver := s.nextStateVersion(sessionID)
+	ver := s.nextStateVersion(sid)
+	if !s.hasStateSubscribers(sid) {
+		return
+	}
 	ev := workflow.StateDeltaEvent{
-		SessionID:    strings.TrimSpace(sessionID),
+		SessionID:    sid,
 		StateVersion: ver,
 		Kind:         kind,
 		TributaryID:  strings.TrimSpace(tribID),
 		Timestamp:    s.now(),
 	}
-	if snap, err := s.GetSessionSnapshot(context.Background(), sessionID); err == nil {
+	if snap, err := s.GetSessionSnapshot(context.Background(), sid); err == nil {
 		ev.PendingActions = workflow.PendingActionsDelta(snap.PendingActions)
 		for i := range snap.Tributaries {
 			if snap.Tributaries[i].TributaryID == tribID {

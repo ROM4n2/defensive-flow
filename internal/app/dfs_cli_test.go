@@ -40,6 +40,7 @@ func (f fakeDFSSplitRunner) Run(_ context.Context, spec proc.Spec) (proc.Result,
 }
 
 func TestParseDFSReceiptEventsAndSanitizedIssueDraft(t *testing.T) {
+	runParallel(t)
 	rawReceipt := `receipt: current (scope=all, runner=go, source=executed)
 worktree: dfs-flow @ HEAD 0e2fdb3397 / tree d041e6ff74
 verified_at: 2026-12-29T18:30:53+00:00
@@ -75,6 +76,7 @@ acceptance: none`
 }
 
 func TestDFSCLIMissingDegradesSilently(t *testing.T) {
+	runParallel(t)
 	repo := t.TempDir()
 	svc := NewServiceWithDeps(Dependencies{
 		IndexStore: NewFileRunIndexStore(filepath.Join(t.TempDir(), "index.json")),
@@ -95,6 +97,7 @@ func TestDFSCLIMissingDegradesSilently(t *testing.T) {
 }
 
 func TestDFSCLIInspectRunAllowlistAndTomlGuards(t *testing.T) {
+	runParallel(t)
 	repo := t.TempDir()
 	runner := fakeDFSRunner{
 		handler: func(spec proc.Spec) (proc.Result, string, error) {
@@ -179,6 +182,7 @@ func TestDFSCLIInspectRunAllowlistAndTomlGuards(t *testing.T) {
 }
 
 func TestDFSCLIJSONV1ContractAndStderrIsolation(t *testing.T) {
+	runParallel(t)
 	repo := t.TempDir()
 	// 覆盖 receipt --json 四种状态与 impact_summary。
 	for _, tc := range []struct {
@@ -306,6 +310,7 @@ func TestDFSCLIJSONV1ContractAndStderrIsolation(t *testing.T) {
 }
 
 func TestDFSCLISchemaV2FailClosedWithoutTextFallback(t *testing.T) {
+	runParallel(t)
 	repo := t.TempDir()
 	var calls []string
 	runner := fakeDFSSplitRunner{
@@ -357,6 +362,7 @@ func TestDFSCLISchemaV2FailClosedWithoutTextFallback(t *testing.T) {
 }
 
 func TestDFSCLILegacyUnsupportedJSONFlagFallsBackToText(t *testing.T) {
+	runParallel(t)
 	repo := t.TempDir()
 	runner := fakeDFSSplitRunner{
 		handler: func(spec proc.Spec) (proc.Result, string, string, error) {
@@ -402,6 +408,7 @@ func TestDFSCLILegacyUnsupportedJSONFlagFallsBackToText(t *testing.T) {
 }
 
 func TestDFSCLIExtractTomlAdvisoryHeader(t *testing.T) {
+	runParallel(t)
 	raw := "# Advisory proposal only: existing .dfs.toml was preserved and not modified.\n" +
 		"[tests]\ncommand = [\"go\", \"test\", \"./...\"]\n" +
 		"[BLOCK] nested projects require a reviewed whole-repository command\n" +
@@ -421,6 +428,7 @@ func TestDFSCLIExtractTomlAdvisoryHeader(t *testing.T) {
 }
 
 func TestDFSCLIPreviewTomlExistingIncludesAdvisory(t *testing.T) {
+	runParallel(t)
 	repo := t.TempDir()
 	existing := "[tests]\ncommand = [\"go\", \"test\", \"./...\"]\n"
 	if err := os.WriteFile(filepath.Join(repo, ".dfs.toml"), []byte(existing), 0o600); err != nil {
