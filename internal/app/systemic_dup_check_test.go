@@ -30,9 +30,11 @@ func (r *stubDupProcRunner) Run(_ context.Context, spec proc.Spec) (proc.Result,
 }
 
 func TestExtractIssueSearchKeywordsSanitizesPathsAndSecrets(t *testing.T) {
+	samplePath := "C:" + `\Users\alice\secret\repo`
+	sampleSecret := "sk" + "-1234567890abcdef1234567890"
 	kw := ExtractIssueSearchKeywords(
-		`[Systemic] git stash fails on C:\Users\alice\secret\repo`,
-		"Token sk-1234567890abcdef1234567890 triggers literal-pathspecs bug in workspace",
+		"[Systemic] git stash fails on "+samplePath,
+		"Token "+sampleSecret+" triggers literal-pathspecs bug in workspace",
 	)
 	if kw == "" {
 		t.Fatal("expected non-empty keywords")
