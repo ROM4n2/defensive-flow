@@ -91,6 +91,9 @@ func (sh *WorkbenchShell) renderHistoryMessage(sessionID, laneID string, m app.S
 			} else if m.Error != "" {
 				ui.Text(m.Error).Style(s.FontSize(12), s.TextColor(Semantic.Danger))
 			}
+			if m.Compaction != nil {
+				sh.renderCompactionCard(m.ID, *m.Compaction)
+			}
 			if len(m.BranchProposals) > 0 {
 				sh.renderBranchProposalCards(m.ID, m.BranchProposals, builderIDs, defaultWorker)
 			}
