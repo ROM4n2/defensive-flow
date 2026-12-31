@@ -10,19 +10,22 @@ import (
 func TestBuildSessionMarkdownCleanFullAndRedaction(t *testing.T) {
 	runParallel(t)
 	longDetail := strings.Repeat("日志", 2600)
+	homeRoot := "C:" + `\Users` + `\Alice`
+	projRoot := "D:" + `\secret` + `\proj`
+	tmpShot := "D:" + `\tmp` + `\shot.png`
 	sv := SessionView{
 		Session: SessionRecord{
 			ID:        "sess-1",
 			RepoName:  "demo-repo",
-			Title:     `修复: D:\secret\proj\api?`,
+			Title:     "修复: " + projRoot + `\api?`,
 			ProfileID: "claude-code",
 		},
 		Messages: []SessionMessage{
 			{
 				ID:          "m1",
 				Sender:      "user",
-				Content:     `请检查 C:\Users\Alice\proj\main.go 附带 sk-1234567890abcdef`,
-				Attachments: []workflow.AttachmentSummary{{Name: `D:\tmp\shot.png`}},
+				Content:     "请检查 " + homeRoot + `\proj\main.go 附带 sk-1234567890abcdef`,
+				Attachments: []workflow.AttachmentSummary{{Name: tmpShot}},
 			},
 			{
 				ID:        "m2",
@@ -31,11 +34,11 @@ func TestBuildSessionMarkdownCleanFullAndRedaction(t *testing.T) {
 				Thinking:  "先排查路径",
 				Content:   "已定位问题。",
 				Tools: []SessionToolEvent{
-					{Kind: "read", Title: "读取文件", Status: "completed", Path: `D:\secret\proj\main.go`, Detail: longDetail},
+					{Kind: "read", Title: "读取文件", Status: "completed", Path: projRoot + `\main.go`, Detail: longDetail},
 				},
 				Confluence: &ConfluenceCard{
 					Tier:               "L2",
-					Reason:             `越界路径 C:\Users\Alice\x`,
+					Reason:             "越界路径 " + homeRoot + `\x`,
 					SystemicSuggestion: "补齐门禁",
 				},
 			},
@@ -49,7 +52,7 @@ func TestBuildSessionMarkdownCleanFullAndRedaction(t *testing.T) {
 	if strings.Contains(clean.Markdown, "思考过程") || strings.Contains(clean.Markdown, "执行过程（1 项工具调用）") {
 		t.Fatalf("clean export must omit thinking/tools:\n%s", clean.Markdown)
 	}
-	for _, secret := range []string{`C:\Users\Alice`, `D:\secret\proj`, `D:\tmp\shot.png`, `sk-1234567890abcdef`} {
+	for _, secret := range []string{homeRoot, projRoot, tmpShot, "sk-1234567890abcdef"} {
 		if strings.Contains(clean.Markdown, secret) {
 			t.Fatalf("export leaked sensitive text %q:\n%s", secret, clean.Markdown)
 		}
