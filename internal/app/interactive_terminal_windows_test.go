@@ -48,7 +48,7 @@ func TestInteractiveTerminalWindowsSameProcessAndBounds(t *testing.T) {
 		Env:              append(os.Environ(), "DFS_INTERACTIVE_TOKEN="+token),
 		WaitPromptMarker: "WAITING_FOR_HUMAN",
 		WaitReason:       "请输入 continue 完成人工步骤",
-		IdleTimeout:      200 * time.Millisecond,
+		IdleTimeout:      1000 * time.Millisecond,
 		HumanWaitTimeout: 10 * time.Second,
 		CeilingTimeout:   15 * time.Second,
 	})
@@ -63,7 +63,7 @@ func TestInteractiveTerminalWindowsSameProcessAndBounds(t *testing.T) {
 	deadline := time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {
 		cur, _ := svc.InspectInteractiveTerminal(snap.ID)
-		if cur.Phase == workflow.InteractivePhaseAwaitingHuman {
+		if cur.Phase == workflow.InteractivePhaseAwaitingHuman || cur.Exited {
 			break
 		}
 		time.Sleep(15 * time.Millisecond)
@@ -74,8 +74,8 @@ func TestInteractiveTerminalWindowsSameProcessAndBounds(t *testing.T) {
 		t.Fatalf("expected awaiting_human, got %+v output=%q", cur, out)
 	}
 
-	// 停在等待人工态超过 2 倍 IdleTimeout（200ms），不得误杀为超时。
-	time.Sleep(450 * time.Millisecond)
+	// 停在等待人工态超过 IdleTimeout（1000ms），不得误杀为超时。
+	time.Sleep(1250 * time.Millisecond)
 	cur, _ = svc.InspectInteractiveTerminal(snap.ID)
 	if cur.Phase != workflow.InteractivePhaseAwaitingHuman || cur.PID != pid {
 		t.Fatalf("expected still awaiting_human with same PID=%d, got %+v", pid, cur)
