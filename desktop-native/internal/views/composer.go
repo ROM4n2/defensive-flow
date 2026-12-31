@@ -262,8 +262,18 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 					Style(s.Width(s.Fill))
 			})
 
+			doSteer := func() {
+				trimmed := strings.TrimSpace(draftSig.Peek())
+				atts := sh.state.Media.AttachmentsForLanePeek(laneKey)
+				if (trimmed == "" && len(atts) == 0) || sh.actions.OnSteerPrompt == nil {
+					return
+				}
+				sh.actions.OnSteerPrompt(laneKey, trimmed, resolveOverride(), atts)
+				draftSig.Set("")
+				sh.state.Media.ClearAttachmentsForLane(laneKey)
+			}
 			renderProfile := func() { sh.renderComposerProfile(sessionID, isMain) }
-			renderActions := func() { sh.renderComposerActionButtons(sessionID, activeLane, laneKey, isMain, draftSig, doSend) }
+			renderActions := func() { sh.renderComposerActionButtons(sessionID, activeLane, laneKey, isMain, draftSig, doSend, doSteer) }
 
 			ui.DynamicOn(func() bool {
 				return sh.state.Controls.Snapshot.Get().Connected || sh.state.Controls.Loading.Get()

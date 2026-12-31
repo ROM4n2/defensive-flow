@@ -69,6 +69,8 @@ type runtimeWiring struct {
 	termUnsubs        map[string]func()
 
 	queueSeq             atomic.Uint64
+	draftStashSeq        atomic.Uint64
+	steerBypassPause     sync.Map
 	attSeq               atomic.Uint64
 	notifyTurnSeq        atomic.Uint64
 	pasteDedup           *controller.PasteDeduplicator

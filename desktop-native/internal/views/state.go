@@ -35,6 +35,8 @@ type Actions struct {
 	OnConfirmClose    func()
 	OnCancelClose     func()
 	OnPlaceholder     func(feature string)
+	OnAdjustFontScale func(delta int)
+	OnResetFontScale  func()
 	InspectorActions
 	DeliveryActions
 	AdminActions
@@ -68,6 +70,7 @@ type UIState struct {
 	LastError        *ui.Signal[*app.AppError]
 	CloseConfirmOpen *ui.Signal[bool]
 	ThemeMode        *ui.Signal[string]
+	FontScale        *ui.Signal[float32]
 
 	// Wave M1 M3：会话/泳道隔离发送状态、补全、执行过程栏折叠与提案状态信号。
 	DraftMain           *ui.Signal[string]
@@ -131,6 +134,7 @@ func NewUIState() *UIState {
 		LastError:           ui.NewSignalFunc[*app.AppError](nil, nil),
 		CloseConfirmOpen:    ui.NewSignal(false),
 		ThemeMode:           ui.NewSignal(app.ThemeSystem),
+		FontScale:           ui.NewSignal[float32](workflow.DefaultFontScale),
 		DraftMain:           ui.NewSignal(""),
 		DraftTrib:           ui.NewSignal(""),
 		DraftByTrib:         ui.NewSignalFunc(map[string]string{}, nil),

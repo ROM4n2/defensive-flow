@@ -142,6 +142,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
+	initWindowsAUMID(*selfTest)
 
 	if *selfTest {
 		tmpDir, err := os.MkdirTemp("", "dfs-flow-native-selftest-*")

@@ -11,7 +11,7 @@ import (
 )
 
 func (w *runtimeWiring) composerMediaActions() views.ComposerMediaActions {
-	return views.ComposerMediaActions{
+	acts := views.ComposerMediaActions{
 		OnEnqueuePrompt: func(laneKey, message, overrideProfile string, atts []workflow.PromptAttachment) {
 			w.enqueuePrompt(laneKey, message, overrideProfile, atts)
 		},
@@ -56,6 +56,8 @@ func (w *runtimeWiring) composerMediaActions() views.ComposerMediaActions {
 			w.handleWindowFileDrop(paths)
 		},
 	}
+	w.attachSteerStashActions(&acts)
+	return acts
 }
 
 func splitLaneKey(laneKey string) (sessionID, laneID string) {
@@ -193,7 +195,7 @@ func (w *runtimeWiring) drainLaneQueue(sessionID, laneID string, turnSucceeded b
 	if len(q.Items) == 0 {
 		return
 	}
-	if !turnSucceeded {
+	if !turnSucceeded && !w.consumeSteerBypass(laneKey) {
 		if pauseReason == "" {
 			pauseReason = "上一轮未完成，队列已暂停"
 		}

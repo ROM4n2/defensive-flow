@@ -2,6 +2,7 @@ package views
 
 import (
 	"github.com/ROM4n2/defensive-flow/internal/app"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -34,6 +35,13 @@ func (sh *WorkbenchShell) Render() {
 			prefs = ctx.Preferences()
 			if mode == app.ThemeSystem || (mode != app.ThemeLight && mode != app.ThemeDark) {
 				systemDark = ctx.Theme().Dark
+			}
+		}
+		if fs := workflow.ClampFontScale(sh.state.FontScale.Get()); fs != 1.0 {
+			if prefs.TextScale > 0 {
+				prefs.TextScale *= fs
+			} else {
+				prefs.TextScale = fs
 			}
 		}
 		return BuildTheme(mode, systemDark, prefs)

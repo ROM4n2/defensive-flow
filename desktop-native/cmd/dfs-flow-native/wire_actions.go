@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -259,6 +260,16 @@ func (w *runtimeWiring) actions() views.Actions {
 		},
 		OnCancelClose: func() {
 			w.guard.cancelWait()
+		},
+		OnAdjustFontScale: func(delta int) {
+			next := controller.StepFontScale(w.st.FontScale.Peek(), delta)
+			w.st.FontScale.Set(next)
+			w.st.StatusNotice.Set(fmt.Sprintf("字号缩放：%d%%", int(next*100+0.5)))
+		},
+		OnResetFontScale: func() {
+			next := controller.ResetFontScale()
+			w.st.FontScale.Set(next)
+			w.st.StatusNotice.Set("字号缩放：100%")
 		},
 		InspectorActions: w.inspectorActions(),
 		DeliveryActions:  w.deliveryActions(),

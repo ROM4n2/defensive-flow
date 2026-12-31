@@ -2,6 +2,7 @@ package views
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
 	"github.com/ROM4n2/defensive-flow/internal/app"
@@ -96,7 +97,9 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 							}
 						}
 						lastUserPrompt := ""
+						lastDayKey := ""
 						shownCount := 0
+						nowLocal := time.Now()
 						for idx, msg := range messages {
 							m := msg
 							retryPrompt := ""
@@ -109,6 +112,18 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 							}
 							if onlyMatches && !matchSet[idx] {
 								continue
+							}
+							if dayKey := controller.ChatDayKey(m.CreatedAt); dayKey != "" && dayKey != lastDayKey {
+								lastDayKey = dayKey
+								dayLabel := controller.FormatChatDayLabel(m.CreatedAt, nowLocal)
+								ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(4, 0)).Children(func() {
+									ui.Badge(dayLabel).Style(
+										s.Background(Semantic.SubtleBg),
+										s.TextColor(s.Palette.TextMuted),
+										s.BorderWidth(1),
+										s.BorderColor(s.Palette.Border),
+									)
+								})
 							}
 							shownCount++
 							fb := sv.Session.ProfileID

@@ -13,8 +13,12 @@ import (
 
 // ComposerMediaActions 封装输入框排队追问队列与多模态附件（粘贴/选择/拖放）意图回调。
 type ComposerMediaActions struct {
-	OnEnqueuePrompt    func(laneKey, message, overrideProfile string, attachments []workflow.PromptAttachment)
-	OnRemoveQueued     func(laneKey, itemID string)
+	OnEnqueuePrompt      func(laneKey, message, overrideProfile string, attachments []workflow.PromptAttachment)
+	OnSteerPrompt        func(laneKey, message, overrideProfile string, attachments []workflow.PromptAttachment)
+	OnStashDraft         func(laneKey string)
+	OnTakeStashedDraft   func(laneKey, itemID string)
+	OnDeleteStashedDraft func(laneKey, itemID string)
+	OnRemoveQueued       func(laneKey, itemID string)
 	OnEditQueued       func(laneKey, itemID string)
 	OnMoveQueued       func(laneKey, itemID string, delta int)
 	OnReorderQueued    func(laneKey, srcID, dstID string)
@@ -30,6 +34,8 @@ type ComposerMediaActions struct {
 type ComposerMediaState struct {
 	QueueByLane       *ui.Signal[map[string]controller.LaneQueueState]
 	AttachmentsByLane *ui.Signal[map[string][]workflow.PromptAttachment]
+	DraftStashOpen    *ui.Signal[bool]
+	DraftStashByLane  *ui.Signal[map[string][]controller.StashedDraft]
 
 	thumbMu sync.Mutex
 	thumbs  map[string]ui.ImageSource
@@ -40,8 +46,42 @@ func NewComposerMediaState() *ComposerMediaState {
 	return &ComposerMediaState{
 		QueueByLane:       ui.NewSignalFunc(map[string]controller.LaneQueueState{}, nil),
 		AttachmentsByLane: ui.NewSignalFunc(map[string][]workflow.PromptAttachment{}, nil),
+		DraftStashOpen:    ui.NewSignal(false),
+		DraftStashByLane:  ui.NewSignalFunc(map[string][]controller.StashedDraft{}, nil),
 		thumbs:            make(map[string]ui.ImageSource),
 	}
+}
+
+// StashedForLane 返回指定泳道的暂存草稿列表（响应式读取）。
+func (m *ComposerMediaState) StashedForLane(laneKey string) []controller.StashedDraft {
+	if m == nil {
+		return nil
+	}
+	return m.DraftStashByLane.Get()[laneKey]
+}
+
+// StashedForLanePeek 返回指定泳道的暂存草稿列表（非响应式）。
+func (m *ComposerMediaState) StashedForLanePeek(laneKey string) []controller.StashedDraft {
+	if m == nil {
+		return nil
+	}
+	return slices.Clone(m.DraftStashByLane.Peek()[laneKey])
+}
+
+// SetStashedForLane 更新指定泳道的暂存草稿列表。
+func (m *ComposerMediaState) SetStashedForLane(laneKey string, items []controller.StashedDraft) {
+	if m == nil || laneKey == "" {
+		return
+	}
+	prev := m.DraftStashByLane.Peek()
+	next := make(map[string][]controller.StashedDraft, len(prev)+1)
+	maps.Copy(next, prev)
+	if len(items) == 0 {
+		delete(next, laneKey)
+	} else {
+		next[laneKey] = slices.Clone(items)
+	}
+	m.DraftStashByLane.Set(next)
 }
 
 // QueueForLane 返回指定泳道当前排队状态（响应式读取）。

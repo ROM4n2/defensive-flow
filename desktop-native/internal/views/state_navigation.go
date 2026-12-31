@@ -29,6 +29,7 @@ type NavigationState struct {
 	CanNavBack             *ui.Signal[bool]
 	CanNavForward          *ui.Signal[bool]
 	ShortcutsOpen          *ui.Signal[bool]
+	OutlinePopoverOpen     *ui.Signal[bool]
 	RenameDialogOpen       *ui.Signal[bool]
 	RenameSessionID        *ui.Signal[string]
 	RenameTitle            *ui.Signal[string]
@@ -61,6 +62,7 @@ func NewNavigationState() *NavigationState {
 		CanNavBack:            ui.NewSignal(false),
 		CanNavForward:         ui.NewSignal(false),
 		ShortcutsOpen:         ui.NewSignal(false),
+		OutlinePopoverOpen:    ui.NewSignal(false),
 		RenameDialogOpen:      ui.NewSignal(false),
 		RenameSessionID:       ui.NewSignal(""),
 		RenameTitle:           ui.NewSignal(""),

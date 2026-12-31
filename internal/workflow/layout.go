@@ -16,6 +16,10 @@ const (
 	DefaultSidebarWidth float32 = 264
 	MinSidebarWidth     float32 = 210
 	MaxSidebarWidth     float32 = 360
+	// DefaultFontScale / MinFontScale / MaxFontScale 定义全局字号缩放安全边界。
+	DefaultFontScale float32 = 1.0
+	MinFontScale     float32 = 0.85
+	MaxFontScale     float32 = 1.40
 )
 
 // WindowLayoutConfig 记录可安全持久化的工作台窗口几何、分栏状态与上次打开的上下文。
@@ -29,8 +33,17 @@ type WindowLayoutConfig struct {
 	LeftCollapsed      bool    `json:"left_collapsed,omitempty"`
 	SidebarWidth       float32 `json:"sidebar_width,omitempty"`
 	InspectorCollapsed bool    `json:"inspector_collapsed,omitempty"`
+	FontScale          float32 `json:"font_scale,omitempty"`
 	LastRepo           string  `json:"last_repo,omitempty"`
 	LastSessionID      string  `json:"last_session_id,omitempty"`
+}
+
+// ClampFontScale 将字号缩放系数夹紧到安全范围 [0.85, 1.40]；未设置或非正值回退为 1.0。
+func ClampFontScale(scale float32) float32 {
+	if scale <= 0 || scale != scale {
+		return DefaultFontScale
+	}
+	return max(MinFontScale, min(MaxFontScale, scale))
 }
 
 // NormalizeWindowLayout 对窗口布局配置施加默认填充与安全夹紧，防止离屏或损坏配置。
@@ -61,6 +74,7 @@ func NormalizeWindowLayout(in WindowLayoutConfig) WindowLayoutConfig {
 	} else {
 		out.SidebarWidth = max(MinSidebarWidth, min(MaxSidebarWidth, out.SidebarWidth))
 	}
+	out.FontScale = ClampFontScale(out.FontScale)
 	out.LastRepo = strings.TrimSpace(out.LastRepo)
 	out.LastSessionID = strings.TrimSpace(out.LastSessionID)
 	return out
