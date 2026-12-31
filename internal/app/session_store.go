@@ -2,6 +2,7 @@ package app
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -148,6 +149,23 @@ func appendSessionMessage(sessionDir string, msg SessionMessage) error {
 	closeErr := f.Close()
 	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
 		return appErr("evidence", "写入会话消息失败", err.Error(), path, false)
+	}
+	return nil
+}
+
+func writeSessionMessages(sessionDir string, msgs []SessionMessage) error {
+	var buf bytes.Buffer
+	for _, m := range msgs {
+		data, err := json.Marshal(m)
+		if err != nil {
+			return appErr("evidence", "序列化会话消息失败", err.Error(), sessionDir, false)
+		}
+		buf.Write(data)
+		buf.WriteByte('\n')
+	}
+	path := filepath.Join(sessionDir, sessionMessagesFileName)
+	if err := writeAtomicBytes(path, buf.Bytes()); err != nil {
+		return appErr("evidence", "写回会话消息失败", err.Error(), path, false)
 	}
 	return nil
 }

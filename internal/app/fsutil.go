@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 	"unicode/utf8"
 )
 
@@ -36,40 +35,7 @@ func writeAtomicJSON(target string, v any) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(target)
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(target)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if _, err := tmp.Write(payload); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	// Windows 下若只读方正短暂读取目标文件，os.Rename 可能遇到瞬态共享冲突，短退避重试即可。
-	var renameErr error
-	for attempt := 0; attempt < 5; attempt++ {
-		renameErr = os.Rename(tmpPath, target)
-		if renameErr == nil {
-			cleanup = false
-			return nil
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	return renameErr
+	return writeAtomicBytes(target, payload)
 }
 
 func canonicalPath(path string) (string, error) {
