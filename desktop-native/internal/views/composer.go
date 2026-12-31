@@ -30,6 +30,29 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 		sh.state.ShowBranchDrawer.Set(true)
 	}
 
+	var taRef *ui.TextAreaElement
+	currentMenu := func() *controller.CompletionMenu {
+		return controller.ResolveCompletionWithFiles(
+			mode,
+			draftSig.Peek(),
+			sh.currentTributariesPeek(sessionID),
+			sh.state.UX.MentionFiles.Peek(),
+			sh.state.Controls.Snapshot.Peek().Commands...,
+		)
+	}
+	setDraftCaretEnd := func(nextDraft string) {
+		if taRef != nil {
+			oldLen := len([]rune(draftSig.Peek()))
+			// ReplaceText 同步更新 editor 文档与绑定信号，避免 SetTextSelection 被旧长度钳制在 "/" 后。
+			taRef.ReplaceText(0, oldLen, nextDraft)
+			draftSig.Set(nextDraft)
+			end := len([]rune(nextDraft))
+			taRef.SetTextSelection(end, end)
+			return
+		}
+		draftSig.Set(nextDraft)
+	}
+
 	applyCompletion := func(item controller.CompletionItem) {
 		sh.state.CompletionDismissed.Set(false)
 		sh.state.CompletionIdx.Set(0)
@@ -48,15 +71,15 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 				}
 				return
 			}
-			draftSig.Set(nextDraft)
+			setDraftCaretEnd(nextDraft)
 			sh.state.CompletionDismissed.Set(true)
 			return
 		}
 		if item.FilePath != "" {
-			draftSig.Set(controller.ApplyFileMentionCompletion(draftSig.Peek(), item.FilePath))
+			setDraftCaretEnd(controller.ApplyFileMentionCompletion(draftSig.Peek(), item.FilePath))
 			return
 		}
-		draftSig.Set(controller.ApplyMentionCompletion(draftSig.Peek(), item.TributaryID))
+		setDraftCaretEnd(controller.ApplyMentionCompletion(draftSig.Peek(), item.TributaryID))
 	}
 
 	isLaneSending := func() bool {
@@ -132,7 +155,23 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 	}
 
 	ui.Box().Style(s.Width(s.Fill), s.Padding(8, 16, 12, 16)).Children(func() {
-		ui.Column().Style(
+		ui.Column().OnKey(func(k ui.KeyEvent) bool {
+			// 祖先级 Tab 兜底：避免真实窗口下 textarea 未接住 Tab 时直接移走焦点。
+			if k.Key != ui.KeyTab || k.Mods != 0 {
+				return false
+			}
+			if taRef != nil && taRef.Composing() {
+				return false
+			}
+			if sh.state.CompletionDismissed.Peek() {
+				return false
+			}
+			if menu := currentMenu(); menu != nil && len(menu.Items) > 0 {
+				applyCompletion(menu.Items[sh.state.CompletionIdx.Peek()%len(menu.Items)])
+				return true
+			}
+			return false
+		}).Style(
 			styleComposerDock,
 			s.Width(s.Fill),
 			s.Padding(10, 12),
@@ -153,6 +192,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 					minLines, maxLines = 6, 14
 				}
 				ta := ui.TextArea(draftSig)
+				taRef = ta
 				ta.Lines(minLines, maxLines).
 					Placeholder(placeholder).
 					OnPaste(func(text string) bool {
@@ -173,7 +213,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 							return false
 						}
 						if !sh.state.CompletionDismissed.Peek() {
-							if menu := controller.ResolveCompletionWithFiles(mode, draftSig.Peek(), sh.currentTributariesPeek(sessionID), sh.state.UX.MentionFiles.Peek(), sh.state.Controls.Snapshot.Peek().Commands...); menu != nil && len(menu.Items) > 0 {
+							if menu := currentMenu(); menu != nil && len(menu.Items) > 0 {
 								n := len(menu.Items)
 								switch k.Key {
 								case ui.KeyDown:

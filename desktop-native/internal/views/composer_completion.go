@@ -76,8 +76,8 @@ func (sh *WorkbenchShell) renderComposerCompletion(
 						badgeText = "支流"
 					}
 				}
-				ui.Row().
-					Label("补全:" + item.Label).
+				row := ui.Row()
+				row.Label("补全:"+item.Label).
 					OnClick(func() { applyCompletion(item) }).
 					Style(rowStyle).
 					Children(func() {
@@ -97,6 +97,9 @@ func (sh *WorkbenchShell) renderComposerCompletion(
 						}
 						ui.Text(desc).Style(s.FontSize(12), s.MaxLines(1), s.TextColor(s.Palette.TextMuted))
 					})
+				if selected {
+					row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+				}
 			}
 		})
 	})
