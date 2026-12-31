@@ -143,6 +143,8 @@ func (w *runtimeWiring) dfsActions() views.DFSActions {
 					dfs.TomlAlreadyExists.Set(prev.AlreadyExists)
 					dfs.TomlDraft.Set(prev.ProposedContent)
 					dfs.TomlNotice.Set(prev.Notice)
+					dfs.TomlAdvisory.Set(prev.AdvisoryProposal)
+					dfs.TomlAdvisoryNotice.Set(prev.AdvisoryNotice)
 					dfs.TomlPreviewOpen.Set(true)
 				})
 			})
@@ -197,6 +199,15 @@ func (w *runtimeWiring) dfsActions() views.DFSActions {
 				w.copyTextFn(draft)
 			}
 			w.st.StatusNotice.Set("已复制脱敏上游 Issue 草稿")
+		},
+		OnCopyDFSAdvisory: func(content string) {
+			if strings.TrimSpace(content) == "" {
+				return
+			}
+			if w.copyTextFn != nil {
+				w.copyTextFn(content)
+			}
+			w.st.StatusNotice.Set("已复制 dfs-cli .dfs.toml 建议模板")
 		},
 	}
 }

@@ -141,6 +141,30 @@ func (sh *WorkbenchShell) renderDFSModal() {
 							}
 							ui.TextArea(dfs.TomlDraft).Lines(4, 10).Label(".dfs.toml 内容").Style(s.Width(s.Fill))
 							already := dfs.TomlAlreadyExists.Get()
+							if already {
+								if adv := dfs.TomlAdvisory.Get(); adv != "" {
+									ui.Column().Style(
+										s.Width(s.Fill), s.Padding(8, 10), s.Gap(5), s.Radius(6),
+										s.Background(Semantic.SubtleBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+									).Children(func() {
+										ui.Text("dfs-cli 只读建议模板（未修改原文件）").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+										if advNotice := dfs.TomlAdvisoryNotice.Get(); advNotice != "" {
+											ui.Text(advNotice).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.MaxLines(3))
+										}
+										ui.Text(adv).Style(s.Font("monospace"), s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.MaxLines(8))
+										ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
+											ui.Button("载入建议到草稿").Label("载入建议到草稿").OnClick(func() {
+												dfs.TomlDraft.Set(adv)
+											}).Style(btn)
+											ui.Button("复制建议模板").Label("复制建议模板").OnClick(func() {
+												if sh.actions.OnCopyDFSAdvisory != nil {
+													sh.actions.OnCopyDFSAdvisory(adv)
+												}
+											}).Style(btn)
+										})
+									})
+								}
+							}
 							saveLabel := "确认写入 .dfs.toml"
 							if already {
 								saveLabel = "确认覆盖 .dfs.toml"
@@ -158,7 +182,8 @@ func (sh *WorkbenchShell) renderDFSModal() {
 						}
 					})
 
-					// inspect --stats / --events 诊断卡片。
+					// inspect --impact --json 与 --stats / --events 诊断卡片。
+					sh.renderDFSImpactInspectCard(st)
 					sh.renderDFSDiagnosticsCard(st)
 				})
 			})
