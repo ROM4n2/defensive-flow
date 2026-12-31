@@ -37,6 +37,9 @@ func runParallel(t *testing.T) {
 }
 
 func TestMain(m *testing.M) {
+	if mode := os.Getenv("DFS_APP_ACP_FIXTURE"); mode != "" {
+		os.Exit(runAppCompactACPFakeAgent(mode))
+	}
 	if os.Getenv("DFS_INTERACTIVE_HELPER") == "1" {
 		os.Exit(m.Run())
 	}

@@ -317,21 +317,23 @@ func (s *Service) executeTributaryTurn(
 		}
 	}
 
-	cp, cpErr := s.beginTributaryAttempt(tribDir, mainRec, trib, wsSess, parentSHA)
+	cp, guardCfg, allowedScope, cpErr := s.beginTributaryTurnGuarded(ctx, tribDir, mainRec, trib, wsSess, parentSHA)
 	if cpErr != nil {
 		return SessionMessage{}, WorkerDispatchCard{}, nil, attemptFinishPlan{}, cpErr
 	}
 	s.publishSessionDelta(mainRec.ID, trib.ID, workflow.StateDeltaTributaryChanged)
 
 	res, invErr := s.sessions.Prompt(ctx, executor.SessionTurnRequest{
-		SessionKey:  tributaryRuntimeKey(mainRec.ID, trib.ID),
-		TributaryID: trib.ID,
-		AttemptID:   cp.AttemptID,
-		Role:        workflow.RoleBuilder,
-		Profile:     prof,
-		WorkDir:     wsSess.BuilderDir(),
-		Permission:  executor.PermWorktreeWrite,
-		Prompt:      prompt,
+		SessionKey:   tributaryRuntimeKey(mainRec.ID, trib.ID),
+		TributaryID:  trib.ID,
+		AttemptID:    cp.AttemptID,
+		Role:         workflow.RoleBuilder,
+		Profile:      prof,
+		WorkDir:      wsSess.BuilderDir(),
+		Permission:   executor.PermWorktreeWrite,
+		AllowedScope: allowedScope,
+		Guard:        guardCfg,
+		Prompt:       prompt,
 		Attachments: workflow.ClonePromptAttachments(attachments),
 		OnEvent:     onEvent,
 		OnControls:  s.controlsCallback(mainRec.ID, trib.ID),
@@ -371,8 +373,7 @@ func (s *Service) executeTributaryTurn(
 			card.Error = errText
 			trib.Status = "error"
 			finalAttemptStatus = workflow.AttemptStatusFailed
-			code := classifyStepErr(ctx, invErr, "executor")
-			outErr = appErr(code, "支流 Worker 执行失败", invErr.Error(), "", true)
+			outErr = s.mapTributaryExecErr(ctx, invErr)
 			emitDelta("error", "", "支流 Worker 执行失败", errText, "", "", "error")
 		}
 	} else {
@@ -514,6 +515,9 @@ func (s *Service) SendTributaryMessage(ctx context.Context, req SendTributaryMes
 	}
 	if len(msg) > MaxSessionMessageBytes {
 		return SendTributaryMessageResult{}, appErr("input", "消息内容超出长度限制", fmt.Sprintf("bytes=%d max=%d", len(msg), MaxSessionMessageBytes), "", false)
+	}
+	if isCompactCommand(msg) {
+		return s.sendTributaryCompactTurn(ctx, sessionDir, tribDir, mainRec, msg, attSums, req)
 	}
 
 	tribMu := s.sessionFileMu(tributaryRuntimeKey(req.SessionID, req.TributaryID))

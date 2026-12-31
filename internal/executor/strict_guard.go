@@ -395,6 +395,24 @@ func (g *StrictGuard) emitDecision(op GuardOperation, trust workflow.InputTrustB
 	g.cfg.OnDecision(rec)
 }
 
+// RecordExternalDeny 记录由外层单轮约束（如 /compact DenyWrites）阻断的操作，保证审计日志完整。
+func (g *StrictGuard) RecordExternalDeny(op GuardOperation, reason string) {
+	if g == nil {
+		return
+	}
+	trust := op.InputTrustBoundary
+	if trust == "" {
+		trust = workflow.TrustSystem
+	}
+	res := GuardEvalResult{
+		Decision: workflow.GuardDecisionDeny,
+		Reason:   reason,
+		Err:      fmt.Errorf("%w: %s", ErrPermissionDenied, reason),
+	}
+	g.recordStats(workflow.GuardDecisionDeny, false, 0)
+	g.emitDecision(op, trust, res, 0)
+}
+
 func firstNonEmpty(vals ...string) string {
 	for _, v := range vals {
 		if strings.TrimSpace(v) != "" {

@@ -78,6 +78,7 @@ type InvokeRequest struct {
 	CandidateSHA   string
 	SessionID          string
 	PersistSession     bool
+	DenyWrites         bool
 	Guard              *StrictGuardConfig
 	PermissionPrompter PermissionPrompter
 }
@@ -116,6 +117,8 @@ type InvokeResult struct {
 	Version        string
 	SessionID      string
 	Containment    *RuntimeContainmentInfo
+	Compaction     *workflow.CompactionEvent
+	StopReason     string
 	GuardPaused    bool
 	GuardStats     *GuardStats
 }

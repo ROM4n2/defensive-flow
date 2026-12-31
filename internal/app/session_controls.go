@@ -165,14 +165,21 @@ func (s *Service) buildControlsTurnRequest(sessionID, laneID, profileOverride st
 	if workDir == "" {
 		workDir = rec.Repo
 	}
+	guardCfg, allowedScope, gErr := s.resolveTributaryGuard(context.Background(), rec.ID, trib.ID, tribDir, trib.CurrentAttemptID)
+	if gErr != nil {
+		return executor.SessionTurnRequest{}, "", "", gErr
+	}
 	key := tributaryRuntimeKey(rec.ID, trib.ID)
 	return executor.SessionTurnRequest{
-		SessionKey:  key,
-		TributaryID: trib.ID,
-		Role:        workflow.RoleBuilder,
-		Profile:     prof,
-		WorkDir:     workDir,
-		Permission:  executor.PermWorktreeWrite,
+		SessionKey:   key,
+		TributaryID:  trib.ID,
+		AttemptID:    trib.CurrentAttemptID,
+		Role:         workflow.RoleBuilder,
+		Profile:      prof,
+		WorkDir:      workDir,
+		Permission:   executor.PermWorktreeWrite,
+		AllowedScope: allowedScope,
+		Guard:        guardCfg,
 	}, key, lane, nil
 }
 

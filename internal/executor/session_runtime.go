@@ -2,6 +2,7 @@ package executor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -44,9 +45,10 @@ type SessionTurnRequest struct {
 	PermissionPrompter PermissionPrompter
 	IdleTimeout        time.Duration
 	CeilingTimeout time.Duration
-	ResumeID       string
-	MCPServers     []MCPServerEndpoint
-	Guard          *StrictGuardConfig
+	ResumeID           string
+	MCPServers         []MCPServerEndpoint
+	DenyWrites         bool
+	Guard              *StrictGuardConfig
 }
 
 func (r SessionTurnRequest) effectiveGuardMode() workflow.GuardMode {
@@ -240,6 +242,7 @@ func (p *SessionPool) promptACP(ctx context.Context, key string, req SessionTurn
 		CeilingTimeout: req.CeilingTimeout,
 		SessionID:          string(sess.sessionID),
 		PersistSession:     true,
+		DenyWrites:         req.DenyWrites,
 		Guard:              req.Guard,
 		PermissionPrompter: req.PermissionPrompter,
 	}
@@ -274,20 +277,24 @@ func (p *SessionPool) promptACP(ctx context.Context, key string, req SessionTurn
 			cancel()
 			sess.client.flushPending()
 			res := sess.client.result(sess.version, string(sess.sessionID))
+			res.Compaction = sess.client.finalizeCompaction(true)
 			if cErr != nil || sess.isDead() {
 				p.evictACP(key, sess)
 			}
 			return res, fmt.Errorf("acp prompt cancelled: %w", turnCtx.Err())
 		}
 		res := sess.client.result(sess.version, string(sess.sessionID))
+		res.Compaction = sess.client.finalizeCompaction(false)
 		p.evictACP(key, sess)
 		return res, fmt.Errorf("acp prompt: %w", promptErr)
 	}
 
 	stopErr := acpPromptStopError(promptResp.StopReason)
-	if stopErr == errACPInvalidStopReason {
+	if errors.Is(stopErr, errACPInvalidStopReason) {
 		// 协议终态无效，不能将未知的回合边界复用于下一轮。
 		res := sess.client.result(sess.version, string(sess.sessionID))
+		res.Compaction = sess.client.finalizeCompaction(false)
+		res.StopReason = string(promptResp.StopReason)
 		p.evictACP(key, sess)
 		return res, stopErr
 	}
@@ -302,6 +309,8 @@ func (p *SessionPool) promptACP(ctx context.Context, key string, req SessionTurn
 		sess.client.recordTurnTelemetry(turnElapsedMs, turns, promptResp.Usage)
 	}
 	res := sess.client.result(sess.version, string(sess.sessionID))
+	res.Compaction = sess.client.finalizeCompaction(promptResp.StopReason == acp.StopReasonCancelled)
+	res.StopReason = string(promptResp.StopReason)
 	res.Containment = containment
 	return res, stopErr
 }
@@ -516,6 +525,9 @@ func (p *SessionPool) openACPSession(
 			Fs: acp.FileSystemCapabilities{
 				ReadTextFile:  true,
 				WriteTextFile: perm == PermWorktreeWrite || perm == PermNativeShell,
+			},
+			Session: &acp.ClientSessionCapabilities{
+				Compaction: &acp.CompactionCapabilities{},
 			},
 			Terminal: false,
 		},
