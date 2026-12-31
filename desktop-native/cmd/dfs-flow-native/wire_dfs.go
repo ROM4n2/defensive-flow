@@ -36,9 +36,10 @@ func (w *runtimeWiring) loadDFSStatusAsync(repo string) {
 	w.runAsync(func() {
 		curRepo, curSeq := r, seq
 		for {
-			st, err := w.ctrl.InspectDFSStatus(curRepo)
+			snapRepo, snapSeq := curRepo, curSeq
+			st, err := w.ctrl.InspectDFSStatus(snapRepo)
 			w.post(func() {
-				if w.dfsSeq.Load() != curSeq || !strings.EqualFold(w.activeRepo(), curRepo) {
+				if w.dfsSeq.Load() != snapSeq || !strings.EqualFold(w.activeRepo(), snapRepo) {
 					return
 				}
 				dfs.Loading.Set(false)
@@ -61,10 +62,11 @@ func (w *runtimeWiring) loadDFSStatusAsync(repo string) {
 			w.dfsDirty = false
 			w.dfsDirtyRepo = ""
 			w.dfsDirtyEpoch = 0
+			nextRepo, nextSeq := curRepo, curSeq
 			w.dfsMu.Unlock()
 			w.post(func() {
-				if w.dfsSeq.Load() == curSeq && strings.EqualFold(w.activeRepo(), curRepo) {
-					dfs.Repo.Set(curRepo)
+				if w.dfsSeq.Load() == nextSeq && strings.EqualFold(w.activeRepo(), nextRepo) {
+					dfs.Repo.Set(nextRepo)
 					dfs.Loading.Set(true)
 					dfs.Error.Set("")
 				}
