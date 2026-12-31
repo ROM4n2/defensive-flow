@@ -245,8 +245,10 @@ func TestArchitectureUnifiedSearchGate(t *testing.T) {
 func TestArchitectureGodFileRatchetGate(t *testing.T) {
 	root := repoRoot(t)
 	ratchets := map[string]int{
-		filepath.Join("internal", "app", "session.go"):        760,
-		filepath.Join("internal", "app", "tributary_exec.go"): 820,
+		filepath.Join("internal", "app", "session.go"):              350,
+		filepath.Join("internal", "app", "tributary_exec.go"):       410,
+		filepath.Join("internal", "executor", "acp.go"):             320,
+		filepath.Join("internal", "executor", "session_runtime.go"): 410,
 	}
 	for rel, maxLines := range ratchets {
 		lines, err := countFileLines(filepath.Join(root, rel))

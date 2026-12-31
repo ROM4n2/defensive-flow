@@ -1,0 +1,163 @@
+package executor
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	acp "github.com/coder/acp-go-sdk"
+
+	"github.com/ROM4n2/defensive-flow/internal/proc"
+)
+
+func (p *SessionPool) openACPSession(
+	ctx context.Context,
+	key, absWork string,
+	perm PermissionMode,
+	req SessionTurnRequest,
+) (*liveACPSession, error) {
+	bin, fullArgs, err := resolveACPInvocation(req.Profile)
+	if err != nil {
+		return nil, fmt.Errorf("acp resolve %s: %w", req.Profile.Command, err)
+	}
+	ceiling := req.CeilingTimeout
+	if ceiling <= 0 {
+		ceiling = defaultExecutorCeiling
+	}
+	strict := req.Guard.isStrict()
+	env, envSandbox := buildACPSessionEnvForMode(req.Profile, perm, strict)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// 长驻 ACP 进程生命周期归 SessionPool 所有（仅由 Close/CloseAll/evictACP 回收），
+	// 不得绑定单轮 caller ctx，避免 Turn 1 结束后 cancel() 误杀后续轮次的子进程。
+	pr, err := p.starter.Start(context.WithoutCancel(ctx), proc.Spec{
+		Path:           bin,
+		Args:           fullArgs,
+		Dir:            absWork,
+		Env:            env,
+		IdleTimeout:    req.IdleTimeout,
+		CeilingTimeout: ceiling,
+		GracePeriod:    2 * time.Second,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("acp start %s: %w", req.Profile.ID, err)
+	}
+
+	sess := &liveACPSession{
+		key:        key,
+		profileID:  req.Profile.ID,
+		workDir:    absWork,
+		role:       req.Role,
+		guardMode:  req.effectiveGuardMode(),
+		permission: perm,
+		mcpSig:     mcpServersSignature(req.MCPServers),
+		proc:       pr,
+		stderrDone: make(chan struct{}),
+		diagWriter: req.DiagnosticLog,
+	}
+	go func() {
+		defer close(sess.stderrDone)
+		buf := make([]byte, 4096)
+		for {
+			n, rerr := pr.Stderr().Read(buf)
+			if n > 0 {
+				pr.TouchActivity()
+				sess.writeDiag(buf[:n])
+			}
+			if rerr != nil {
+				return
+			}
+		}
+	}()
+
+	initInv := InvokeRequest{
+		Role:           req.Role,
+		Profile:        req.Profile,
+		WorkDir:        absWork,
+		Permission:     perm,
+		AllowedScope:   req.AllowedScope,
+		DiagnosticLog:  req.DiagnosticLog,
+		OnEvent:        req.OnEvent,
+		PersistSession: true,
+		Guard:          req.Guard,
+	}
+	redactor := proc.DefaultEnvRedactor()
+	if req.Guard != nil && req.Guard.Redactor != nil {
+		redactor = req.Guard.Redactor
+	}
+	client := &acpClient{
+		req:       initInv,
+		proc:      pr,
+		writeDiag: sess.writeDiag,
+		emitter:   newEventEmitter(initInv),
+		guard:     NewStrictGuard(req.Guard),
+		redactor:  redactor,
+	}
+	client.initControls(key, req.Profile.ID, req.OnControls)
+	conn := acp.NewClientSideConnection(client, pr.Stdin(), pr.Stdout())
+	conn.SetLogger(slog.New(slog.NewTextHandler(diagWriterFunc(sess.writeDiag), &slog.HandlerOptions{Level: slog.LevelInfo})))
+	sess.client = client
+	sess.conn = conn
+
+	initResp, err := conn.Initialize(ctx, acp.InitializeRequest{
+		ProtocolVersion: acp.ProtocolVersionNumber,
+		ClientCapabilities: acp.ClientCapabilities{
+			Fs: acp.FileSystemCapabilities{
+				ReadTextFile:  true,
+				WriteTextFile: perm == PermWorktreeWrite || perm == PermNativeShell,
+			},
+			Session: &acp.ClientSessionCapabilities{
+				Compaction: &acp.CompactionCapabilities{},
+			},
+			Terminal: false,
+		},
+		ClientInfo: &acp.Implementation{
+			Name:    "dfs-flow",
+			Version: "0.1.0",
+		},
+	})
+	if err != nil {
+		sess.close(context.WithoutCancel(ctx))
+		return nil, fmt.Errorf("acp initialize: %w", err)
+	}
+	if initResp.AgentInfo != nil {
+		sess.version = strings.TrimSpace(initResp.AgentInfo.Name + " " + initResp.AgentInfo.Version)
+	}
+	pr.TouchActivity()
+
+	acpMCPServers := buildACPMCPServers(initResp.AgentCapabilities, req.MCPServers)
+	setup, err := openOrResumeACPSession(ctx, conn, initResp.AgentCapabilities, absWork, req.ResumeID, acpMCPServers)
+	if err != nil {
+		sess.close(context.WithoutCancel(ctx))
+		return nil, fmt.Errorf("acp new_session: %w", err)
+	}
+	sess.sessionID = setup.sessionID
+	containmentMode := ""
+	if perm == PermReadOnly {
+		sess.containment = applyACPReadOnlyMode(ctx, conn, setup, initResp.AgentCapabilities, envSandbox, len(acpMCPServers) > 0)
+		if sess.containment != nil {
+			containmentMode = sess.containment.Mode
+		}
+	} else if perm == PermNativeShell {
+		sess.containment = &RuntimeContainmentInfo{
+			Mode:            "native-shell",
+			Sandbox:         "interactive-permission",
+			ResumeSupported: initResp.AgentCapabilities.SessionCapabilities.Resume != nil || initResp.AgentCapabilities.LoadSession,
+			MCPAttached:     len(acpMCPServers) > 0,
+		}
+	} else {
+		sess.containment = &RuntimeContainmentInfo{
+			Mode:            "worktree-write",
+			Sandbox:         "isolated-worktree",
+			ResumeSupported: initResp.AgentCapabilities.SessionCapabilities.Resume != nil || initResp.AgentCapabilities.LoadSession,
+			MCPAttached:     len(acpMCPServers) > 0,
+		}
+	}
+	sess.imageSupported = initResp.AgentCapabilities.PromptCapabilities.Image
+	client.seedControlsFromSetup(setup, containmentMode, initResp.AgentCapabilities.PromptCapabilities.Audio, sess.imageSupported)
+	pr.TouchActivity()
+	return sess, nil
+}
