@@ -33,9 +33,12 @@ type SessionRecord struct {
 	RepoName          string    `json:"repo_name"`
 	Title             string    `json:"title"`
 	Pinned            bool      `json:"pinned,omitempty"`
-	ProfileID         string    `json:"profile_id"`
-	ProviderSessionID string    `json:"provider_session_id,omitempty"`
-	WorktreePath      string    `json:"worktree_path,omitempty"`
+	ProfileID           string    `json:"profile_id"`
+	ProviderSessionID   string    `json:"provider_session_id,omitempty"`
+	ParentSessionID     string    `json:"parent_session_id,omitempty"`
+	ForkedFromMessageID string    `json:"forked_from_message_id,omitempty"`
+	ForkMode            string    `json:"fork_mode,omitempty"`
+	WorktreePath        string    `json:"worktree_path,omitempty"`
 	WorktreeBranch    string    `json:"worktree_branch,omitempty"`
 	BaseSHA           string    `json:"base_sha,omitempty"`
 	LatestCommitSHA   string    `json:"latest_commit_sha,omitempty"`

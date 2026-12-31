@@ -6,11 +6,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (sh *WorkbenchShell) renderMessageActionBar(laneID string, m app.SessionMessage, isUser bool, retryPrompt string) {
+func (sh *WorkbenchShell) renderMessageActionBar(sessionID, laneID string, m app.SessionMessage, isUser bool, retryPrompt string) {
 	hasCopy := m.Content != "" && sh.actions.OnCopyText != nil
 	hasEdit := isUser && m.Content != ""
+	hasFork := laneID == "main" && sessionID != "" && m.ID != "" && sh.actions.OnForkSession != nil
 	hasRetry := !isUser && (m.Status == "error" || m.Status == "cancelled") && retryPrompt != "" && sh.actions.OnRetryMessage != nil
-	if !hasCopy && !hasEdit && !hasRetry {
+	if !hasCopy && !hasEdit && !hasFork && !hasRetry {
 		return
 	}
 
@@ -43,6 +44,19 @@ func (sh *WorkbenchShell) renderMessageActionBar(laneID string, m app.SessionMes
 				Children(func() {
 					ui.Icon(iconEdit).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted))
 					ui.Text("编辑").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+				})
+		}
+		if hasFork {
+			ui.ButtonBase().
+				Label("分叉对话:"+m.ID).
+				Tooltip("从此消息处分叉出新对话").
+				OnClick(func() {
+					sh.actions.OnForkSession(sessionID, m.ID)
+				}).
+				Style(styleRowHover, s.Padding(2, 6), s.Gap(3), s.Align(s.Center), s.Radius(5), s.Cursor(s.CursorPointer)).
+				Children(func() {
+					ui.Icon(iconGitBranch).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted))
+					ui.Text("分叉").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
 				})
 		}
 		if hasRetry {

@@ -207,6 +207,11 @@ func (sh *WorkbenchShell) renderSessionRow(sess app.SessionSummary, isActive boo
 				sh.state.Nav.RenameDialogOpen.Set(true)
 			})
 		}
+		if sh.actions.OnForkSession != nil {
+			m.Item("分叉对话").OnClick(func() {
+				sh.actions.OnForkSession(sess.ID, "")
+			})
+		}
 		if sh.actions.OnCopyText != nil {
 			m.Item("复制会话 ID").OnClick(func() {
 				sh.actions.OnCopyText(sess.ID, "已复制会话 ID")

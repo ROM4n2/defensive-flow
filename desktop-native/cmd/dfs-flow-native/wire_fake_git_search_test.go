@@ -10,6 +10,18 @@ func (f *wireFakeBackend) SearchSessions(context.Context, app.SearchSessionsRequ
 	return app.SearchSessionsResult{}, nil
 }
 
+func (f *wireFakeBackend) ForkSession(context.Context, app.ForkSessionRequest) (app.ForkSessionResult, error) {
+	return app.ForkSessionResult{}, nil
+}
+
+func (f *wireFakeBackend) ListRemoteACPSessions(context.Context, app.ListRemoteACPSessionsRequest) (app.ListRemoteACPSessionsResult, error) {
+	return app.ListRemoteACPSessionsResult{}, nil
+}
+
+func (f *wireFakeBackend) AttachRemoteACPSession(context.Context, app.AttachRemoteACPSessionRequest) (app.SessionView, error) {
+	return app.SessionView{}, nil
+}
+
 func (f *wireFakeBackend) ListBranches(context.Context, string) (app.ListBranchesResult, error) {
 	return app.ListBranchesResult{}, nil
 }

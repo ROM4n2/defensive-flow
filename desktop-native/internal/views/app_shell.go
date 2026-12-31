@@ -70,6 +70,7 @@ func (sh *WorkbenchShell) Render() {
 		sh.renderShortcutsModal()
 		sh.renderWorktreeModal()
 		sh.renderSessionSearchModal()
+		sh.renderACPSessionsModal()
 
 		var buttonHandled bool
 		ui.AlertDialog(
