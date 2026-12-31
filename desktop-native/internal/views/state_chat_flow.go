@@ -25,6 +25,7 @@ type ChatFlowState struct {
 	ChatSearchQuery       *ui.Signal[string]
 	ChatSearchMatchIdx    *ui.Signal[int]
 	ChatSearchOnlyMatches *ui.Signal[bool]
+	CompactionSummaryOpen *ui.Signal[map[string]bool]
 }
 
 // NewChatFlowState 创建初始化完备的 ChatFlowState。
@@ -41,6 +42,7 @@ func NewChatFlowState() *ChatFlowState {
 		ChatSearchQuery:       ui.NewSignal(""),
 		ChatSearchMatchIdx:    ui.NewSignal(0),
 		ChatSearchOnlyMatches: ui.NewSignal(false),
+		CompactionSummaryOpen: ui.NewSignalFunc(map[string]bool{}, nil),
 	}
 }
 
@@ -84,4 +86,14 @@ func (u *UIState) ResetMentionFiles(repo string) {
 	}
 	u.ChatFlow.MentionFiles.Set(nil)
 	u.ChatFlow.MentionFilesRepo.Set(repo)
+}
+
+// ToggleCompactionSummary 按 messageID 切换上下文压缩摘要的展开态，避免刷新冲掉折叠状态。
+func (u *UIState) ToggleCompactionSummary(messageID string) {
+	if u.ChatFlow == nil || messageID == "" {
+		return
+	}
+	next := cloneBoolMap(u.ChatFlow.CompactionSummaryOpen.Peek())
+	next[messageID] = !next[messageID]
+	u.ChatFlow.CompactionSummaryOpen.Set(next)
 }

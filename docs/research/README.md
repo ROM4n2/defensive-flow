@@ -31,6 +31,7 @@
 | Alma 对标 Wave A：排队追问、截图粘贴/拖放、Markdown 路径跳转/代码块复制、后台原生通知（2026-12-31） | [09-alma-wave-a-dev-ux-benchmark.md](09-alma-wave-a-dev-ux-benchmark.md) | **0 新增依赖**：复用 `mygo@v1.0.0-beta.19` 与 `acp-go-sdk@v0.20.0`；吸收 `400ms` SHA-256 粘贴去重、出错暂停/编辑回填队列、基线与聚焦抑制通知 |
 | Alma 对标 Wave B（P1）：轻量 Git 交付/聚焦刷新、布局记忆/置顶重命名/`Ctrl+F`/输入历史、`FLOW-C2` 入口（2026-12-31） | [10-alma-wave-b-p1-workbench-ux.md](10-alma-wave-b-p1-workbench-ux.md) | **0 新增依赖**：复用 `workspace.GitManager`、`Window.OnFocus`（2s 冷却）与 `WorkbenchSettings`；暂不引入 `fsnotify` 防 Windows 句柄锁 |
 | Alma 对标 Wave C + `#27` 工程收敛与域命名/门禁根治（2026-12-31） | [12-alma-wave-c-navigation-telemetry-export.md](12-alma-wave-c-navigation-telemetry-export.md) | 全面复用 MyGo `ContextMenu`/`PopoverMenuButton`/`Drag`/`OnFileDrop`/`ShortcutText`；`desktop-native` 引入 `sahilm/fuzzy@v0.1.3`（MIT）；落地 Rule 10–13 机械门禁并消除 `wave_*`/`mN_*`/`_ux` 命名 |
+| Alma 对标 Wave D：Git 分支/Stash、Worktree 清理、跨会话搜索与压缩卡片（2026-12-31） | [14-workbench-git-worktree-search-benchmark.md](14-workbench-git-worktree-search-benchmark.md) | **0 新增依赖**：拒绝 `go-git`/`bleve`；借鉴 Alma 分支 find-or-create、Worktree 结构化拒绝码、可取消异步检索与内联压缩状态卡片 |
 
 ### 4. 工程演进路线与 OSS 复用核查
 

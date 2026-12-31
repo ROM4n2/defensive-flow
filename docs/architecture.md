@@ -46,7 +46,7 @@ flowchart TD
 >   - **Rule 10（域命名门禁）**：禁止按波次/里程碑/临时标签命名 Go 文件（`*_wave*` / `*_m[0-9]*` / `*_ux*.go`）或顶层 `*State`/`*Actions` 类型（`Wave*`/`UX*`）；
 >   - **Rule 11（桌面子包导入门禁）**：`desktop-native/internal/controller` 禁导 `github.com/egoist/mygo/...`；`desktop-native/internal/views` 禁导 `os`、`os/exec`、`io/fs`、`net/http`、`regexp`、MyGo 根包与 `plugins/...`、`github.com/sahilm/fuzzy`；
 >   - **Rule 12（统一检索门禁）**：`controller`/`views` 非白名单文件禁重复手写 `strings.Contains(strings.ToLower(...), ...)`；
->   - **Rule 13（大文件棘轮）**：锁死监控大文件行数上限（`session.go <= 760`、`tributary_exec.go <= 820`），只降不升。
+>   - **Rule 13（大文件棘轮）**：锁死监控大文件行数上限（`session.go <= 350`、`tributary_exec.go <= 410`、`acp.go <= 320`、`session_runtime.go <= 410`），只降不升。
 > - **已完成迁移（[ADR-0014](adr/0014-mygo-native-desktop-migration.md)，`accepted`）**：Wave M0–M4 已将 `ApplyStateDelta` 收口至 L0 `internal/workflow`，以隔离 L3 子模块 `desktop-native`（纯 Go MyGo `v1.0.0-beta.16` 零补丁）替代 Wails v3 + React 19 作为唯一正式桌面入口。
 
 ## 2. 核心 Struct 与接口 Port 归属矩阵（SSOT）
@@ -94,8 +94,10 @@ flowchart TD
 
 | 文件 | 实测行数 | 约束动作 |
 | --- | ---: | --- |
-| `internal/app/tributary_exec.go` | 812 | 棘轮上限 `820`（Rule 13）；仅通过窄方法委托子文件，禁止继续膨胀 |
-| `internal/app/session.go` | 747 | 棘轮上限 `760`（Rule 13）；新职责落入独立同包文件（如 `session_export.go`、`session_meta.go`） |
+| `internal/app/tributary_exec.go` | 368 | 棘轮上限 `410`（Rule 13）；回合执行与汇流已拆至 `tributary_turn.go`、`tributary_confluence.go` |
+| `internal/app/session.go` | 310 | 棘轮上限 `350`（Rule 13）；持久化与发送回合已拆至 `session_store.go`、`session_turn.go` |
+| `internal/executor/acp.go` | 281 | 棘轮上限 `320`（Rule 13）；客户端流处理与权限/文件回调已拆至 `acp_client.go`、`acp_callbacks.go` |
+| `internal/executor/session_runtime.go` | 371 | 棘轮上限 `410`（Rule 13）；长连接管理与会话建链已拆至 `session_runtime_acp.go`、`session_runtime_open.go` |
 | `desktop-native/**/*.go` | `<= 350`（硬上限） | 软预算 `<= 250` 行，由 `views_guardrails_test.go` 阻断；按业务域拆分，严禁 `wave_*`/`mN_*`/`_ux` 命名（Rule 10） |
 
 ## 5. 渐进式披露契约

@@ -166,6 +166,27 @@ func BuildSessionMarkdown(sv SessionView, tv *TributaryView, format string) Expo
 		if errText := strings.TrimSpace(m.Error); errText != "" {
 			fmt.Fprintf(&b, "\n> 错误：%s\n", sanitizeExportText(errText))
 		}
+		if m.Compaction != nil {
+			fmt.Fprintf(&b, "\n> **上下文压缩** `%s`", sanitizeExportText(string(m.Compaction.Outcome)))
+			if m.Compaction.AuthoritativeStatePreserved {
+				b.WriteString("（权威状态已保留）")
+			}
+			if r := strings.TrimSpace(m.Compaction.Reason); r != "" {
+				fmt.Fprintf(&b, "：%s", sanitizeExportText(r))
+			}
+			b.WriteByte('\n')
+			if m.Compaction.DeniedWrites > 0 {
+				fmt.Fprintf(&b, "> 压缩期拦截写入：%d 次\n", m.Compaction.DeniedWrites)
+			}
+			if m.Compaction.WorktreeDrifted {
+				b.WriteString("> 警告：工作树出现漂移（需人工核对）\n")
+			}
+			if mode == SessionExportFull && strings.TrimSpace(m.Compaction.Summary) != "" {
+				b.WriteString("\n<details><summary>压缩摘要（仅作可观测参考）</summary>\n\n")
+				b.WriteString(truncateRunesExport(sanitizeExportText(strings.TrimSpace(m.Compaction.Summary)), maxExportToolDetailRunes))
+				b.WriteString("\n\n</details>\n")
+			}
+		}
 		if m.Confluence != nil {
 			b.WriteString("\n> **汇流卡片**")
 			if m.Confluence.Tier != "" {

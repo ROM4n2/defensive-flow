@@ -78,3 +78,41 @@ func TestBuildSessionMarkdownCleanFullAndRedaction(t *testing.T) {
 		t.Fatalf("unexpected tributary export: %+v", tribRes)
 	}
 }
+
+func TestBuildSessionMarkdownCompactionBlockAndRedaction(t *testing.T) {
+	runParallel(t)
+	homeRoot := "C:" + `\Users` + `\Alice`
+	sv := SessionView{
+		Session: SessionRecord{ID: "sess-cmp", RepoName: "demo", Title: "压缩测试", ProfileID: "claude-code"},
+		Messages: []SessionMessage{
+			{
+				ID:     "m-cmp",
+				Sender: "assistant",
+				Compaction: &workflow.CompactionResult{
+					Outcome:                     workflow.CompactionOutcomeCompleted,
+					Reason:                      "完成压缩 " + homeRoot + `\repo`,
+					Summary:                     "保留决策 sk-abcdef1234567890",
+					DeniedWrites:                1,
+					WorktreeDrifted:             true,
+					AuthoritativeStatePreserved: true,
+				},
+			},
+		},
+	}
+
+	clean := BuildSessionMarkdown(sv, nil, SessionExportClean)
+	if !strings.Contains(clean.Markdown, "上下文压缩") || !strings.Contains(clean.Markdown, "completed") || !strings.Contains(clean.Markdown, "权威状态已保留") {
+		t.Fatalf("clean compaction export missing expected text:\n%s", clean.Markdown)
+	}
+	if strings.Contains(clean.Markdown, "压缩摘要（仅作可观测参考）") {
+		t.Fatalf("clean export must omit compaction summary details:\n%s", clean.Markdown)
+	}
+	if strings.Contains(clean.Markdown, homeRoot) {
+		t.Fatalf("clean compaction export leaked host path:\n%s", clean.Markdown)
+	}
+
+	full := BuildSessionMarkdown(sv, nil, SessionExportFull)
+	if !strings.Contains(full.Markdown, "压缩摘要（仅作可观测参考）") || strings.Contains(full.Markdown, "sk-abcdef1234567890") {
+		t.Fatalf("full compaction export missing summary or leaked secret:\n%s", full.Markdown)
+	}
+}
