@@ -80,3 +80,22 @@ func TestLaneQueueMoveAndReorder(t *testing.T) {
 		t.Fatalf("unexpected MoveQueuedPromptTo result: ok=%v items=%+v", ok, q.Items)
 	}
 }
+
+func TestEnqueueSteerPromptAndSafetyBoundary(t *testing.T) {
+	if !CanSafeCancelForSteer(false, false) {
+		t.Fatal("expected safe steer cancel when no active tool or pending approval")
+	}
+	if CanSafeCancelForSteer(true, false) {
+		t.Fatal("must not cancel active tool call for steer")
+	}
+	if CanSafeCancelForSteer(false, true) {
+		t.Fatal("must not bypass pending permission approval for steer")
+	}
+
+	var q LaneQueueState
+	q, _ = EnqueuePrompt(q, QueuedPrompt{ID: "n1", Text: "normal"})
+	q, ok := EnqueueSteerPrompt(q, QueuedPrompt{ID: "s1", Text: "steer now"})
+	if !ok || len(q.Items) != 2 || q.Items[0].ID != "s1" || q.Items[0].Mode != QueueModeSteer || q.Items[1].ID != "n1" {
+		t.Fatalf("expected steer item at head, got ok=%v items=%+v", ok, q.Items)
+	}
+}

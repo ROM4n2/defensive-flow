@@ -32,6 +32,7 @@
 | Alma 对标 Wave B（P1）：轻量 Git 交付/聚焦刷新、布局记忆/置顶重命名/`Ctrl+F`/输入历史、`FLOW-C2` 入口（2026-12-31） | [10-alma-wave-b-p1-workbench-ux.md](10-alma-wave-b-p1-workbench-ux.md) | **0 新增依赖**：复用 `workspace.GitManager`、`Window.OnFocus`（2s 冷却）与 `WorkbenchSettings`；暂不引入 `fsnotify` 防 Windows 句柄锁 |
 | Alma 对标 Wave C + `#27` 工程收敛与域命名/门禁根治（2026-12-31） | [12-alma-wave-c-navigation-telemetry-export.md](12-alma-wave-c-navigation-telemetry-export.md) | 全面复用 MyGo `ContextMenu`/`PopoverMenuButton`/`Drag`/`OnFileDrop`/`ShortcutText`；`desktop-native` 引入 `sahilm/fuzzy@v0.1.3`（MIT）；落地 Rule 10–13 机械门禁并消除 `wave_*`/`mN_*`/`_ux` 命名 |
 | Alma 对标 Wave D：Git 分支/Stash、Worktree 清理、跨会话搜索与压缩卡片（2026-12-31） | [14-workbench-git-worktree-search-benchmark.md](14-workbench-git-worktree-search-benchmark.md) | **0 新增依赖**：拒绝 `go-git`/`bleve`；借鉴 Alma 分支 find-or-create、Worktree 结构化拒绝码、可取消异步检索与内联压缩状态卡片 |
+| ACP 分叉/挂载、外部 MCP 透传与 Steer/暂存/缩放/大纲/AUMID 打磨（2026-12-31） | [15-acp-fork-mcp-steer-polish-benchmark.md](15-acp-fork-mcp-steer-polish-benchmark.md) | **0 新增依赖**：复用 `acp-go-sdk` `ListSessions`/`UnstableForkSession` 与基线 `stdio` MCP 透传、只读 `gh` 查重、`#27` 安全 `Steer`、草稿暂存、`TextScale` 缩放、自然日分隔/大纲及 Windows AUMID |
 
 ### 4. 工程演进路线与 OSS 复用核查
 

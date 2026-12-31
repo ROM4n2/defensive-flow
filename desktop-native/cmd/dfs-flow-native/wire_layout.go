@@ -10,6 +10,7 @@ func (w *runtimeWiring) applyStartupLayout(layout workflow.WindowLayoutConfig) {
 	w.st.LeftCollapsed.Set(cfg.LeftCollapsed)
 	w.st.SidebarWidth.Set(cfg.SidebarWidth)
 	w.st.Inspector.Collapsed.Set(cfg.InspectorCollapsed)
+	w.st.FontScale.Set(cfg.FontScale)
 }
 
 func (w *runtimeWiring) restoreLastContextAfterLoad(layout workflow.WindowLayoutConfig) {
@@ -44,6 +45,7 @@ func (w *runtimeWiring) snapshotCurrentLayout() workflow.WindowLayoutConfig {
 		LeftCollapsed:      w.st.LeftCollapsed.Peek(),
 		SidebarWidth:       w.st.SidebarWidth.Peek(),
 		InspectorCollapsed: w.st.Inspector.Collapsed.Peek(),
+		FontScale:          workflow.ClampFontScale(w.st.FontScale.Peek()),
 		LastRepo:           w.activeRepo(),
 		LastSessionID:      w.targetSession(),
 	}

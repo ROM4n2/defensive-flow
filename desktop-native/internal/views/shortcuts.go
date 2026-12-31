@@ -163,6 +163,44 @@ func (sh *WorkbenchShell) registerGlobalShortcuts() {
 		sh.state.Nav.RenameDialogOpen.Set(true)
 	})
 
+	// Alt+S：暂存当前输入框草稿，若为空则打开/收起草稿暂存箱。
+	ui.Shortcut(ui.Alt, ui.KeyS, func() {
+		if sh.hasBlockingModalOpen() || sh.state.Media == nil {
+			return
+		}
+		sv := sh.state.ActiveSession.Peek()
+		if sv == nil {
+			return
+		}
+		lane := normalizeLane(sh.state.ActiveLane.Peek())
+		draftSig := sh.state.DraftMain
+		if lane != "main" {
+			draftSig = sh.state.DraftTrib
+		}
+		if draftSig.Peek() != "" && sh.actions.OnStashDraft != nil {
+			sh.actions.OnStashDraft(sv.Session.ID + ":" + lane)
+			return
+		}
+		sh.state.Media.DraftStashOpen.Set(!sh.state.Media.DraftStashOpen.Peek())
+	})
+
+	// Ctrl+= / Ctrl+- / Ctrl+0：全局字号缩放与重置。
+	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() {
+		if sh.actions.OnAdjustFontScale != nil {
+			sh.actions.OnAdjustFontScale(1)
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() {
+		if sh.actions.OnAdjustFontScale != nil {
+			sh.actions.OnAdjustFontScale(-1)
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.Key0, func() {
+		if sh.actions.OnResetFontScale != nil {
+			sh.actions.OnResetFontScale()
+		}
+	})
+
 	// Ctrl+/：打开或关闭快捷键速查表。
 	ui.Shortcut(ui.Cmd, ui.KeySlash, func() {
 		if sh.state.Nav == nil {

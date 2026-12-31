@@ -38,13 +38,14 @@
   - **Alma 对标 Wave C + `#27` 工程收敛与域命名/门禁根治（已完成，`2026-12-31`）**：见 [research/12](research/12-alma-wave-c-navigation-telemetry-export.md) — `114d849` 引入 `sahilm/fuzzy@v0.1.3`（MIT）统一模糊检索、L2 脱敏收敛与两档会话 Markdown 导出、逐轮/累计遥测分列、删除确认/右键菜单/`Ctrl+Tab`/导航历史/快捷键速查、队列拖拽重排与安全即发、Diff 暂存分组筛选/全折展、Files 选区引用，并将全仓 `wave_*`/`mN_*`/`_ux` 命名重构为稳定业务域且落地 Rule 10–13 机械门禁。
   - **原生 `/compact` 约束连续性（`#62` · 已完成并关单，`2026-12-31`）**：见 [research/13](research/13-compact-constraint-continuity-benchmark.md) — PR `#63`（`f39ec74` + `5002c98`，0 新增依赖）完成 ACP 原生 `session.compaction` 消费、非驱逐 `DenyWrites`、长驻 ACP 进程生命周期解耦与 4 宿主真机探针；Issue `#62` 已关单。
   - **大文件拆解 + `#62` 压缩 UI 卡片 + Alma 对标 Wave D（已完成，`2026-12-31`）**：见 [research/14](research/14-workbench-git-worktree-search-benchmark.md) — 拆解 `acp.go` / `session_runtime.go` / `tributary_exec.go` / `session.go` 并收紧 Rule 13 棘轮；新增 `#62` 压缩结果卡片与导出块；零新增依赖落地 Git 分支/Stash、Worktree 生命周期安全清理与跨会话全文搜索（`Ctrl+Shift+F`）。
+  - **ACP 分叉/挂载 + 外部 MCP 透传 + L2 `gh` 查重 + 安全 `Steer`/暂存/缩放/大纲/AUMID（已完成，`2026-12-31`）**：见 [research/15](research/15-acp-fork-mcp-steer-polish-benchmark.md) — 零新增依赖落地会话分叉（`acp_native` + `summary_fallback`）与 ACP 原生会话挂载、按仓库外部 MCP 临时透传、只读 `gh issue list` 查重、严守 `#27` 边界的队列纠偏、草稿暂存（`Alt+S`）、全局字号缩放（`Ctrl+=/-/0`）、自然日分隔/提问大纲与 Windows AUMID 注册。
 - **Wave 4（P3 · 条件触发，暂不立项）**：`FLOW-D2 / #20`（Windows 主机 + Android 伴侣只读/审批；D1 不是 D2 的硬依赖，且 `#20` 不纳入 `#19` 迁移范围）。
 
 ## 后续演进项（Backlog / Emergent Ideas）
 
 1. **会话上下文与遥测状态条**：*已落地（PR `#49`，`adae3d7`）*，展示上下文窗口占用比例、最近耗时、轮次、协议层 Token 明细与高水位快捷动作（`ui.Popover`）。
 2. **形态甲左栏「插件（Plugins）」生态落地**：基于 ADR-0009 声明式扩展注册表，逐步支持自定义面板、命令、生命周期钩子与仓库技术栈探测器；待出现真实外部插件需求后再评估进程外插件宿主。
-3. **L2 体系进化闭环一键化**：*已落地基础闭环（PR `#49`，`adae3d7`）*，支持「回喂主河道处理」与「复制脱敏 Issue 草稿」（零自动外写）；一键 `gh issue list` 查重仍按需演进。
+3. **L2 体系进化闭环一键化**：*已落地（PR `#49` + 只读查重增强）*，支持「回喂主河道处理」、「复制脱敏 Issue 草稿」与只读 `gh issue list` 查重弹窗（零自动外写）。
 4. **路线 C 多会话 / 多支流并列分屏 ADE 视图**：暂缓递归分屏树（见 [research/08](research/08-workbench-terminal-telemetry-benchmark.md)）；若日后真机高频出现双河道对照需求，再评估受控 2 栏双泳道模式。
 5. **自主协调者派工（MCP / Tool 插槽）**：*已提升至 M5c（见 [ADR 0012](adr/0012-coordinator-containment-ephemeral-mcp-and-working-tree-diff.md)）*，经 ACP `NewSessionRequest.McpServers` 注入每会话临时 loopback HTTP MCP，CLI 继续保留 ```` ```dfs-branch ```` 兜底。
 6. **按需强化的可选后台安全带**：仅在真机观察到 Agent 脱离沙箱或 Worktree 越界时，启用严格 commit SHA 验收、不可变证据链与路径越界拦截。

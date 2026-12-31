@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -87,6 +88,15 @@ func (sh *WorkbenchShell) renderComposerQueue(laneKey string) {
 						s.BorderColor(s.Palette.Border),
 					).Children(func() {
 					ui.Text(fmt.Sprintf("%d.", i+1)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+					if it.Mode == controller.QueueModeSteer {
+						ui.Badge("纠偏").Style(
+							s.Background(Semantic.WarningSoft),
+							s.TextColor(Semantic.WarningText),
+							s.BorderWidth(1),
+							s.BorderColor(Semantic.WarningBorder),
+							s.NoShrink(true),
+						)
+					}
 					ui.Text(preview).Style(s.Grow(1), s.FontSize(11), s.TextColor(s.Palette.Text), s.MaxLines(1))
 					if len(it.Attachments) > 0 {
 						ui.Badge(fmt.Sprintf("附件 %d", len(it.Attachments))).Style(

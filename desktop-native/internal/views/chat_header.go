@@ -70,6 +70,7 @@ func (sh *WorkbenchShell) renderChatHeader(sv *app.SessionView) {
 			}
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			sh.renderChatOutlinePopover(sv.Messages)
 			sh.renderDFSStatusBadge()
 			if sh.actions.OnExportSessionMarkdown != nil {
 				lane := normalizeLane(sh.state.ActiveLane.Peek())

@@ -33,7 +33,7 @@ func (sh *WorkbenchShell) renderComposerProfile(sessionID string, isMain bool) {
 	})
 }
 
-func (sh *WorkbenchShell) renderComposerActionButtons(sessionID, activeLane, laneKey string, isMain bool, draftSig *ui.Signal[string], doSend func()) {
+func (sh *WorkbenchShell) renderComposerActionButtons(sessionID, activeLane, laneKey string, isMain bool, draftSig *ui.Signal[string], doSend, doSteer func()) {
 	hasContent := func() bool {
 		return strings.TrimSpace(draftSig.Get()) != "" || len(sh.state.Media.AttachmentsForLane(laneKey)) > 0
 	}
@@ -55,6 +55,7 @@ func (sh *WorkbenchShell) renderComposerActionButtons(sessionID, activeLane, lan
 				sh.actions.OnPickAttachments(laneKey)
 			}, s.TextColor(s.Palette.TextMuted)).Tooltip("添加图片或文件附件（也支持直接粘贴截图或拖入窗口）")
 		}
+		sh.renderComposerStashButton(laneKey, draftSig)
 		sh.renderComposerVoiceControl()
 		if isMain {
 			ui.ButtonBase().
@@ -77,6 +78,7 @@ func (sh *WorkbenchShell) renderComposerActionButtons(sessionID, activeLane, lan
 				sending = sh.state.TribSending.Get()[laneKey]
 			}
 			if sending {
+				sh.renderComposerSteerButton(hasContent, doSteer)
 				ui.ButtonBase().
 					Label("入队").
 					Tooltip("本轮完成后自动发送").

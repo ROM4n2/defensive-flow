@@ -10,12 +10,41 @@ import (
 // MaxQueuedPerLane 限制单个泳道排队追问的最大条数。
 const MaxQueuedPerLane = 8
 
+const (
+	// QueueModeNormal 表示常规尾插追问，等待当前轮次自然结束。
+	QueueModeNormal = ""
+	// QueueModeSteer 表示高优先级纠偏消息，仅在安全边界允许中止时抢占队头。
+	QueueModeSteer = "steer"
+)
+
 // QueuedPrompt 描述忙碌期暂存等待本轮结束后自动发出的追问条目。
 type QueuedPrompt struct {
 	ID              string
 	Text            string
+	Mode            string
 	OverrideProfile string
 	Attachments     []workflow.PromptAttachment
+}
+
+// CanSafeCancelForSteer 校验 #27 安全边界：存在活跃工具调用或待审批权限请求时禁止中止当前轮次。
+func CanSafeCancelForSteer(hasActiveTool, hasPendingPerm bool) bool {
+	return !hasActiveTool && !hasPendingPerm
+}
+
+// EnqueueSteerPrompt 将纠偏消息插入队头（优先于常规排队条目），受 MaxQueuedPerLane 上限保护。
+func EnqueueSteerPrompt(q LaneQueueState, item QueuedPrompt) (LaneQueueState, bool) {
+	item.Text = strings.TrimSpace(item.Text)
+	if item.Text == "" && len(item.Attachments) == 0 {
+		return q, false
+	}
+	if len(q.Items) >= MaxQueuedPerLane {
+		return q, false
+	}
+	next := CloneLaneQueue(q)
+	item.Mode = QueueModeSteer
+	item.Attachments = workflow.ClonePromptAttachments(item.Attachments)
+	next.Items = slices.Insert(next.Items, 0, item)
+	return next, true
 }
 
 // LaneQueueState 保存单个泳道的排队列表及暂停状态。
