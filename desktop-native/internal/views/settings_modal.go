@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/ROM4n2/defensive-flow/internal/app"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -39,6 +40,8 @@ func syncSettingsDraftFromPersisted(admin *AdminState) {
 		admin.SettingsThemeMode.Set(0)
 		admin.SettingsMainReadOnly.Set(false)
 		admin.SettingsCoordinatorMCP.Set(false)
+		admin.SettingsExternalMCPs.Set(nil)
+		admin.MCPFormError.Set("")
 		admin.Speech.SyncFromConfig(admin.Speech.BuildConfig())
 		return
 	}
@@ -56,6 +59,8 @@ func syncSettingsDraftFromPersisted(admin *AdminState) {
 	admin.SettingsThemeMode.Set(themeIdx)
 	admin.SettingsMainReadOnly.Set(ws.ExperimentalMainReadOnly)
 	admin.SettingsCoordinatorMCP.Set(ws.CoordinatorMCPEnabled)
+	admin.SettingsExternalMCPs.Set(workflow.CloneExternalMCPServers(ws.ExternalMCPServers))
+	admin.MCPFormError.Set("")
 	admin.Speech.SyncFromConfig(ws.Speech)
 }
 
@@ -70,9 +75,9 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 	}
 
 	ui.Dialog(admin.SettingsOpen, func(panel ui.Element) {
-		panel.Style(styleModalPanel, s.Width(680), s.MaxWidth(820), s.MaxHeight(820), s.Padding(14), s.Gap(10))
+		panel.Style(styleModalPanel, s.Width(680), s.MaxWidth(820), s.MaxHeight(720), s.Padding(14), s.Gap(10))
 
-		ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Icon(iconSettings).Style(s.Width(16), s.Height(16), s.TextColor(Semantic.Accent))
 				ui.Text("工作台设置").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
@@ -80,7 +85,7 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 			iconButton(iconClose, "关闭设置", closeSettings).Disabled(admin.SettingsSaving)
 		})
 
-		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+		ui.ScrollView().Style(s.Grow(1), s.Shrink(1), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 				ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(10), s.Gap(6)).Children(func() {
 					ui.Text("外观主题").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
@@ -166,11 +171,12 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 				})
 
 				sh.renderDiagLogSection()
+				sh.renderExternalMCPSettingsSection()
 				sh.renderSpeechSettingsSection()
 			})
 		})
 
-		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8), s.NoShrink(true)).Children(func() {
 			ui.Button("取消").Disabled(admin.SettingsSaving).OnClick(closeSettings).Style(s.Padding(5, 14), s.FontSize(12), s.Radius(6))
 			ui.Button(func() string {
 				if admin.SettingsSaving.Get() {
@@ -185,6 +191,10 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 				themeMode := themeModeFromIndex(admin.SettingsThemeMode.Peek())
 				mainRO := admin.SettingsMainReadOnly.Peek()
 				coordMCP := admin.SettingsCoordinatorMCP.Peek()
+				extMCPs := workflow.CloneExternalMCPServers(admin.SettingsExternalMCPs.Peek())
+				if extMCPs == nil {
+					extMCPs = []workflow.ExternalMCPServer{}
+				}
 				speechCfg := admin.Speech.BuildConfig()
 				if sh.actions.OnSaveSettings != nil {
 					sh.actions.OnSaveSettings(app.UpdateSettingsRequest{
@@ -192,6 +202,7 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 						ThemeMode:                &themeMode,
 						ExperimentalMainReadOnly: &mainRO,
 						CoordinatorMCPEnabled:    &coordMCP,
+						ExternalMCPServers:       &extMCPs,
 						Speech:                   &speechCfg,
 					})
 				}

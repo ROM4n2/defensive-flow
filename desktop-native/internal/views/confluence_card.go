@@ -109,6 +109,11 @@ func (sh *WorkbenchShell) renderConfluenceCard(sessionID string, card app.Conflu
 							sh.actions.OnCopySystemicIssueDraft(card)
 						}
 					}).Style(s.Padding(3, 9), s.FontSize(11), s.Radius(6), s.Background(Semantic.CardBg), s.TextColor(s.Palette.Text), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+					ui.Button("查重 (gh)").Label("查重 (gh)").OnClick(func() {
+						if sh.actions.OnCheckSystemicDuplicates != nil {
+							sh.actions.OnCheckSystemicDuplicates(card)
+						}
+					}).Style(s.Padding(3, 9), s.FontSize(11), s.Radius(6), s.Background(Semantic.CardBg), s.TextColor(Semantic.Accent), s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder))
 				})
 			})
 		}

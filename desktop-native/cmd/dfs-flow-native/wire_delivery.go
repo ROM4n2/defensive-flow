@@ -218,6 +218,7 @@ func (w *runtimeWiring) deliveryActions() views.DeliveryActions {
 			}
 			w.st.StatusNotice.Set("已复制脱敏体系改进 Issue 草稿（请先去重确认）")
 		},
+		OnCheckSystemicDuplicates: w.checkSystemicDuplicatesAsync,
 	}
 }
 

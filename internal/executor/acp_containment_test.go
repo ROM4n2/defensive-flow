@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	acp "github.com/coder/acp-go-sdk"
+
 	"github.com/ROM4n2/defensive-flow/internal/proc"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
@@ -201,5 +203,42 @@ func TestBuildACPSessionEnvOpenCodeReadOnly(t *testing.T) {
 	_, rwSandbox := buildACPSessionEnv(AgentProfile{ID: "opencode-acp", Command: "opencode"}, PermWorktreeWrite)
 	if rwSandbox != "" {
 		t.Fatalf("expected empty sandbox for worktree_write opencode, got %q", rwSandbox)
+	}
+}
+
+func TestBuildACPMCPServersTransportsAndSignature(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoints := []MCPServerEndpoint{
+		{Name: "local-stdio", Transport: "stdio", Command: exe, Env: map[string]string{"B": "2", "A": "1"}},
+		{Name: "remote-http", Transport: "http", URL: "https://example.com/mcp", Headers: map[string]string{"X-Key": "v"}},
+		{Name: "remote-sse", Transport: "sse", URL: "http://127.0.0.1:8080/sse"},
+	}
+
+	// Baseline agent (no http/sse caps): only stdio is mapped with non-nil Args/Env.
+	base := buildACPMCPServers(acp.AgentCapabilities{}, endpoints)
+	if len(base) != 1 || base[0].Stdio == nil {
+		t.Fatalf("expected only stdio mapped without caps, got %+v", base)
+	}
+	if base[0].Stdio.Args == nil || len(base[0].Stdio.Env) != 2 || base[0].Stdio.Env[0].Name != "A" {
+		t.Fatalf("unexpected stdio payload: %+v", base[0].Stdio)
+	}
+
+	// Full caps: all 3 transports mapped.
+	full := buildACPMCPServers(acp.AgentCapabilities{McpCapabilities: acp.McpCapabilities{Http: true, Sse: true}}, endpoints)
+	if len(full) != 3 || full[0].Stdio == nil || full[1].Http == nil || full[2].Sse == nil {
+		t.Fatalf("expected stdio+http+sse mapped, got %+v", full)
+	}
+
+	sig1 := mcpServersSignature(endpoints)
+	sig2 := mcpServersSignature([]MCPServerEndpoint{endpoints[2], endpoints[0], endpoints[1]})
+	if sig1 != sig2 {
+		t.Fatalf("expected order-independent signature: %q vs %q", sig1, sig2)
+	}
+	changed := []MCPServerEndpoint{endpoints[0], {Name: "remote-http", Transport: "http", URL: "https://example.com/mcp2"}, endpoints[2]}
+	if mcpServersSignature(changed) == sig1 {
+		t.Fatal("expected signature change when endpoint URL changes")
 	}
 }

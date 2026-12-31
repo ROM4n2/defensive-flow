@@ -32,6 +32,7 @@ type DeliveryActions struct {
 	OnRevokeHandoff            func(sessionID, tribID, handoffID string)
 	OnFeedSystemicSuggestion   func(card app.ConfluenceCard)
 	OnCopySystemicIssueDraft   func(card app.ConfluenceCard)
+	OnCheckSystemicDuplicates  func(card app.ConfluenceCard)
 }
 
 // HandoffPreviewState 持有当前打开的交接只读预览弹窗上下文。
@@ -77,6 +78,15 @@ type DeliveryState struct {
 	HandoffConfirmed      *ui.Signal[bool]
 	RecoveryExpanded      *ui.Signal[map[string]bool]
 
+	SystemicDupOpen      *ui.Signal[bool]
+	SystemicDupBusy      *ui.Signal[bool]
+	SystemicDupQuery     *ui.Signal[string]
+	SystemicDupRepo      *ui.Signal[string]
+	SystemicDupAvailable *ui.Signal[bool]
+	SystemicDupNote      *ui.Signal[string]
+	SystemicDupError     *ui.Signal[string]
+	SystemicDupHits      *ui.Signal[[]app.SystemicIssueHit]
+
 	edMu          sync.Mutex
 	logEditor     *cachedEditorEntry
 	verifyEditors map[string]*cachedEditorEntry
@@ -113,6 +123,14 @@ func NewDeliveryState() *DeliveryState {
 		HandoffTargetProfile:  ui.NewSignal(""),
 		HandoffConfirmed:      ui.NewSignal(false),
 		RecoveryExpanded:      ui.NewSignalFunc(map[string]bool{}, nil),
+		SystemicDupOpen:       ui.NewSignal(false),
+		SystemicDupBusy:       ui.NewSignal(false),
+		SystemicDupQuery:      ui.NewSignal(""),
+		SystemicDupRepo:       ui.NewSignal(""),
+		SystemicDupAvailable:  ui.NewSignal(false),
+		SystemicDupNote:       ui.NewSignal(""),
+		SystemicDupError:      ui.NewSignal(""),
+		SystemicDupHits:       ui.NewSignalFunc([]app.SystemicIssueHit(nil), nil),
 		verifyEditors:         make(map[string]*cachedEditorEntry),
 	}
 }

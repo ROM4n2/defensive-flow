@@ -93,11 +93,15 @@ func (r InvokeRequest) effectivePermission() PermissionMode {
 	return PermReadOnly
 }
 
-// MCPServerEndpoint 描述按会话注入到 ACP 后端的临时 HTTP MCP 端点。
+// MCPServerEndpoint 描述按会话注入到 ACP 后端的临时或外部 MCP 端点（stdio / http / sse）。
 type MCPServerEndpoint struct {
-	Name    string            `json:"name"`
-	URL     string            `json:"url"`
-	Headers map[string]string `json:"headers,omitempty"`
+	Name      string            `json:"name"`
+	Transport string            `json:"transport,omitempty"`
+	URL       string            `json:"url,omitempty"`
+	Headers   map[string]string `json:"headers,omitempty"`
+	Command   string            `json:"command,omitempty"`
+	Args      []string          `json:"args,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
 }
 
 // RuntimeContainmentInfo 描述会话或单轮调用实际生效的只读隔离与能力协商状态。
