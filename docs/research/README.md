@@ -39,6 +39,7 @@
 | Issue #21 全波次（P0–P3）OSS 复用、验收/检查点/守卫/快照/ConPTY 选型与 `CLI #48` 边界 | [06-roadmap-oss-reuse-and-modular-contracts.md](06-roadmap-oss-reuse-and-modular-contracts.md) | 仓内资产复用清单；`doublestar/v4`、`gofrs/flock` 准入与不引入红线；沉淀 `CLI #48` Win11 Job Object 逃逸教训 |
 | Windows 人工接管交互终端后继续原进程（`FLOW-C2 / #16`，2026-12-31） | [2026-12-31-flow-c2-windows-interactive-terminal.md](../specs/2026-12-31-flow-c2-windows-interactive-terminal.md) | 借鉴 Crush v1.0.0 输入归属互斥概念（禁复制 FSL 源码）；L1 `x/conpty@v0.2.0` + `CREATE_SUSPENDED` + Job Object + `PauseIdle`，L2 环形缓冲与非杀进程 `attachConn`，L3/L4 复用 `mygo/plugins/terminal` `Options.Conn` |
 | `dfs-cli v5.5.0` 跨会话 `strict_env`、CI `v4.2.1` 兼容性与窄 ACL 升级（2026-12-31） | [11-dfs-cli-v55-acl-and-config.md](11-dfs-cli-v55-acl-and-config.md) | `v4.2.1` 忽略未知子表无需改 CI；`strict_env = true` 在 Windows 覆盖全部测试必需键并消除 `agent_harness` 缓存失效；保留多模块 Go 自动影响图；扩展 `DFSImpactInspectSummary` 与只读 `AdvisoryProposal` |
+| 原生上下文压缩后约束连续性与 ACP 协议支持（`#62`，2026-12-31） | [13-compact-constraint-continuity-benchmark.md](13-compact-constraint-continuity-benchmark.md) | **0 新增依赖**：复用 `acp-go-sdk@v0.20.0` 原生 `session.compaction` / `compaction_update`；借鉴 `alma`（`EndCompaction` / 区分 `cancelled` 与 `failed`）、`opencode`（防角色失权与摘要期写暴露）、`codex-acp` / `claude-agent-acp` / `pydantic-ai #16804` 边界收尾 |
 
 ## 延伸索引（架构决策与规格）
 

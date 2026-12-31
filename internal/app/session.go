@@ -75,8 +75,9 @@ type SessionMessage struct {
 	Tools           []SessionToolEvent  `json:"tools,omitempty"`
 	WorkerResult    *WorkerDispatchCard `json:"worker_result,omitempty"`
 	VerifyResult    *SessionVerifyCard  `json:"verify_result,omitempty"`
-	Confluence           *ConfluenceCard     `json:"confluence,omitempty"`
-	BranchProposals      []BranchProposal             `json:"branch_proposals,omitempty"`
+	Confluence           *ConfluenceCard            `json:"confluence,omitempty"`
+	Compaction           *workflow.CompactionResult `json:"compaction,omitempty"`
+	BranchProposals      []BranchProposal           `json:"branch_proposals,omitempty"`
 	Attachments          []workflow.AttachmentSummary `json:"attachments,omitempty"`
 	UnexpectedDirtyFiles []string                     `json:"unexpected_dirty_files,omitempty"`
 	Status               string              `json:"status,omitempty"` // "completed" | "cancelled" | "error"
@@ -484,6 +485,9 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 	}
 	if len(msg) > MaxSessionMessageBytes {
 		return SendSessionMessageResult{}, appErr("input", "消息内容超出长度限制", fmt.Sprintf("bytes=%d max=%d", len(msg), MaxSessionMessageBytes), "", false)
+	}
+	if isCompactCommand(msg) {
+		return s.sendMainCompactTurn(ctx, sessionDir, rec, msg, attSums, req)
 	}
 	history, err := loadSessionMessages(sessionDir)
 	if err != nil {

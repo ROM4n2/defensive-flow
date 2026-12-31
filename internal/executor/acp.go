@@ -162,6 +162,9 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 				ReadTextFile:  true,
 				WriteTextFile: perm == PermWorktreeWrite || perm == PermNativeShell,
 			},
+			Session: &acp.ClientSessionCapabilities{
+				Compaction: &acp.CompactionCapabilities{},
+			},
 			Terminal: false,
 		},
 		ClientInfo: &acp.Implementation{
@@ -196,7 +199,9 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 	client.flushPending()
 	if promptErr != nil {
 		waitRes, waitErr := shutdown(true)
-		return client.result(version, string(sessionID)), classifyACPError("acp prompt", promptErr, waitRes, waitErr)
+		out := client.result(version, string(sessionID))
+		out.Compaction = client.finalizeCompaction(ctx.Err() != nil)
+		return out, classifyACPError("acp prompt", promptErr, waitRes, waitErr)
 	}
 
 	// 正常完成：先关 stdin 给 Agent 优雅退出窗口，再检查进程退出码与受控故障。
@@ -235,15 +240,25 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 	case <-time.After(1 * time.Second):
 	}
 	if waitOutcome.res.Fault == proc.FaultIdleTimeout || waitOutcome.res.Fault == proc.FaultCeilingTimeout || waitOutcome.res.Fault == proc.FaultProcess {
-		return client.result(version, string(sessionID)), classifyACPError("acp exit", waitOutcome.err, waitOutcome.res, waitOutcome.err)
+		out := client.result(version, string(sessionID))
+		out.Compaction = client.finalizeCompaction(false)
+		out.StopReason = string(promptResp.StopReason)
+		return out, classifyACPError("acp exit", waitOutcome.err, waitOutcome.res, waitOutcome.err)
 	}
 	if !terminatedByClient && (waitOutcome.res.Fault != proc.FaultNone || waitOutcome.res.ExitCode != 0) {
 		if waitOutcome.err == nil {
 			waitOutcome.err = fmt.Errorf("exit %d", waitOutcome.res.ExitCode)
 		}
-		return client.result(version, string(sessionID)), classifyACPError("acp exit", waitOutcome.err, waitOutcome.res, waitOutcome.err)
+		out := client.result(version, string(sessionID))
+		out.Compaction = client.finalizeCompaction(false)
+		out.StopReason = string(promptResp.StopReason)
+		return out, classifyACPError("acp exit", waitOutcome.err, waitOutcome.res, waitOutcome.err)
 	}
-	return client.result(version, string(sessionID)), acpPromptStopError(promptResp.StopReason)
+	stopErr := acpPromptStopError(promptResp.StopReason)
+	out := client.result(version, string(sessionID))
+	out.Compaction = client.finalizeCompaction(promptResp.StopReason == acp.StopReasonCancelled)
+	out.StopReason = string(promptResp.StopReason)
+	return out, stopErr
 }
 
 func classifyACPError(stage string, rpcErr error, waitRes proc.Result, waitErr error) error {
@@ -274,6 +289,7 @@ type acpClient struct {
 	pendingKind    StreamEventKind
 	pendingBuf     strings.Builder
 	pendingSince   time.Time
+	compaction     turnCompactionTracker
 	toolEvents     atomic.Int64
 	deniedRequests atomic.Int64
 
@@ -309,6 +325,7 @@ func (c *acpClient) beginTurn(req InvokeRequest, writeDiag func([]byte)) {
 	c.pendingBuf.Reset()
 	c.pendingKind = ""
 	c.pendingSince = time.Time{}
+	c.compaction.reset()
 	c.mu.Unlock()
 	c.toolEvents.Store(0)
 	c.deniedRequests.Store(0)
@@ -422,6 +439,12 @@ func (c *acpClient) flushPending() {
 	}
 }
 
+func (c *acpClient) finalizeCompaction(cancelled bool) *workflow.CompactionEvent {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.compaction.finalize(cancelled)
+}
+
 func (c *acpClient) result(version, sessionID string) InvokeResult {
 	c.mu.Lock()
 	text := c.text.String()
@@ -507,6 +530,18 @@ func (c *acpClient) SessionUpdate(_ context.Context, params acp.SessionNotificat
 			Status: status,
 		})
 	}
+	if cu := params.Update.CompactionUpdate; cu != nil {
+		red := c.currentRedactor()
+		c.mu.Lock()
+		c.compaction.handleCompactionUpdate(cu, red)
+		c.mu.Unlock()
+	}
+	if cc := params.Update.CompactionSummaryChunk; cc != nil {
+		red := c.currentRedactor()
+		c.mu.Lock()
+		c.compaction.handleCompactionSummaryChunk(cc, red)
+		c.mu.Unlock()
+	}
 	c.handleControlsUpdate(params.Update)
 	return nil
 }
@@ -544,6 +579,37 @@ func (c *acpClient) RequestPermission(ctx context.Context, params acp.RequestPer
 	c.proc.TouchActivity()
 	req := c.currentReq()
 	g := c.currentGuard()
+	if req.DenyWrites {
+		if blocked, reason := isCompactionWriteOrExecBlocked(params.ToolCall); blocked {
+			c.flushPending()
+			c.deniedRequests.Add(1)
+			if g != nil {
+				allLocs := allToolLocations(params.ToolCall)
+				firstLoc := ""
+				if len(allLocs) > 0 {
+					firstLoc = allLocs[0]
+				}
+				g.RecordExternalDeny(GuardOperation{
+					Operation:        "tool_call",
+					TargetPath:       firstLoc,
+					ToolCall:         &params.ToolCall,
+					Write:            isWriteToolCall(params.ToolCall),
+					IsCoordinatorMCP: hasCoordinatorMCPTitle(params.ToolCall),
+				}, reason)
+			}
+			c.writeDiagSafe([]byte(fmt.Sprintf("[dfs-flow] denied permission during compaction (%s): %s\n", params.ToolCall.ToolCallId, reason)))
+			c.emitEvent(StreamEvent{
+				Kind:    StreamPermissionDenied,
+				Title:   "压缩轮已拒绝操作",
+				Summary: clipSummary(reason, 220),
+				Status:  "denied",
+			})
+			if id, ok := pickPermissionOption(params.Options, acp.PermissionOptionKindRejectOnce, acp.PermissionOptionKindRejectAlways); ok {
+				return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeSelected(id)}, nil
+			}
+			return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}, nil
+		}
+	}
 	if g == nil && req.Permission == PermNativeShell {
 		if resp, handled, hErr := c.handleInteractivePermission(ctx, req, params); handled {
 			return resp, hErr
@@ -723,6 +789,26 @@ func (c *acpClient) WriteTextFile(ctx context.Context, params acp.WriteTextFileR
 	c.proc.TouchActivity()
 	req := c.currentReq()
 	g := c.currentGuard()
+	if req.DenyWrites {
+		reason := "compaction turn forbids write_file"
+		c.flushPending()
+		c.deniedRequests.Add(1)
+		if g != nil {
+			g.RecordExternalDeny(GuardOperation{
+				Operation:  "write_file",
+				TargetPath: params.Path,
+				Write:      true,
+			}, reason)
+		}
+		c.writeDiagSafe([]byte(fmt.Sprintf("[dfs-flow] denied write_text_file %s: %s\n", params.Path, reason)))
+		c.emitEvent(StreamEvent{
+			Kind:    StreamPermissionDenied,
+			Title:   "压缩轮已拒绝写入",
+			Summary: clipSummary(reason, 220),
+			Status:  "denied",
+		})
+		return acp.WriteTextFileResponse{}, fmt.Errorf("write denied: %w: %s", ErrPermissionDenied, reason)
+	}
 	askApproved := false
 	if g != nil {
 		eval := g.Evaluate(ctx, req, GuardOperation{

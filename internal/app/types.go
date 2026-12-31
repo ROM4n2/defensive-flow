@@ -97,4 +97,5 @@ type Dependencies struct {
 	Hooks               []LifecycleHook
 	SpeechRecorder      speech.Recorder
 	SpeechTranscribers  *speech.Registry
+	GuardPlatform       string
 }

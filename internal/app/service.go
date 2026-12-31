@@ -57,6 +57,7 @@ type Service struct {
 	speechMu              sync.Mutex
 	activeRec             *activeVoiceRecording
 	dfsLookPath           func(string) (string, error)
+	guardPlatform         string
 }
 
 // NewService 使用默认生产适配器创建共享应用服务。
@@ -168,6 +169,7 @@ func NewServiceWithDeps(deps Dependencies) *Service {
 		speechRecorder:     deps.SpeechRecorder,
 		speechTranscribers: deps.SpeechTranscribers,
 		speechModels:       speechModels,
+		guardPlatform:      deps.GuardPlatform,
 	}
 	svc.hydrateCustomAgents()
 	return svc
