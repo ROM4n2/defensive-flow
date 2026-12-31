@@ -78,12 +78,20 @@ jobs:
       - name: Main branch smoke
         if: github.event_name == 'push'
         run: go test ./internal/workflow
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-      - name: Install gate CLI
-        run: pip install 'git+https://github.com/ROM4n2/defensive-cli.git@v4.2.1'
+      - name: Install gate CLI (dfs-cli v5.5.0 release binary)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DFS_CLI_VERSION: v5.5.0
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/dfs-cli"
+          mkdir -p "$dir"
+          gh release download "$DFS_CLI_VERSION" -R ROM4n2/defensive-cli -p dfs-cli-linux-amd64 -p SHA256SUMS -D "$dir"
+          (cd "$dir" && sha256sum -c --ignore-missing SHA256SUMS)
+          install -m 0755 "$dir/dfs-cli-linux-amd64" "$dir/dfs-cli"
+          echo "$dir" >> "$GITHUB_PATH"
+          "$dir/dfs-cli" --version
       - name: Progressive gate (ci)
         run: dfs-cli check --mode ci
 
