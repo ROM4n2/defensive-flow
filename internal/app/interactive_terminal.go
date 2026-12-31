@@ -104,6 +104,7 @@ type interactiveTerminalEntry struct {
 	nextSubID       uint64
 	subs            map[uint64]chan workflow.InteractiveTerminalSnapshot
 	resumeCh        chan struct{}
+	drainDone       chan struct{}
 	done            chan struct{}
 }
 
@@ -224,6 +225,9 @@ func (e *interactiveTerminalEntry) onHumanWaitExpired() {
 }
 
 func (e *interactiveTerminalEntry) drainLoop() {
+	if e.drainDone != nil {
+		defer close(e.drainDone)
+	}
 	buf := make([]byte, 4096)
 	for {
 		n, err := e.pty.Read(buf)
@@ -276,6 +280,14 @@ func (e *interactiveTerminalEntry) handleOutput(chunk []byte) {
 func (e *interactiveTerminalEntry) waitLoop() {
 	defer close(e.done)
 	res, err := e.pty.Wait()
+	if e.drainDone != nil {
+		timer := time.NewTimer(500 * time.Millisecond)
+		select {
+		case <-e.drainDone:
+		case <-timer.C:
+		}
+		timer.Stop()
+	}
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -504,8 +516,9 @@ func (s *Service) StartInteractiveCommand(ctx context.Context, req StartInteract
 		agentBuf: ringBytes{cap: interactiveAgentOutputCapBytes},
 		viewers:  make(map[uint64]*interactiveViewer),
 		subs:     make(map[uint64]chan workflow.InteractiveTerminalSnapshot),
-		resumeCh: make(chan struct{}),
-		done:     make(chan struct{}),
+		resumeCh:  make(chan struct{}),
+		drainDone: make(chan struct{}),
+		done:      make(chan struct{}),
 	}
 	if owner == workflow.TerminalOwnerHuman {
 		entry.pty.PauseIdle()
