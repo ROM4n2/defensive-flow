@@ -2,36 +2,16 @@ package views
 
 import (
 	"fmt"
-	"regexp"
 	"runtime/debug"
 
+	"github.com/ROM4n2/defensive-flow/internal/app"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-type secretPatternRule struct {
-	re   *regexp.Regexp
-	repl string
-}
-
-var panicSecretPatterns = []secretPatternRule{
-	{regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----`), "[REDACTED]"},
-	{regexp.MustCompile(`(?i)\b(Bearer\s+)[A-Za-z0-9._\-+/=]{8,}`), "${1}[REDACTED]"},
-	{regexp.MustCompile(`\bsk-[A-Za-z0-9_\-]{12,}`), "[REDACTED]"},
-	{regexp.MustCompile(`\bghp_[A-Za-z0-9]{12,}`), "[REDACTED]"},
-	{regexp.MustCompile(`\bgho_[A-Za-z0-9]{12,}`), "[REDACTED]"},
-	{regexp.MustCompile(`\bgithub_pat_[A-Za-z0-9_]{12,}`), "[REDACTED]"},
-	{regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`), "[REDACTED]"},
-	{regexp.MustCompile(`(?i)(--(?:token|api[-_]?key|secret|password)\s*[= ]\s*)("[^"]*"|'[^']*'|[^\s"']+)`), "${1}[REDACTED]"},
-}
-
-// RedactSensitiveText 对崩溃消息与堆栈执行确定性脱敏，避免泄露 Token 或私钥。
+// RedactSensitiveText 委托 L2 公共脱敏实现，避免 UI 层重复维护正则。
 func RedactSensitiveText(raw string) string {
-	out := raw
-	for _, rule := range panicSecretPatterns {
-		out = rule.re.ReplaceAllString(out, rule.repl)
-	}
-	return out
+	return app.RedactSensitiveText(raw)
 }
 
 // SafeRender 捕获子树渲染 panic，脱敏上报诊断日志并渲染可恢复降级面板（零构建期信号写入）。

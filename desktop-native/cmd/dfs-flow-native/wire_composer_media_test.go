@@ -14,7 +14,7 @@ import (
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
-type waveAFakeBackend struct {
+type composerMediaFakeBackend struct {
 	*wireFakeBackend
 	mu        sync.Mutex
 	sentReqs  []app.SendSessionMessageRequest
@@ -22,7 +22,7 @@ type waveAFakeBackend struct {
 	nextErr   []error
 }
 
-func (f *waveAFakeBackend) SendSessionMessage(_ context.Context, req app.SendSessionMessageRequest) (app.SendSessionMessageResult, error) {
+func (f *composerMediaFakeBackend) SendSessionMessage(_ context.Context, req app.SendSessionMessageRequest) (app.SendSessionMessageResult, error) {
 	f.mu.Lock()
 	f.sentReqs = append(f.sentReqs, req)
 	var res app.SendSessionMessageResult
@@ -41,7 +41,7 @@ func (f *waveAFakeBackend) SendSessionMessage(_ context.Context, req app.SendSes
 	return res, err
 }
 
-func (f *waveAFakeBackend) recorded() []app.SendSessionMessageRequest {
+func (f *composerMediaFakeBackend) recorded() []app.SendSessionMessageRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	out := make([]app.SendSessionMessageRequest, len(f.sentReqs))
@@ -100,7 +100,7 @@ func (n *fakeNotifier) SetTaskbar(state string, flash bool) {
 	n.mu.Unlock()
 }
 
-func newWaveAWiring(t *testing.T, fb *waveAFakeBackend) (*runtimeWiring, *views.UIState, *sync.Mutex) {
+func newComposerMediaWiring(t *testing.T, fb *composerMediaFakeBackend) (*runtimeWiring, *views.UIState, *sync.Mutex) {
 	t.Helper()
 	st := views.NewUIState()
 	var uiMu sync.Mutex
@@ -114,7 +114,7 @@ func newWaveAWiring(t *testing.T, fb *waveAFakeBackend) (*runtimeWiring, *views.
 	return w, st, &uiMu
 }
 
-func waitWaveA(t *testing.T, mu *sync.Mutex, desc string, cond func() bool) {
+func waitWiring(t *testing.T, mu *sync.Mutex, desc string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -129,9 +129,9 @@ func waitWaveA(t *testing.T, mu *sync.Mutex, desc string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", desc)
 }
 
-func TestWireWaveAQueueDrainPauseEditAndResume(t *testing.T) {
-	fb := &waveAFakeBackend{wireFakeBackend: newWireFakeBackend()}
-	w, st, uiMu := newWaveAWiring(t, fb)
+func TestWireComposerMediaQueueDrainPauseEditAndResume(t *testing.T) {
+	fb := &composerMediaFakeBackend{wireFakeBackend: newWireFakeBackend()}
+	w, st, uiMu := newComposerMediaWiring(t, fb)
 	defer w.close()
 
 	uiMu.Lock()
@@ -141,7 +141,7 @@ func TestWireWaveAQueueDrainPauseEditAndResume(t *testing.T) {
 	w.enqueuePrompt("s1:main", "第三条", "", nil)
 	w.editQueuedPrompt("s1:main", "q-2")
 	draft := st.DraftMain.Peek()
-	rem := len(st.WaveA.QueueForLanePeek("s1:main").Items)
+	rem := len(st.Media.QueueForLanePeek("s1:main").Items)
 	uiMu.Unlock()
 	if draft != "第三条" || rem != 1 {
 		t.Fatalf("expected edit to pop q-2 into draft: draft=%q rem=%d", draft, rem)
@@ -151,7 +151,7 @@ func TestWireWaveAQueueDrainPauseEditAndResume(t *testing.T) {
 	uiMu.Lock()
 	w.drainLaneQueue("s1", "main", true, "")
 	uiMu.Unlock()
-	waitWaveA(t, uiMu, "queued item sent", func() bool {
+	waitWiring(t, uiMu, "queued item sent", func() bool {
 		return len(fb.recorded()) == 1 && !st.MainSending.Peek()["s1"]
 	})
 	if fb.recorded()[0].Message != "第二条" {
@@ -162,7 +162,7 @@ func TestWireWaveAQueueDrainPauseEditAndResume(t *testing.T) {
 	uiMu.Lock()
 	w.enqueuePrompt("s1:main", "第四条", "", nil)
 	w.drainLaneQueue("s1", "main", false, "模拟失败")
-	q := st.WaveA.QueueForLanePeek("s1:main")
+	q := st.Media.QueueForLanePeek("s1:main")
 	uiMu.Unlock()
 	if !q.Paused || len(q.Items) != 1 || len(fb.recorded()) != 1 {
 		t.Fatalf("expected paused queue without dispatch: q=%+v sent=%d", q, len(fb.recorded()))
@@ -172,20 +172,20 @@ func TestWireWaveAQueueDrainPauseEditAndResume(t *testing.T) {
 	uiMu.Lock()
 	w.resumeLaneQueue("s1:main")
 	uiMu.Unlock()
-	waitWaveA(t, uiMu, "resumed item sent", func() bool {
+	waitWiring(t, uiMu, "resumed item sent", func() bool {
 		return len(fb.recorded()) == 2 && !st.MainSending.Peek()["s1"]
 	})
 }
 
-func TestWireWaveAClipboardPasteDedupFileDropAndMarkdownLinks(t *testing.T) {
+func TestWireComposerMediaClipboardPasteDedupFileDropAndMarkdownLinks(t *testing.T) {
 	repo := t.TempDir()
 	docPath := filepath.Join(repo, "README.md")
 	if err := os.WriteFile(docPath, []byte("# hi\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	pngHeader := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d}
-	fb := &waveAFakeBackend{wireFakeBackend: newWireFakeBackend()}
-	w, st, uiMu := newWaveAWiring(t, fb)
+	fb := &composerMediaFakeBackend{wireFakeBackend: newWireFakeBackend()}
+	w, st, uiMu := newComposerMediaWiring(t, fb)
 	defer w.close()
 
 	now := time.Unix(2000, 0)
@@ -209,27 +209,27 @@ func TestWireWaveAClipboardPasteDedupFileDropAndMarkdownLinks(t *testing.T) {
 	if !w.handleClipboardPaste("s1:main", "") {
 		t.Fatal("deduped image paste should still consume paste event")
 	}
-	if got := len(st.WaveA.AttachmentsForLanePeek("s1:main")); got != 1 {
+	if got := len(st.Media.AttachmentsForLanePeek("s1:main")); got != 1 {
 		t.Fatalf("expected 1 image attachment after dedup, got %d", got)
 	}
 
 	// 拖入文件应追加到当前泳道。
 	w.handleWindowFileDrop([]string{docPath})
-	if got := len(st.WaveA.AttachmentsForLanePeek("s1:main")); got != 2 {
+	if got := len(st.Media.AttachmentsForLanePeek("s1:main")); got != 2 {
 		t.Fatalf("expected 2 attachments after drop, got %d", got)
 	}
 
 	// 发送时附件透传至 SendSessionMessageRequest 且清空输入框附件。
 	w.sendMainAsync("s1", "请看附件", "")
 	uiMu.Unlock()
-	waitWaveA(t, uiMu, "send with attachments", func() bool {
+	waitWiring(t, uiMu, "send with attachments", func() bool {
 		return len(fb.recorded()) == 1 && !st.MainSending.Peek()["s1"]
 	})
 	if got := len(fb.recorded()[0].Attachments); got != 2 {
 		t.Fatalf("expected 2 forwarded attachments, got %d", got)
 	}
 	uiMu.Lock()
-	remAtts := len(st.WaveA.AttachmentsForLanePeek("s1:main"))
+	remAtts := len(st.Media.AttachmentsForLanePeek("s1:main"))
 	uiMu.Unlock()
 	if remAtts != 0 {
 		t.Fatalf("expected lane attachments cleared after send, got %d", remAtts)
@@ -255,9 +255,9 @@ func TestWireWaveAClipboardPasteDedupFileDropAndMarkdownLinks(t *testing.T) {
 	}
 }
 
-func TestWireWaveANotificationBaselineFocusSettleAndTaskbar(t *testing.T) {
-	fb := &waveAFakeBackend{wireFakeBackend: newWireFakeBackend()}
-	w, st, uiMu := newWaveAWiring(t, fb)
+func TestWireComposerMediaNotificationBaselineFocusSettleAndTaskbar(t *testing.T) {
+	fb := &composerMediaFakeBackend{wireFakeBackend: newWireFakeBackend()}
+	w, st, uiMu := newComposerMediaWiring(t, fb)
 	defer w.close()
 
 	nf := newFakeNotifier()

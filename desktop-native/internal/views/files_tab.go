@@ -200,11 +200,29 @@ func (sh *WorkbenchShell) renderFileViewer(vk fileViewerKey) {
 		if file.Truncated {
 			meta += " · 已截断（只读）"
 		}
-		ui.Text(meta).Style(
-			s.Width(s.Fill), s.Padding(4, 10), s.Font("monospace"), s.FontSize(11),
-			s.TextColor(s.Palette.TextMuted), s.Background(Semantic.SubtleBg),
+		ui.Row().Style(
+			s.Width(s.Fill), s.Padding(4, 10), s.Gap(8), s.Align(s.Center),
+			s.Background(Semantic.SubtleBg),
 			s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
-		)
+		).Children(func() {
+			ui.Text(meta).Style(s.Grow(1), s.Font("monospace"), s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+			if !file.Binary && file.Kind != "image" && sh.actions.OnQuoteEvidence != nil {
+				ui.Button("引用到对话").
+					Label("引用文件:" + file.Path).
+					OnClick(func() {
+						if file.Kind == "markdown" {
+							body := file.Content
+							if insp.MdDraftKey.Peek() == activeKey {
+								body = insp.MdDraft.Peek()
+							}
+							sh.actions.OnQuoteEvidence(extractFileEditorQuote(nil, file.Path, body))
+							return
+						}
+						st := insp.CodeEditorFor(activeKey, file)
+						sh.actions.OnQuoteEvidence(extractFileEditorQuote(st, file.Path, file.Content))
+					}).Style(styleSoftAccentBtn, s.Padding(2, 8), s.FontSize(11), s.NoShrink(true))
+			}
+		})
 		if file.Kind == "image" && file.DataBase64 != "" {
 			raw, err := base64.StdEncoding.DecodeString(file.DataBase64)
 			if err == nil {

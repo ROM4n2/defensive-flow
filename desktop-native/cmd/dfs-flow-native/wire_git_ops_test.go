@@ -13,7 +13,7 @@ import (
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
-type waveBFakeBackend struct {
+type gitOpsFakeBackend struct {
 	*wireFakeBackend
 	mu           sync.Mutex
 	stageCalls   []string
@@ -26,29 +26,29 @@ type waveBFakeBackend struct {
 	conn         *fakeInteractiveConn
 }
 
-func (f *waveBFakeBackend) StageWorkingTreeFile(_ context.Context, req app.WorkingTreeFileActionRequest) error {
+func (f *gitOpsFakeBackend) StageWorkingTreeFile(_ context.Context, req app.WorkingTreeFileActionRequest) error {
 	f.mu.Lock()
 	f.stageCalls = append(f.stageCalls, req.Path)
 	f.mu.Unlock()
 	return nil
 }
-func (f *waveBFakeBackend) UnstageWorkingTreeFile(_ context.Context, req app.WorkingTreeFileActionRequest) error {
+func (f *gitOpsFakeBackend) UnstageWorkingTreeFile(_ context.Context, req app.WorkingTreeFileActionRequest) error {
 	f.mu.Lock()
 	f.unstageCalls = append(f.unstageCalls, req.Path)
 	f.mu.Unlock()
 	return nil
 }
-func (f *waveBFakeBackend) CommitStagedChanges(_ context.Context, req app.CommitWorkingTreeRequest) (app.CommitWorkingTreeResult, error) {
+func (f *gitOpsFakeBackend) CommitStagedChanges(_ context.Context, req app.CommitWorkingTreeRequest) (app.CommitWorkingTreeResult, error) {
 	f.mu.Lock()
 	f.commitMsgs = append(f.commitMsgs, req.Message)
 	f.mu.Unlock()
 	return app.CommitWorkingTreeResult{SHA: "0123456789012345678901234567890123456789", Short: "0123456", Message: req.Message}, nil
 }
-func (f *waveBFakeBackend) ReadWorkingTreeDiff(context.Context, app.WorkingTreeDiffRequest) (app.WorkingTreeDiffResult, error) {
+func (f *gitOpsFakeBackend) ReadWorkingTreeDiff(context.Context, app.WorkingTreeDiffRequest) (app.WorkingTreeDiffResult, error) {
 	f.wtReads.Add(1)
 	return app.WorkingTreeDiffResult{Repo: "repo", Branch: "main"}, nil
 }
-func (f *waveBFakeBackend) UpdateSettings(req app.UpdateSettingsRequest) (app.WorkbenchSettings, error) {
+func (f *gitOpsFakeBackend) UpdateSettings(req app.UpdateSettingsRequest) (app.WorkbenchSettings, error) {
 	if req.WindowLayout != nil {
 		cp := *req.WindowLayout
 		f.mu.Lock()
@@ -57,13 +57,13 @@ func (f *waveBFakeBackend) UpdateSettings(req app.UpdateSettingsRequest) (app.Wo
 	}
 	return app.WorkbenchSettings{}, nil
 }
-func (f *waveBFakeBackend) UpdateSessionMeta(req app.UpdateSessionMetaRequest) (app.SessionView, error) {
+func (f *gitOpsFakeBackend) UpdateSessionMeta(req app.UpdateSessionMetaRequest) (app.SessionView, error) {
 	f.mu.Lock()
 	f.metaReqs = append(f.metaReqs, req)
 	f.mu.Unlock()
 	return app.SessionView{Session: app.SessionRecord{ID: req.SessionID, Repo: "repo"}}, nil
 }
-func (f *waveBFakeBackend) StartInteractiveCommand(_ context.Context, req app.StartInteractiveCommandRequest) (workflow.InteractiveTerminalSnapshot, error) {
+func (f *gitOpsFakeBackend) StartInteractiveCommand(_ context.Context, req app.StartInteractiveCommandRequest) (workflow.InteractiveTerminalSnapshot, error) {
 	f.mu.Lock()
 	f.startCmds = append(f.startCmds, req.Command)
 	f.mu.Unlock()
@@ -75,7 +75,7 @@ func (f *waveBFakeBackend) StartInteractiveCommand(_ context.Context, req app.St
 		Owner:       workflow.TerminalOwnerAgent,
 	}, nil
 }
-func (f *waveBFakeBackend) AttachInteractiveViewer(string) (app.InteractiveViewerConn, workflow.InteractiveTerminalSnapshot, error) {
+func (f *gitOpsFakeBackend) AttachInteractiveViewer(string) (app.InteractiveViewerConn, workflow.InteractiveTerminalSnapshot, error) {
 	return f.conn, workflow.InteractiveTerminalSnapshot{
 		ID:          "it-b1",
 		TaskTitle:   "gh auth",
@@ -84,12 +84,12 @@ func (f *waveBFakeBackend) AttachInteractiveViewer(string) (app.InteractiveViewe
 		Owner:       workflow.TerminalOwnerAgent,
 	}, nil
 }
-func (f *waveBFakeBackend) SubscribeInteractiveTerminal(string) (<-chan workflow.InteractiveTerminalSnapshot, func(), error) {
+func (f *gitOpsFakeBackend) SubscribeInteractiveTerminal(string) (<-chan workflow.InteractiveTerminalSnapshot, func(), error) {
 	ch := make(chan workflow.InteractiveTerminalSnapshot)
 	return ch, func() {}, nil
 }
 
-func newWaveBWiring(t *testing.T, fb *waveBFakeBackend) (*runtimeWiring, *views.UIState, *sync.Mutex) {
+func newGitOpsWiring(t *testing.T, fb *gitOpsFakeBackend) (*runtimeWiring, *views.UIState, *sync.Mutex) {
 	t.Helper()
 	st := views.NewUIState()
 	var uiMu sync.Mutex
@@ -107,9 +107,9 @@ func newWaveBWiring(t *testing.T, fb *waveBFakeBackend) (*runtimeWiring, *views.
 	return w, st, &uiMu
 }
 
-func TestWireWaveBGitOpsFocusDebounceLayoutMetaAndInteractiveLaunch(t *testing.T) {
-	fb := &waveBFakeBackend{wireFakeBackend: newWireFakeBackend(), conn: &fakeInteractiveConn{}}
-	w, st, uiMu := newWaveBWiring(t, fb)
+func TestWireGitOpsFocusDebounceLayoutMetaAndInteractiveLaunch(t *testing.T) {
+	fb := &gitOpsFakeBackend{wireFakeBackend: newWireFakeBackend(), conn: &fakeInteractiveConn{}}
+	w, st, uiMu := newGitOpsWiring(t, fb)
 	defer w.close()
 
 	uiMu.Lock()
@@ -123,13 +123,15 @@ func TestWireWaveBGitOpsFocusDebounceLayoutMetaAndInteractiveLaunch(t *testing.T
 		t.Fatalf("startup layout not applied: left=%v width=%v insp=%v", st.LeftCollapsed.Peek(), st.SidebarWidth.Peek(), st.Inspector.Collapsed.Peek())
 	}
 
-	acts := w.waveBActions()
-	acts.OnStageFile("a.go")
-	acts.OnUnstageFile("b.go")
-	acts.OnCommitStaged("feat: p1")
-	acts.OnTogglePinSession("s1", true)
-	acts.OnStartInteractiveCommand("repo", `gh auth status`)
-	waitWaveA(t, uiMu, "wave B async actions", func() bool {
+	gitActs := w.gitOpsActions()
+	navActs := w.navigationActions()
+	termActs := w.terminalActions()
+	gitActs.OnStageFile("a.go")
+	gitActs.OnUnstageFile("b.go")
+	gitActs.OnCommitStaged("feat: p1")
+	navActs.OnTogglePinSession("s1", true)
+	termActs.OnStartInteractiveCommand("repo", `gh auth status`)
+	waitWiring(t, uiMu, "git ops async actions", func() bool {
 		fb.mu.Lock()
 		defer fb.mu.Unlock()
 		return len(fb.stageCalls) == 1 && len(fb.unstageCalls) == 1 && len(fb.commitMsgs) == 1 && len(fb.metaReqs) == 1 && len(st.Terminal.Tabs.Peek()) == 1 && fb.wtReads.Load() >= 3
@@ -139,7 +141,7 @@ func TestWireWaveBGitOpsFocusDebounceLayoutMetaAndInteractiveLaunch(t *testing.T
 	before := fb.wtReads.Load()
 	w.refreshActiveRepoOnFocus()
 	w.refreshActiveRepoOnFocus()
-	waitWaveA(t, uiMu, "focus refresh read", func() bool {
+	waitWiring(t, uiMu, "focus refresh read", func() bool {
 		return fb.wtReads.Load() >= before+1
 	})
 	time.Sleep(20 * time.Millisecond)

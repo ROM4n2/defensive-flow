@@ -21,8 +21,8 @@ func (sh *WorkbenchShell) renderProjectTree() {
 		mainSending := sh.state.MainSending.Get()
 		tribSending := sh.state.TribSending.Get()
 		streams := sh.state.Streams.Get()
-		query := sh.state.UX.SidebarQuery.Get()
-		filterIdx := sh.state.UX.SidebarFilter.Get()
+		query := sh.state.ChatFlow.SidebarQuery.Get()
+		filterIdx := sh.state.ChatFlow.SidebarFilter.Get()
 
 		activeID := ""
 		if activeSess != nil {
@@ -182,14 +182,57 @@ func (sh *WorkbenchShell) renderSessionRow(sess app.SessionSummary, isActive boo
 		titleColor = Semantic.Accent
 		titleWeight = s.Semibold
 	}
-	ui.Row().Group().Style(
+	row := ui.Row()
+	row.Group().Style(
 		s.Width(s.Fill),
 		s.Align(s.Center),
 		s.Gap(6),
 		s.Padding(4, 4, 4, 14),
 		styleRowHover,
 		s.Background(bg),
-	).Children(func() {
+	).ContextMenu(func(m *ui.Menu) {
+		if sh.actions.OnTogglePinSession != nil {
+			pinTitle := "置顶对话"
+			if sess.Pinned {
+				pinTitle = "取消置顶"
+			}
+			m.Item(pinTitle).Checked(sess.Pinned).OnClick(func() {
+				sh.actions.OnTogglePinSession(sess.ID, !sess.Pinned)
+			})
+		}
+		if sh.actions.OnRenameSession != nil && sh.state.Nav != nil {
+			m.Item("重命名").Shortcut(0, ui.KeyF2).OnClick(func() {
+				sh.state.Nav.RenameSessionID.Set(sess.ID)
+				sh.state.Nav.RenameTitle.Set(title)
+				sh.state.Nav.RenameDialogOpen.Set(true)
+			})
+		}
+		if sh.actions.OnCopyText != nil {
+			m.Item("复制会话 ID").OnClick(func() {
+				sh.actions.OnCopyText(sess.ID, "已复制会话 ID")
+			})
+		}
+		if sh.actions.OnExportSessionMarkdown != nil {
+			m.Submenu("导出对话", func(sub *ui.Menu) {
+				sub.Item("Markdown（精简）…").OnClick(func() {
+					sh.actions.OnExportSessionMarkdown(sess.ID, "main", app.SessionExportClean, true)
+				})
+				sub.Item("Markdown（含思考与工具）…").OnClick(func() {
+					sh.actions.OnExportSessionMarkdown(sess.ID, "main", app.SessionExportFull, true)
+				})
+				sub.Separator()
+				sub.Item("复制脱敏 Markdown").OnClick(func() {
+					sh.actions.OnExportSessionMarkdown(sess.ID, "main", app.SessionExportClean, false)
+				})
+			})
+		}
+		m.Separator()
+		m.Item("删除对话…").Danger().OnClick(func() {
+			if sh.state.Nav != nil {
+				sh.state.Nav.OpenDeleteSessionConfirm(sess.ID, title)
+			}
+		})
+	}).Children(func() {
 		ui.Box().Style(s.Width(3), s.Height(22), s.Radius(2), s.Background(barColor))
 		ui.Column().
 			Label(title).
@@ -238,14 +281,14 @@ func (sh *WorkbenchShell) renderSessionRow(sess app.SessionSummary, isActive boo
 			}
 			if sh.actions.OnRenameSession != nil {
 				iconButton(iconEdit, "重命名对话:"+title, func() {
-					sh.state.WaveB.RenameSessionID.Set(sess.ID)
-					sh.state.WaveB.RenameTitle.Set(title)
-					sh.state.WaveB.RenameDialogOpen.Set(true)
+					sh.state.Nav.RenameSessionID.Set(sess.ID)
+					sh.state.Nav.RenameTitle.Set(title)
+					sh.state.Nav.RenameDialogOpen.Set(true)
 				}, s.Padding(3), s.TextColor(s.Palette.TextMuted)).Tooltip("重命名对话")
 			}
 			iconButton(iconTrash, "删除对话:"+title, func() {
-				if sh.actions.OnDeleteSession != nil {
-					sh.actions.OnDeleteSession(sess.ID)
+				if sh.state.Nav != nil {
+					sh.state.Nav.OpenDeleteSessionConfirm(sess.ID, title)
 				}
 			}, s.Padding(3), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(Semantic.DangerSoft), s.TextColor(Semantic.Danger))).Tooltip("删除对话")
 		})

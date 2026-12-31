@@ -179,6 +179,16 @@ func (w *runtimeWiring) dispatchPaletteCommand(commandID string) {
 				fn(repo, "")
 			}
 		}
+	case "session.copy_md":
+		w.exportSessionMarkdownAsync("", "", app.SessionExportClean, false)
+	case "session.export_md":
+		w.exportSessionMarkdownAsync("", "", app.SessionExportClean, true)
+	case "session.export_md_full":
+		w.exportSessionMarkdownAsync("", "", app.SessionExportFull, true)
+	case "shortcuts.open":
+		if w.st.Nav != nil {
+			w.st.Nav.ShortcutsOpen.Set(true)
+		}
 	case "view.agents":
 		w.openAgentsAsync()
 	case "settings.open":

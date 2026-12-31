@@ -1,11 +1,15 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
+	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/views"
+	"github.com/ROM4n2/defensive-flow/internal/app"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
@@ -181,6 +185,57 @@ func (w *runtimeWiring) cancelInteractiveTerminal(termID string) {
 		}
 		w.post(func() {
 			w.applyInteractiveSnapshot(termID, snap)
+		})
+	})
+}
+
+func (w *runtimeWiring) startInteractiveCommandAsync(dir, rawCmd string) {
+	if w.ctrl == nil {
+		return
+	}
+	argv, err := controller.SplitCommandArgs(rawCmd)
+	if err != nil {
+		w.post(func() {
+			w.st.Terminal.Error.Set("受控命令解析失败：" + err.Error())
+			w.st.Terminal.Collapsed.Set(false)
+		})
+		return
+	}
+	targetDir := strings.TrimSpace(dir)
+	if targetDir == "" {
+		targetDir = w.activeRepo()
+	}
+	if targetDir == "" {
+		w.post(func() {
+			w.st.Terminal.Error.Set("请先打开一个项目仓库后再启动受控终端")
+			w.st.Terminal.Collapsed.Set(false)
+		})
+		return
+	}
+	w.post(func() {
+		w.st.Terminal.TermRunBusy.Set(true)
+		w.st.Terminal.Error.Set("")
+		w.st.Terminal.Collapsed.Set(false)
+	})
+	w.runAsync(func() {
+		defer w.post(func() { w.st.Terminal.TermRunBusy.Set(false) })
+		title := argv[0]
+		if len(argv) > 1 {
+			title = fmt.Sprintf("%s %s", argv[0], argv[1])
+		}
+		snap, err := w.ctrl.StartInteractiveCommand(app.StartInteractiveCommandRequest{
+			WorktreeDir: targetDir,
+			TaskTitle:   title,
+			Command:     argv,
+		})
+		if err != nil {
+			w.post(func() {
+				w.st.Terminal.Error.Set("启动受控终端失败：" + err.Error())
+			})
+			return
+		}
+		w.post(func() {
+			w.attachInteractiveTerminalTab(snap.ID)
 		})
 	})
 }

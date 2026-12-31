@@ -30,7 +30,7 @@ func (w *runtimeWiring) resetPerSessionUI(lane string) {
 
 func (w *runtimeWiring) sendMainAsync(sessionID, msg, override string) {
 	laneKey := sessionID + ":main"
-	atts := w.st.WaveA.ClearAttachmentsForLane(laneKey)
+	atts := w.st.Media.ClearAttachmentsForLane(laneKey)
 	w.sendMainWithAttachmentsAsync(sessionID, msg, override, atts)
 }
 

@@ -75,8 +75,12 @@ func coreWorkbenchManifest() ExtensionManifest {
 		Commands: []CommandContribution{
 			{ID: "project.add", Title: "添加本地项目文件夹", Category: "项目", When: "always"},
 			{ID: "session.new", Title: "在当前项目新建协调者对话", Category: "会话", When: "hasProject"},
+			{ID: "session.copy_md", Title: "复制当前对话为脱敏 Markdown", Category: "会话", When: "hasSession"},
+			{ID: "session.export_md", Title: "导出当前对话为 Markdown 文件", Category: "会话", When: "hasSession"},
+			{ID: "session.export_md_full", Title: "导出当前对话（含思考与工具明细）", Category: "会话", When: "hasSession"},
 			{ID: "view.agents", Title: "打开 Agents 管理", Category: "工作台", When: "always"},
 			{ID: "settings.open", Title: "打开设置与诊断日志", Category: "工作台", When: "always"},
+			{ID: "shortcuts.open", Title: "查看快捷键速查表", Category: "工作台", Shortcut: "Ctrl+/", When: "always"},
 			{ID: "diag.export", Title: "导出诊断日志快照", Category: "诊断", When: "always"},
 			{ID: "terminal.open_repo", Title: "在外部终端打开项目仓库", Category: "终端", When: "hasProject"},
 			{ID: "ui.toggle_left", Title: "切换左侧项目栏", Category: "视图", When: "always"},

@@ -40,15 +40,26 @@ type ContextWindowUsage struct {
 
 // TurnTelemetry 记录协议层上报的轮次耗时与 Token 遥测（与 ContextWindowUsage 严格分离，不累加至窗口占用）。
 type TurnTelemetry struct {
-	LastDurationMs   int64     `json:"last_duration_ms,omitempty"`
-	InputTokens      int64     `json:"input_tokens,omitempty"`
-	OutputTokens     int64     `json:"output_tokens,omitempty"`
-	CachedReadTokens int64     `json:"cached_read_tokens,omitempty"`
-	ThoughtTokens    int64     `json:"thought_tokens,omitempty"`
-	TotalTokens      int64     `json:"total_tokens,omitempty"`
-	Turns            int       `json:"turns,omitempty"`
-	Protocol         string    `json:"protocol,omitempty"`
-	UpdatedAt        time.Time `json:"updated_at,omitzero"`
+	LastDurationMs             int64     `json:"last_duration_ms,omitempty"`
+	InputTokens                int64     `json:"input_tokens,omitempty"`
+	OutputTokens               int64     `json:"output_tokens,omitempty"`
+	CachedReadTokens           int64     `json:"cached_read_tokens,omitempty"`
+	ThoughtTokens              int64     `json:"thought_tokens,omitempty"`
+	TotalTokens                int64     `json:"total_tokens,omitempty"`
+	Turns                      int       `json:"turns,omitempty"`
+	Protocol                   string    `json:"protocol,omitempty"`
+	Model                      string    `json:"model,omitempty"`
+	Source                     string    `json:"source,omitempty"`
+	CacheReported              bool      `json:"cache_reported,omitempty"`
+	LastTurnSeq                int       `json:"last_turn_seq,omitempty"`
+	CumulativeInputTokens      int64     `json:"cumulative_input_tokens,omitempty"`
+	CumulativeOutputTokens     int64     `json:"cumulative_output_tokens,omitempty"`
+	CumulativeCachedReadTokens int64     `json:"cumulative_cached_read_tokens,omitempty"`
+	CumulativeThoughtTokens    int64     `json:"cumulative_thought_tokens,omitempty"`
+	CumulativeTotalTokens      int64     `json:"cumulative_total_tokens,omitempty"`
+	CumulativeDurationMs       int64     `json:"cumulative_duration_ms,omitempty"`
+	UsageTurns                 int       `json:"usage_turns,omitempty"`
+	UpdatedAt                  time.Time `json:"updated_at,omitzero"`
 }
 
 // SessionControlsSnapshot 描述单个会话/泳道实时观测到的原生控制能力快照。

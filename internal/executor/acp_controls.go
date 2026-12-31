@@ -242,6 +242,15 @@ func (c *acpClient) handleControlsUpdate(upd acp.SessionUpdate) {
 	}
 }
 
+func activeModelValue(opts []workflow.SessionConfigOption) string {
+	for _, opt := range opts {
+		if opt.Category == "model" || opt.ID == "model" {
+			return strings.TrimSpace(opt.CurrentValue)
+		}
+	}
+	return ""
+}
+
 func (c *acpClient) recordTurnTelemetry(elapsedMs int64, turns int, usage *acp.Usage) {
 	now := time.Now().UTC()
 	var (
@@ -253,21 +262,57 @@ func (c *acpClient) recordTurnTelemetry(elapsedMs int64, turns int, usage *acp.U
 		c.controls.Telemetry = &workflow.TurnTelemetry{}
 	}
 	tel := c.controls.Telemetry
+	isDup := turns > 0 && tel.LastTurnSeq == turns
 	tel.Protocol = "acp"
 	tel.Turns = turns
+	tel.Model = activeModelValue(c.controls.ConfigOptions)
+	if isDup {
+		tel.UpdatedAt = now
+		c.controls.UpdatedAt = now
+		snap = workflow.CloneSessionControls(c.controls)
+		cb = c.onControls
+		c.controlsMu.Unlock()
+		if cb != nil {
+			cb(snap)
+		}
+		return
+	}
+	tel.LastTurnSeq = turns
 	if elapsedMs > 0 {
 		tel.LastDurationMs = elapsedMs
+		tel.CumulativeDurationMs += elapsedMs
 	}
 	if usage != nil {
+		tel.Source = "acp_prompt_response"
 		tel.InputTokens = usage.InputTokens
 		tel.OutputTokens = usage.OutputTokens
 		tel.TotalTokens = usage.TotalTokens
 		if usage.CachedReadTokens != nil {
 			tel.CachedReadTokens = *usage.CachedReadTokens
+			tel.CacheReported = true
+			tel.CumulativeCachedReadTokens += *usage.CachedReadTokens
+		} else {
+			tel.CachedReadTokens = 0
+			tel.CacheReported = false
 		}
 		if usage.ThoughtTokens != nil {
 			tel.ThoughtTokens = *usage.ThoughtTokens
+			tel.CumulativeThoughtTokens += *usage.ThoughtTokens
+		} else {
+			tel.ThoughtTokens = 0
 		}
+		tel.CumulativeInputTokens += usage.InputTokens
+		tel.CumulativeOutputTokens += usage.OutputTokens
+		tel.CumulativeTotalTokens += usage.TotalTokens
+		tel.UsageTurns++
+	} else {
+		tel.Source = "acp_timing_only"
+		tel.InputTokens = 0
+		tel.OutputTokens = 0
+		tel.TotalTokens = 0
+		tel.CachedReadTokens = 0
+		tel.ThoughtTokens = 0
+		tel.CacheReported = false
 	}
 	tel.UpdatedAt = now
 	c.controls.UpdatedAt = now

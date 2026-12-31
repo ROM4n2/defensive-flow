@@ -206,6 +206,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return paths[0], nil
 	}
 	w.pickDirFn = pickDir
+	w.saveFileFn = func(title, defaultName string) (string, error) {
+		return mygo.Dialog.Save(mygo.SaveDialogOptions{
+			Parent:      winRef.Load(),
+			Title:       title,
+			DefaultPath: defaultName,
+			Filters:     []mygo.FileFilter{{Name: "Markdown 文档", Extensions: []string{"md"}}},
+		})
+	}
 	w.ctrl = controller.NewWorkbenchController(svc, w.callbacks(pickDir, func(title string) (string, error) {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent: winRef.Load(),

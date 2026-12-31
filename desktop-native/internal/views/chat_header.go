@@ -30,6 +30,22 @@ func (sh *WorkbenchShell) renderChatHeader(sv *app.SessionView) {
 					sh.state.LeftCollapsed.Set(false)
 				})
 			}
+			ui.Dynamic(func() {
+				canBack := sh.state.Nav != nil && sh.state.Nav.CanNavBack.Get()
+				canFwd := sh.state.Nav != nil && sh.state.Nav.CanNavForward.Get()
+				ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+					iconButton(iconArrowLeft, "后退导航", func() {
+						if sh.actions.OnNavBack != nil {
+							sh.actions.OnNavBack()
+						}
+					}, s.Padding(3), s.TextColor(s.Palette.TextMuted)).Disabled(!canBack).Tooltip("后退 (Alt+←)")
+					iconButton(iconArrowRight, "前进导航", func() {
+						if sh.actions.OnNavForward != nil {
+							sh.actions.OnNavForward()
+						}
+					}, s.Padding(3), s.TextColor(s.Palette.TextMuted)).Disabled(!canFwd).Tooltip("前进 (Alt+→)")
+				})
+			})
 			ui.Text(sv.Session.RepoName+" /").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 			ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
 			if rt.Turns > 0 {
@@ -55,6 +71,30 @@ func (sh *WorkbenchShell) renderChatHeader(sv *app.SessionView) {
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			sh.renderDFSStatusBadge()
+			if sh.actions.OnExportSessionMarkdown != nil {
+				lane := normalizeLane(sh.state.ActiveLane.Peek())
+				exportBtn := ui.PopoverMenuButton("导出 MD", func(m *ui.Menu) {
+					m.Item("保存 Markdown（精简）…").OnClick(func() {
+						sh.actions.OnExportSessionMarkdown(sv.Session.ID, lane, app.SessionExportClean, true)
+					})
+					m.Item("保存完整 Markdown（含思考与工具）…").OnClick(func() {
+						sh.actions.OnExportSessionMarkdown(sv.Session.ID, lane, app.SessionExportFull, true)
+					})
+					m.Separator()
+					m.Item("复制脱敏 Markdown").OnClick(func() {
+						sh.actions.OnExportSessionMarkdown(sv.Session.ID, lane, app.SessionExportClean, false)
+					})
+				}, ui.PopoverMenuButtonOptions{
+					Placement: ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4},
+				})
+				exportBtn.Label("导出对话 Markdown").Tooltip("导出或复制当前对话为脱敏 Markdown").Style(
+					s.Padding(5, 9), s.FontSize(12), s.Radius(6),
+					s.Background(Semantic.CardBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+				)
+				if sh.state.Nav != nil {
+					exportBtn.Disabled(sh.state.Nav.ExportBusy)
+				}
+			}
 			sh.terminalDrawerToggleButton()
 			ui.ButtonBase().
 				Label("终端打开仓库").

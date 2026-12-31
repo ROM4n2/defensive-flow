@@ -1,6 +1,6 @@
 # 多 Agent UI/UX 与架构调研知识库（路由表）
 
-> **维护原则**：本目录是 `dfs-flow` 的常驻调研底座（最新整理基准日期：`2026-12-30`）。后续会话在做 **UI/UX 设计、多 Agent 协作模型、流式渲染优化、工作台原生能力或运行时选型** 前，**必须先查下表与 [架构与模块化宪章](../architecture.md)**；仅针对未覆盖的新盲区或上游重大版本变更做增量调研，并将结论回填至对应文档，禁止重复推导。
+> **维护原则**：本目录是 `dfs-flow` 的常驻调研底座（最新整理基准日期：`2026-12-31`）。后续会话在做 **UI/UX 设计、多 Agent 协作模型、流式渲染优化、工作台原生能力或运行时选型** 前，**必须先查下表与 [架构与模块化宪章](../architecture.md)**；仅针对未覆盖的新盲区或上游重大版本变更做增量调研，并将结论回填至对应文档，禁止重复推导。
 
 ## 快速路由（按问题域分组）
 
@@ -30,6 +30,7 @@
 | 内置 PTY 终端、上下文/遥测状态条、L2 进化闭环、多会话分屏 ADE 对标（2026-12-30） | [08-workbench-terminal-telemetry-benchmark.md](08-workbench-terminal-telemetry-benchmark.md) | **Wave 1** 升级 L0/L1 `ui.Popover` 遥测条与 L2 建议一键回喂/脱敏草稿；**Wave 2** 复用官方 `mygo/plugins/terminal`（ConPTY + `libghostty-vt` 随包打包）做底部抽屉；暂缓 Alma 式递归分屏树 |
 | Alma 对标 Wave A：排队追问、截图粘贴/拖放、Markdown 路径跳转/代码块复制、后台原生通知（2026-12-31） | [09-alma-wave-a-dev-ux-benchmark.md](09-alma-wave-a-dev-ux-benchmark.md) | **0 新增依赖**：复用 `mygo@v1.0.0-beta.19` 与 `acp-go-sdk@v0.20.0`；吸收 `400ms` SHA-256 粘贴去重、出错暂停/编辑回填队列、基线与聚焦抑制通知 |
 | Alma 对标 Wave B（P1）：轻量 Git 交付/聚焦刷新、布局记忆/置顶重命名/`Ctrl+F`/输入历史、`FLOW-C2` 入口（2026-12-31） | [10-alma-wave-b-p1-workbench-ux.md](10-alma-wave-b-p1-workbench-ux.md) | **0 新增依赖**：复用 `workspace.GitManager`、`Window.OnFocus`（2s 冷却）与 `WorkbenchSettings`；暂不引入 `fsnotify` 防 Windows 句柄锁 |
+| Alma 对标 Wave C + `#27` 工程收敛与域命名/门禁根治（2026-12-31） | [12-alma-wave-c-navigation-telemetry-export.md](12-alma-wave-c-navigation-telemetry-export.md) | 全面复用 MyGo `ContextMenu`/`PopoverMenuButton`/`Drag`/`OnFileDrop`/`ShortcutText`；`desktop-native` 引入 `sahilm/fuzzy@v0.1.3`（MIT）；落地 Rule 10–13 机械门禁并消除 `wave_*`/`mN_*`/`_ux` 命名 |
 
 ### 4. 工程演进路线与 OSS 复用核查
 
@@ -53,4 +54,4 @@
 - **前端/流式渲染参考（Tier A/B）**：Vercel `Streamdown`（MIT）、`assistant-ui`（MIT）、`@git-diff-view/react@0.1.8`（MIT，Wails 期参考已退场）
 - **Issue #21 演进路线 Go OSS 核查（Tier A，`2026-12-22`）**：`github.com/bmatcuk/doublestar/v4@v4.10.7`（MIT）、`github.com/gofrs/flock@v0.13.2`（BSD-3-Clause）、`github.com/charmbracelet/x/conpty@v0.2.0`（MIT，备选；MyGo `plugins/terminal` 已优先覆盖）
 - **上游事故与隔离边界（Tier A，`2026-12-22`）**：`ROM4n2/defensive-cli#48`（Win11 自动页文件下 Job Object 1.2 GB 上限未阻断逃逸）
-- **原生桌面 GUI 与工作台组件（Tier A，`2026-12-26`–`2026-12-30`）**：`egoist/mygo@v1.0.0-beta.16`→`v1.0.0-beta.19`（MIT，纯 Go 零 CGO、`ui.Popover`、`ui.SplitVertical`、`plugins/terminal` + `libghostty-vt`）、`yetone/alma` `desktop-native/`（MIT，`mygo v0.7.4` + 2.62 MB patch、`artifacts_term.go`、`chatview_split.go`、`bd_dock.go`）
+- **原生桌面 GUI 与工作台组件（Tier A，`2026-12-26`–`2026-12-31`）**：`egoist/mygo@v1.0.0-beta.16`→`v1.0.0-beta.19`（MIT，纯 Go 零 CGO、`ui.Popover`、`ui.SplitVertical`、`plugins/terminal` + `libghostty-vt`）、`github.com/sahilm/fuzzy@v0.1.3`（MIT，零运行期传递依赖，统一模糊检索）、`yetone/alma` `desktop-native/`（MIT，`mygo v0.7.4` + 2.62 MB patch、`artifacts_term.go`、`chatview_split.go`、`bd_dock.go`、`ex_thread_export.go`、`composer_queue.go`）

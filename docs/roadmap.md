@@ -33,7 +33,9 @@
   - **工作台能力对标（已完成，`2026-12-30`）**：见 [research/08](research/08-workbench-terminal-telemetry-benchmark.md) — PR `#49`（`adae3d7`）已落地 Wave 1B（上下文/遥测 L1 `ui.Popover` 与高水位动作）、Wave 1C（L2 体系建议一键回喂/脱敏草稿）、Wave 2（基于官方 `mygo/plugins/terminal` 的底部可折叠 ConPTY 终端抽屉）、MyGo `v1.0.0-beta.19` 升级与 `.github/dependabot.yml`；PR `#50`（`cb4b0da`）与 PR `#52`（`2ecae23`）已完成首批依赖与 Actions 收口。
   - **独立并行项**（[交接观测与复审规约](specs/2026-12-28-p2-investigations.md)）：`FLOW-C3 / #12`（已在 `adae3d7` 复测通过，结论：**暂缓预热**）、`FLOW-C4 / #15`（本地 `qwen3.5:4b` A/B 实验 v1 已完成，`1/3 vs 1/3` 且成本增加，结论：**不新增默认复审步骤，暂不触发跨引擎复测**）均已完成调研并关单；`FLOW-C2 / #16`（Windows ConPTY 人工接管闭环）已随 PR `#54`（`95d5756`）合入 `main` 并关单；`#27` 维持外部工程实践借鉴索引（非派工）。
   - **Alma 对标 Wave A（已完成，`2026-12-31`）**：见 [research/09](research/09-alma-wave-a-dev-ux-benchmark.md) — PR `#55`（`0df73ab`）零新增依赖落地排队追问队列、剪贴板截图粘贴/文件拖放、Markdown 路径跳转与默认代码块复制、后台 OS 原生通知与任务栏提醒。
-  - **Alma 对标 Wave B（P1 · 推进中，`2026-12-31`）**：见 [research/10](research/10-alma-wave-b-p1-workbench-ux.md) — 零新增依赖落地轻量 Git 暂存/提交与聚焦刷新、窗口/布局持久化、会话置顶/重命名、聊天内 `Ctrl+F` 搜索、输入历史 `↑/↓` 与 `FLOW-C2` 受控交互终端日常入口。
+  - **Alma 对标 Wave B（P1 · 已完成，`2026-12-31`）**：见 [research/10](research/10-alma-wave-b-p1-workbench-ux.md) — PR `#56`（`874d6f6`）零新增依赖落地轻量 Git 暂存/提交与聚焦刷新、窗口/布局持久化、会话置顶/重命名、聊天内 `Ctrl+F` 搜索、输入历史 `↑/↓` 与 `FLOW-C2` 受控交互终端日常入口。
+  - **`dfs-cli v5.5.0` 契约升级（已完成，`2026-12-31`）**：见 [research/11](research/11-dfs-cli-v55-acl-and-config.md) — PR `#57`（`d8a21f7`）落地 `strict_env = true` 跨会话缓存稳定性、窄 ACL `DFSImpactInspectSummary` 与只读 `inspect --toml` 建议展示。
+  - **Alma 对标 Wave C + `#27` 工程收敛与域命名/门禁根治（进行中，`2026-12-31`）**：见 [research/12](research/12-alma-wave-c-navigation-telemetry-export.md) — 引入 `sahilm/fuzzy@v0.1.3`（MIT）统一模糊检索、L2 脱敏收敛与两档会话 Markdown 导出、逐轮/累计遥测分列、删除确认/右键菜单/`Ctrl+Tab`/导航历史/快捷键速查、队列拖拽重排与安全即发、Diff 暂存分组筛选/全折展、Files 选区引用，并将全仓 `wave_*`/`mN_*`/`_ux` 命名重构为稳定业务域且落地 Rule 10–13 机械门禁。
 - **Wave 4（P3 · 条件触发，暂不立项）**：`FLOW-D2 / #20`（Windows 主机 + Android 伴侣只读/审批；D1 不是 D2 的硬依赖，且 `#20` 不纳入 `#19` 迁移范围）。
 
 ## 后续演进项（Backlog / Emergent Ideas）

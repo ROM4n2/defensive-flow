@@ -86,6 +86,8 @@ type runtimeWiring struct {
 	captureWindowBoundsFn func() workflow.WindowLayoutConfig
 	layoutPersistOnce     sync.Once
 	skipLayoutPersist     bool
+	navRT                 navRuntime
+	saveFileFn            func(title, defaultName string) (string, error)
 }
 
 func (w *runtimeWiring) resetInspectorForRepo(repo string) {
@@ -115,6 +117,7 @@ func newRuntimeWiring(st *views.UIState, guard *closeGuard, initialPost func(fun
 		pasteDedup:   controller.NewPasteDeduplicator(controller.DefaultPasteDedupWindow, nil),
 		notifyCoord:  controller.NewNotificationCoordinator(),
 		inputHistory: controller.NewInputHistory(),
+		navRT:        navRuntime{nav: controller.NewNavHistory()},
 	}
 	if initialPost != nil {
 		fn := initialPost

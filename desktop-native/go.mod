@@ -7,6 +7,7 @@ tool github.com/egoist/mygo/cmd/mygo
 require (
 	github.com/ROM4n2/defensive-flow v0.0.0
 	github.com/egoist/mygo v1.0.0-beta.19
+	github.com/sahilm/fuzzy v0.1.3
 )
 
 require (

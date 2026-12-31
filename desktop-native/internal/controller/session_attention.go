@@ -87,7 +87,7 @@ func FilterProjectSessions(
 	filterIdx int,
 	attentionFn func(sessionID string) SessionAttention,
 ) []FilteredProjectGroup {
-	q := strings.ToLower(strings.TrimSpace(query))
+	q := strings.TrimSpace(query)
 	out := make([]FilteredProjectGroup, 0, len(projects))
 
 	for _, g := range projects {
@@ -102,7 +102,7 @@ func FilterProjectSessions(
 			continue
 		}
 
-		projMatch := q != "" && (strings.Contains(strings.ToLower(g.RepoName), q) || strings.Contains(strings.ToLower(g.Repo), q))
+		projMatch := q != "" && FuzzyMatchText(q, g.RepoName+" "+g.Repo)
 		var matched []app.SessionSummary
 		for _, sess := range repoSessions {
 			if filterIdx != 0 {
@@ -117,9 +117,7 @@ func FilterProjectSessions(
 					continue
 				}
 			}
-			if q == "" || projMatch ||
-				strings.Contains(strings.ToLower(sess.Title), q) ||
-				strings.Contains(strings.ToLower(sess.ProfileID), q) {
+			if q == "" || projMatch || FuzzyMatchText(q, sess.Title+" "+sess.ProfileID) {
 				matched = append(matched, sess)
 			}
 		}

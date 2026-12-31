@@ -106,3 +106,38 @@ func ResumeLaneQueue(q LaneQueueState) LaneQueueState {
 	next.PauseReason = ""
 	return next
 }
+
+// MoveQueuedPrompt 按相对偏移量交换排队条目顺序（如 delta=-1 上移，+1 下移）。
+func MoveQueuedPrompt(q LaneQueueState, id string, delta int) (LaneQueueState, bool) {
+	if delta == 0 || len(q.Items) < 2 {
+		return q, false
+	}
+	idx := slices.IndexFunc(q.Items, func(it QueuedPrompt) bool { return it.ID == id })
+	if idx < 0 {
+		return q, false
+	}
+	target := idx + delta
+	if target < 0 || target >= len(q.Items) {
+		return q, false
+	}
+	next := CloneLaneQueue(q)
+	next.Items[idx], next.Items[target] = next.Items[target], next.Items[idx]
+	return next, true
+}
+
+// MoveQueuedPromptTo 将 srcID 条目移动到 dstID 当前所在索引位置（供原生拖拽排序复用）。
+func MoveQueuedPromptTo(q LaneQueueState, srcID, dstID string) (LaneQueueState, bool) {
+	if srcID == "" || dstID == "" || srcID == dstID || len(q.Items) < 2 {
+		return q, false
+	}
+	srcIdx := slices.IndexFunc(q.Items, func(it QueuedPrompt) bool { return it.ID == srcID })
+	dstIdx := slices.IndexFunc(q.Items, func(it QueuedPrompt) bool { return it.ID == dstID })
+	if srcIdx < 0 || dstIdx < 0 || srcIdx == dstIdx {
+		return q, false
+	}
+	next := CloneLaneQueue(q)
+	item := next.Items[srcIdx]
+	next.Items = slices.Delete(next.Items, srcIdx, srcIdx+1)
+	next.Items = slices.Insert(next.Items, dstIdx, item)
+	return next, true
+}

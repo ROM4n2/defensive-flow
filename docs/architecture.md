@@ -42,7 +42,11 @@ flowchart TD
 ```
 
 > **静态机械护栏**：
-> - `internal/arch_test.go`：禁止 `cmd/dfs-flow` 与 `desktop-native` 导入任何 L1 叶子包；禁止 L1 叶子包反向导入 `internal/app`；禁止 `internal/workflow` 引入 I/O 包；业务包仅 `internal/proc` 可导入 `os/exec`；禁止未审视的根 `go.mod` `replace`、禁止根模块引入 MyGo、禁止 `desktop-native/go.mod` 指向 MyGo 的 `replace`（Zero-Patch Gate）；守护 M6 遗留文件与 ADR-0014 Wave M4 已退场 Wails/React（`desktop/`、`internal/frontend_css_test.go`）不回归。
+> - `internal/arch_test.go` & `internal/arch_hygiene_test.go`：守护 Rule 1–9（五层单向依赖 DAG、`os/exec` 唯一出口、Zero-Patch Gate、M6 与 Wails 退场）以及 **Rule 10–13**：
+>   - **Rule 10（域命名门禁）**：禁止按波次/里程碑/临时标签命名 Go 文件（`*_wave*` / `*_m[0-9]*` / `*_ux*.go`）或顶层 `*State`/`*Actions` 类型（`Wave*`/`UX*`）；
+>   - **Rule 11（桌面子包导入门禁）**：`desktop-native/internal/controller` 禁导 `github.com/egoist/mygo/...`；`desktop-native/internal/views` 禁导 `os`、`os/exec`、`io/fs`、`net/http`、`regexp`、MyGo 根包与 `plugins/...`、`github.com/sahilm/fuzzy`；
+>   - **Rule 12（统一检索门禁）**：`controller`/`views` 非白名单文件禁重复手写 `strings.Contains(strings.ToLower(...), ...)`；
+>   - **Rule 13（大文件棘轮）**：锁死监控大文件行数上限（`session.go <= 760`、`tributary_exec.go <= 820`），只降不升。
 > - **已完成迁移（[ADR-0014](adr/0014-mygo-native-desktop-migration.md)，`accepted`）**：Wave M0–M4 已将 `ApplyStateDelta` 收口至 L0 `internal/workflow`，以隔离 L3 子模块 `desktop-native`（纯 Go MyGo `v1.0.0-beta.16` 零补丁）替代 Wails v3 + React 19 作为唯一正式桌面入口。
 
 ## 2. 核心 Struct 与接口 Port 归属矩阵（SSOT）
@@ -58,6 +62,17 @@ flowchart TD
 | **L2 `internal/app`** | `service.go`、`types.go`、`session.go`、`tributary.go`、`tributary_exec.go`、`tributary_dispatch.go`、`coordinator_mcp.go`、`fsutil.go`、`extensions.go`、`hooks.go`、`detector.go`、`terminal.go` | `acceptance.go`、`acceptance_verify.go`（A1）；`checkpoint.go`（B1）；`snapshot.go`（B3） | 经 `Dependencies` Ports 组合 L1 叶子包；禁止将新子系统逻辑堆入既有大文件 |
 | **L3 `cmd/dfs-flow`、`desktop-native/cmd`、`desktop-native/internal/controller`** | `wb.go`、`main.go`；`ports.go`、`workbench.go`、`actions.go`、`sync.go`、`inspector.go`、`acceptance_ctrl.go`、`guard_recovery_ctrl.go`、`handoff_ctrl.go`、`quote.go`、`agents_ctrl.go`、`settings_ctrl.go`、`palette.go` | `wire_admin.go`、`wire_delivery.go`、`wire_handoff.go`、`wire_inspector.go` | 仅依赖 `internal/app` 与 `internal/workflow`，禁穿透 L1；不自行计算闸门或通过状态 |
 | **L4 `desktop-native/internal/views`** | `app_shell.go`、`sidebar.go`、`chat_pane.go`、`composer.go`、`inspector_shell.go`、`diff_tab.go`、`git_graph_tab.go`、`files_tab.go`、`acceptance_drawer.go`、`handoff_modal.go`、`agents_view.go`、`settings_modal.go`、`command_palette.go` | `error_boundary.go`、`top_banners.go`、`app_overlays.go` | 纯 Go MyGo 原生渲染与动作派发，**不自算验收通过与否或审批资格**；文件严守 `<= 250` 行软预算、`<= 350` 行硬上限 |
+
+## 2.5 仓内公共能力与底座复用索引（写前必查）
+
+| 能力需求 | 唯一真源 / 复用入口 | 禁止重复实现 |
+| --- | --- | --- |
+| 模糊搜索与相关性排序 | `desktop-native/internal/controller/search_match.go`（基于 `github.com/sahilm/fuzzy@v0.1.3`） | 禁在 `views`/`controller` 各自手写 `strings.Contains(strings.ToLower(...))`（Rule 12） |
+| 密钥 / 宿主机路径脱敏 | `internal/app/diaglog.go` `RedactSensitiveText` + `redactHostPaths` | 禁在 `views` 引入 `regexp` 复制脱敏规则（Rule 11） |
+| 会话脱敏 Markdown 导出 | `internal/app/session_export.go` `BuildSessionMarkdown` / `ExportSessionMarkdown` | 禁在 `views` 或 `wire_*` 拼接导出文本 |
+| 证据 / 文件选区引用 | `controller.EvidenceQuote` + `views/result_cards.go` `extractEditorQuote` / `extractFileEditorQuote` | 禁另写选区行号提取逻辑 |
+| 会话导航历史与 MRU 切换 | `desktop-native/internal/controller/nav_history.go` `NavHistory` | 禁引入与 `ActiveSession` 冲突的第二状态源 |
+| 原生菜单 / 拖拽 / 文件拖放 / 弹窗 / 快捷键文案 | `egoist/mygo`：`ContextMenu`、`PopoverMenuButton`、`Drag`/`OnDrop`、`OnFileDrop`/`OnFileDragHover`、`Dialog.Save`、`AlertDialog`、`ui.ShortcutText` | 禁自造菜单、保存框或快捷键格式化器 |
 
 ## 3. 扩展插槽注册表（Extension Slots）
 
@@ -79,9 +94,9 @@ flowchart TD
 
 | 文件 | 实测行数 | 约束动作 |
 | --- | ---: | --- |
-| `internal/app/tributary_exec.go` | 708 | A1 起仅通过窄方法委托 `acceptance_verify.go`，顺手抽离验证职责，禁止继续膨胀 |
-| `internal/app/session.go` | 667 | B1/B3 分别落在独立 `checkpoint.go` / `snapshot.go`，不往 `session.go` 堆状态机 |
-| `desktop-native/**/*.go` | `<= 350`（硬上限） | 软预算 `<= 250` 行，按视图/控制器职责拆分为同包兄弟文件，禁止堆成上帝文件 |
+| `internal/app/tributary_exec.go` | 812 | 棘轮上限 `820`（Rule 13）；仅通过窄方法委托子文件，禁止继续膨胀 |
+| `internal/app/session.go` | 747 | 棘轮上限 `760`（Rule 13）；新职责落入独立同包文件（如 `session_export.go`、`session_meta.go`） |
+| `desktop-native/**/*.go` | `<= 350`（硬上限） | 软预算 `<= 250` 行，由 `views_guardrails_test.go` 阻断；按业务域拆分，严禁 `wave_*`/`mN_*`/`_ux` 命名（Rule 10） |
 
 ## 5. 渐进式披露契约
 

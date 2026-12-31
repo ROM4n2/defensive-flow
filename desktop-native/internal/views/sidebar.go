@@ -9,11 +9,35 @@ import (
 )
 
 func (sh *WorkbenchShell) renderSidebar() {
-	ui.Column().Style(
+	sidebarCol := ui.Column().Style(
 		s.Width(s.Fill),
 		s.Height(s.Fill),
 		styleSidebarShell,
-	).Children(func() {
+	)
+	if sh.state.Nav != nil {
+		sidebarCol.
+			OnFileDragHover(func(over bool) {
+				sh.state.Nav.SidebarDropHover.Set(over)
+			}).
+			OnFileDrop(func(paths []string) {
+				sh.state.Nav.SidebarDropHover.Set(false)
+				if sh.actions.OnDropProjectDirs != nil {
+					sh.actions.OnDropProjectDirs(paths)
+				}
+			})
+	}
+	sidebarCol.Children(func() {
+		ui.Dynamic(func() {
+			if sh.state.Nav == nil || !sh.state.Nav.SidebarDropHover.Get() {
+				return
+			}
+			ui.Row().Style(
+				s.Width(s.Fill), s.Padding(6, 12), s.Justify(s.Center), s.Align(s.Center),
+				s.Background(Semantic.AccentSoft), s.BorderWidth(0, 0, 1, 0), s.BorderColor(Semantic.AccentBorder),
+			).Children(func() {
+				ui.Text("松开以添加 Git 项目文件夹").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(Semantic.Accent))
+			})
+		})
 		// 品牌栏与收起按钮。
 		ui.Row().Style(
 			s.Width(s.Fill),

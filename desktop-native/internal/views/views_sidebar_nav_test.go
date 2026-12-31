@@ -88,6 +88,16 @@ func TestM5SidebarPolishLightAndDark(t *testing.T) {
 				t.Fatalf("[%s] click delete session hover action failed: %v", mode, err)
 			}
 			tt.Frame()
+			if deletedSessID != "" {
+				t.Fatalf("[%s] delete must require confirmation first, got %q", mode, deletedSessID)
+			}
+			if !tt.HasText("确认删除对话") {
+				t.Fatalf("[%s] expected delete confirmation dialog text", mode)
+			}
+			if err := tt.Click("确认删除"); err != nil {
+				t.Fatalf("[%s] click confirm delete failed: %v", mode, err)
+			}
+			tt.Frame()
 			if newSessRepo != "D:/repo/alpha" || removedRepo != "D:/repo/alpha" || deletedSessID != "s1" {
 				t.Fatalf("[%s] unexpected hover action callbacks: new=%q remove=%q del=%q", mode, newSessRepo, removedRepo, deletedSessID)
 			}

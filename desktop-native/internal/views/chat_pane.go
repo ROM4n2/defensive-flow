@@ -87,11 +87,11 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 					if len(messages) == 0 {
 						sh.renderEmptyChatNotice(isMain, sv.Session.RepoName, laneKey)
 					} else {
-						onlyMatches := sh.state.WaveB != nil && sh.state.WaveB.ChatSearchOpen.Get() && sh.state.WaveB.ChatSearchOnlyMatches.Get()
+						onlyMatches := sh.state.ChatFlow != nil && sh.state.ChatFlow.ChatSearchOpen.Get() && sh.state.ChatFlow.ChatSearchOnlyMatches.Get()
 						var matchSet map[int]bool
 						if onlyMatches {
 							matchSet = make(map[int]bool)
-							for _, idx := range controller.ChatSearchMatches(messages, sh.state.WaveB.ChatSearchQuery.Get()) {
+							for _, idx := range controller.ChatSearchMatches(messages, sh.state.ChatFlow.ChatSearchQuery.Get()) {
 								matchSet[idx] = true
 							}
 						}
@@ -136,7 +136,7 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 
 		// 上滑离底时浮出「回到底部」快捷按钮；贴底时自动跟随新消息。
 		ui.Dynamic(func() {
-			if sh.state.UX.ChatAutoFollow.Get() || sh.state.ChatScroll.MaxY() <= 48 {
+			if sh.state.ChatFlow.ChatAutoFollow.Get() || sh.state.ChatScroll.MaxY() <= 48 {
 				return
 			}
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(4, 16, 0, 16)).Children(func() {
@@ -195,7 +195,7 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 			contentSigInit = true
 			return
 		}
-		if sh.state.UX.ChatAutoFollow.Peek() {
+		if sh.state.ChatFlow.ChatAutoFollow.Peek() {
 			pendingScrollBottom = true
 			if maxY := sh.state.ChatScroll.MaxY(); maxY > 0 {
 				sh.state.ChatScroll.ScrollTo(0, maxY)
@@ -205,7 +205,7 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 	})
 
 	ui.Watch(sh.state.ChatScroll.MaxY, func(nextMax, _ float32) {
-		if nextMax > 0 && pendingScrollBottom && sh.state.UX.ChatAutoFollow.Peek() {
+		if nextMax > 0 && pendingScrollBottom && sh.state.ChatFlow.ChatAutoFollow.Peek() {
 			sh.state.ChatScroll.ScrollTo(0, nextMax)
 			pendingScrollBottom = false
 		}
@@ -222,10 +222,10 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 			return
 		}
 		gap := maxY - nextY
-		if gap > 48 && sh.state.UX.ChatAutoFollow.Peek() {
-			sh.state.UX.ChatAutoFollow.Set(false)
-		} else if gap <= 24 && !sh.state.UX.ChatAutoFollow.Peek() {
-			sh.state.UX.ChatAutoFollow.Set(true)
+		if gap > 48 && sh.state.ChatFlow.ChatAutoFollow.Peek() {
+			sh.state.ChatFlow.ChatAutoFollow.Set(false)
+		} else if gap <= 24 && !sh.state.ChatFlow.ChatAutoFollow.Peek() {
+			sh.state.ChatFlow.ChatAutoFollow.Set(true)
 		}
 	})
 }

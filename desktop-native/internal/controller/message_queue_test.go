@@ -58,3 +58,25 @@ func TestLaneQueueRespectsCap(t *testing.T) {
 		t.Fatal("expected overflow enqueue rejected")
 	}
 }
+
+func TestLaneQueueMoveAndReorder(t *testing.T) {
+	var q LaneQueueState
+	q, _ = EnqueuePrompt(q, QueuedPrompt{ID: "a", Text: "first"})
+	q, _ = EnqueuePrompt(q, QueuedPrompt{ID: "b", Text: "second"})
+	q, _ = EnqueuePrompt(q, QueuedPrompt{ID: "c", Text: "third"})
+
+	if _, ok := MoveQueuedPrompt(q, "a", -1); ok {
+		t.Fatal("moving head up must return false")
+	}
+	if _, ok := MoveQueuedPrompt(q, "missing", 1); ok {
+		t.Fatal("moving unknown id must return false")
+	}
+	q, ok := MoveQueuedPrompt(q, "c", -1)
+	if !ok || q.Items[0].ID != "a" || q.Items[1].ID != "c" || q.Items[2].ID != "b" {
+		t.Fatalf("unexpected MoveQueuedPrompt result: ok=%v items=%+v", ok, q.Items)
+	}
+	q, ok = MoveQueuedPromptTo(q, "b", "a")
+	if !ok || q.Items[0].ID != "b" || q.Items[1].ID != "a" || q.Items[2].ID != "c" {
+		t.Fatalf("unexpected MoveQueuedPromptTo result: ok=%v items=%+v", ok, q.Items)
+	}
+}

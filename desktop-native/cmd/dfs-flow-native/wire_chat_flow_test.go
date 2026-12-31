@@ -93,7 +93,7 @@ func TestWireUXMentionSearchDropsStaleResponses(t *testing.T) {
 	close(releaseFirst)
 	w.wg.Wait()
 
-	got := st.UX.MentionFiles.Peek()
+	got := st.ChatFlow.MentionFiles.Peek()
 	if len(got) != 1 || got[0].Path != "fresh.go" {
 		t.Fatalf("expected fresh.go to win over stale response, got %+v", got)
 	}

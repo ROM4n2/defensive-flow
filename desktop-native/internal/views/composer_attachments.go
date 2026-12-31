@@ -10,7 +10,7 @@ import (
 
 func (sh *WorkbenchShell) renderComposerAttachments(laneKey string) {
 	ui.Dynamic(func() {
-		atts := sh.state.WaveA.AttachmentsForLane(laneKey)
+		atts := sh.state.Media.AttachmentsForLane(laneKey)
 		if len(atts) == 0 {
 			return
 		}
@@ -36,7 +36,7 @@ func (sh *WorkbenchShell) renderComposerAttachments(laneKey string) {
 						s.BorderColor(s.Palette.Border),
 					).Children(func() {
 						if a.Kind == workflow.AttachmentKindImage {
-							if src := sh.state.WaveA.imageThumb(a); src != nil {
+							if src := sh.state.Media.imageThumb(a); src != nil {
 								ui.Image(func() ui.ImageSource { return src }).Style(s.Width(20), s.Height(20), s.Radius(4), s.NoShrink(true))
 							} else {
 								ui.Icon(iconFile).Style(s.Width(12), s.Height(12), s.TextColor(Semantic.Accent), s.NoShrink(true))

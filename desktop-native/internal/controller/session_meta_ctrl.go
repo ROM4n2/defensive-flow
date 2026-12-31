@@ -16,3 +16,14 @@ func (c *WorkbenchController) UpdateSessionMeta(req app.UpdateSessionMetaRequest
 	_, _ = c.RefreshSessions("")
 	return view, nil
 }
+
+// ExportSessionMarkdown 生成主河道或指定支流的脱敏 Markdown 导出结果。
+func (c *WorkbenchController) ExportSessionMarkdown(req app.ExportSessionMarkdownRequest) (app.ExportSessionMarkdownResult, error) {
+	res, err := c.svc.ExportSessionMarkdown(req)
+	if err != nil {
+		ae := toAppError("evidence", err)
+		c.emitErr(ae)
+		return app.ExportSessionMarkdownResult{}, ae
+	}
+	return res, nil
+}

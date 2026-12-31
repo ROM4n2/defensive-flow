@@ -14,6 +14,15 @@ func (f *fakeBackend) ReadWorkingTreeDiff(ctx context.Context, req app.WorkingTr
 	return app.WorkingTreeDiffResult{Repo: req.Repo}, nil
 }
 
+func (f *fakeBackend) ExportSessionMarkdown(req app.ExportSessionMarkdownRequest) (app.ExportSessionMarkdownResult, error) {
+	return app.ExportSessionMarkdownResult{
+		Filename: "dfs-flow-fake.md",
+		Title:    "fake",
+		Format:   req.Format,
+		Markdown: "# fake\n",
+	}, nil
+}
+
 func (f *fakeBackend) DiscardWorkingTreeFile(ctx context.Context, req app.DiscardWorkingTreeFileRequest) error {
 	if f.discardFn != nil {
 		return f.discardFn(ctx, req)

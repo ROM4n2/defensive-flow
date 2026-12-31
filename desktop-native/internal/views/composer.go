@@ -36,7 +36,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 			mode,
 			draftSig.Peek(),
 			sh.currentTributariesPeek(sessionID),
-			sh.state.UX.MentionFiles.Peek(),
+			sh.state.ChatFlow.MentionFiles.Peek(),
 			sh.state.Controls.Snapshot.Peek().Commands...,
 		)
 	}
@@ -105,7 +105,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 
 	doSend := func() {
 		trimmed := strings.TrimSpace(draftSig.Peek())
-		atts := sh.state.WaveA.AttachmentsForLanePeek(laneKey)
+		atts := sh.state.Media.AttachmentsForLanePeek(laneKey)
 		if trimmed == "" && len(atts) == 0 {
 			return
 		}
@@ -113,7 +113,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 			if sh.actions.OnEnqueuePrompt != nil {
 				sh.actions.OnEnqueuePrompt(laneKey, trimmed, resolveOverride(), atts)
 				draftSig.Set("")
-				sh.state.WaveA.ClearAttachmentsForLane(laneKey)
+				sh.state.Media.ClearAttachmentsForLane(laneKey)
 			}
 			return
 		}
@@ -186,7 +186,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 			sh.renderComposerCompletion(sessionID, mode, draftSig, applyCompletion)
 
 			// 输入框（严格检查 ta.Composing() 保护中文 IME 组合态）；支持粘贴截图/文件与展开大输入区。
-			ui.DynamicOn(sh.state.UX.ComposerExpanded.Get, func(expanded bool) {
+			ui.DynamicOn(sh.state.ChatFlow.ComposerExpanded.Get, func(expanded bool) {
 				minLines, maxLines := 2, 6
 				if expanded {
 					minLines, maxLines = 6, 14

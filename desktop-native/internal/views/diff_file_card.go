@@ -91,9 +91,7 @@ func (sh *WorkbenchShell) renderDiffBody() {
 				ui.Text("补丁超过单次上限，已按安全边界截断显示。").Style(s.FontSize(11), s.TextColor(Semantic.WarningText))
 			})
 		}
-		for idx, ent := range entries {
-			sh.renderDiffFileCard(ent, idx, isWorking, layout, candidateSHA, patchMap[ent.Path], closed, discarding)
-		}
+		sh.renderDiffFilteredList(entries, isWorking, layout, candidateSHA, patchMap, closed, discarding)
 	})
 }
 
@@ -195,13 +193,13 @@ func (sh *WorkbenchShell) renderDiffFileCard(
 				if isWorking && sh.actions.OnStageFile != nil && !ent.Staged {
 					ui.Button("暂存").
 						Label("暂存:"+ent.Path).
-						Disabled(sh.state.WaveB.GitOpBusy.Get()).
+						Disabled(sh.state.GitOps.GitOpBusy.Get()).
 						OnClick(func() { sh.actions.OnStageFile(ent.Path) }).
 						Style(s.Padding(2, 7), s.FontSize(11), s.Radius(6))
 				} else if isWorking && sh.actions.OnUnstageFile != nil && ent.Staged {
 					ui.Button("取消暂存").
 						Label("取消暂存:"+ent.Path).
-						Disabled(sh.state.WaveB.GitOpBusy.Get()).
+						Disabled(sh.state.GitOps.GitOpBusy.Get()).
 						OnClick(func() { sh.actions.OnUnstageFile(ent.Path) }).
 						Style(s.Padding(2, 7), s.FontSize(11), s.Radius(6))
 				}

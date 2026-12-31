@@ -35,11 +35,11 @@ func (sh *WorkbenchShell) renderComposerProfile(sessionID string, isMain bool) {
 
 func (sh *WorkbenchShell) renderComposerActionButtons(sessionID, activeLane, laneKey string, isMain bool, draftSig *ui.Signal[string], doSend func()) {
 	hasContent := func() bool {
-		return strings.TrimSpace(draftSig.Get()) != "" || len(sh.state.WaveA.AttachmentsForLane(laneKey)) > 0
+		return strings.TrimSpace(draftSig.Get()) != "" || len(sh.state.Media.AttachmentsForLane(laneKey)) > 0
 	}
 	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 		ui.Dynamic(func() {
-			expanded := sh.state.UX.ComposerExpanded.Get()
+			expanded := sh.state.ChatFlow.ComposerExpanded.Get()
 			svg := iconMaximize
 			tip := "展开大输入框（Ctrl+Enter 发送）"
 			if expanded {
@@ -47,7 +47,7 @@ func (sh *WorkbenchShell) renderComposerActionButtons(sessionID, activeLane, lan
 				tip = "收起输入框（Enter 发送）"
 			}
 			iconButton(svg, "切换大输入框", func() {
-				sh.state.UX.ComposerExpanded.Set(!sh.state.UX.ComposerExpanded.Peek())
+				sh.state.ChatFlow.ComposerExpanded.Set(!sh.state.ChatFlow.ComposerExpanded.Peek())
 			}, s.TextColor(s.Palette.TextMuted)).Tooltip(tip)
 		})
 		if sh.actions.OnPickAttachments != nil {

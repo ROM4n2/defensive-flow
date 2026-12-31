@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
@@ -9,20 +10,35 @@ import (
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
-func (w *runtimeWiring) waveAActions() views.WaveAActions {
-	return views.WaveAActions{
+func (w *runtimeWiring) composerMediaActions() views.ComposerMediaActions {
+	return views.ComposerMediaActions{
 		OnEnqueuePrompt: func(laneKey, message, overrideProfile string, atts []workflow.PromptAttachment) {
 			w.enqueuePrompt(laneKey, message, overrideProfile, atts)
 		},
 		OnRemoveQueued: func(laneKey, itemID string) {
-			q := w.st.WaveA.QueueForLanePeek(laneKey)
+			q := w.st.Media.QueueForLanePeek(laneKey)
 			next, _, ok := controller.RemoveQueuedPrompt(q, itemID)
 			if ok {
-				w.st.WaveA.SetQueueForLane(laneKey, next)
+				w.st.Media.SetQueueForLane(laneKey, next)
 			}
 		},
 		OnEditQueued: func(laneKey, itemID string) {
 			w.editQueuedPrompt(laneKey, itemID)
+		},
+		OnMoveQueued: func(laneKey, itemID string, delta int) {
+			q := w.st.Media.QueueForLanePeek(laneKey)
+			if next, ok := controller.MoveQueuedPrompt(q, itemID, delta); ok {
+				w.st.Media.SetQueueForLane(laneKey, next)
+			}
+		},
+		OnReorderQueued: func(laneKey, srcID, dstID string) {
+			q := w.st.Media.QueueForLanePeek(laneKey)
+			if next, ok := controller.MoveQueuedPromptTo(q, srcID, dstID); ok {
+				w.st.Media.SetQueueForLane(laneKey, next)
+			}
+		},
+		OnSendQueuedNow: func(laneKey, itemID string) {
+			w.sendQueuedNow(laneKey, itemID)
 		},
 		OnResumeQueue: func(laneKey string) {
 			w.resumeLaneQueue(laneKey)
@@ -70,7 +86,7 @@ func (w *runtimeWiring) enqueuePrompt(laneKey, message, overrideProfile string, 
 		return
 	}
 	id := fmt.Sprintf("q-%d", w.queueSeq.Add(1))
-	q := w.st.WaveA.QueueForLanePeek(laneKey)
+	q := w.st.Media.QueueForLanePeek(laneKey)
 	next, ok := controller.EnqueuePrompt(q, controller.QueuedPrompt{
 		ID:              id,
 		Text:            message,
@@ -83,17 +99,17 @@ func (w *runtimeWiring) enqueuePrompt(laneKey, message, overrideProfile string, 
 		}
 		return
 	}
-	w.st.WaveA.SetQueueForLane(laneKey, next)
+	w.st.Media.SetQueueForLane(laneKey, next)
 	w.st.StatusNotice.Set("已加入待发送队列，本轮完成后自动发出")
 }
 
 func (w *runtimeWiring) editQueuedPrompt(laneKey, itemID string) {
-	q := w.st.WaveA.QueueForLanePeek(laneKey)
+	q := w.st.Media.QueueForLanePeek(laneKey)
 	next, item, ok := controller.RemoveQueuedPrompt(q, itemID)
 	if !ok {
 		return
 	}
-	w.st.WaveA.SetQueueForLane(laneKey, next)
+	w.st.Media.SetQueueForLane(laneKey, next)
 	_, laneID := splitLaneKey(laneKey)
 	draftSig := w.st.DraftMain
 	if laneID != "main" {
@@ -106,23 +122,54 @@ func (w *runtimeWiring) editQueuedPrompt(laneKey, itemID string) {
 		draftSig.Set(item.Text)
 	}
 	if len(item.Attachments) > 0 {
-		existing := w.st.WaveA.AttachmentsForLanePeek(laneKey)
+		existing := w.st.Media.AttachmentsForLanePeek(laneKey)
 		merged := append(workflow.ClonePromptAttachments(item.Attachments), existing...)
 		if len(merged) > workflow.MaxAttachmentsPerTurn {
 			merged = merged[:workflow.MaxAttachmentsPerTurn]
 			w.st.StatusNotice.Set(fmt.Sprintf("附件数量超出上限，已保留前 %d 个", workflow.MaxAttachmentsPerTurn))
 		}
-		w.st.WaveA.SetAttachmentsForLane(laneKey, merged)
+		w.st.Media.SetAttachmentsForLane(laneKey, merged)
 	}
 }
 
+func (w *runtimeWiring) sendQueuedNow(laneKey, itemID string) {
+	sessionID, laneID := splitLaneKey(laneKey)
+	if sessionID == "" {
+		return
+	}
+	if laneID == "main" {
+		if w.st.MainSending.Peek()[sessionID] {
+			w.st.StatusNotice.Set("当前主河道正在执行中，请等待本轮完成后再发送队列消息")
+			return
+		}
+	} else if w.st.TribSending.Peek()[laneKey] {
+		w.st.StatusNotice.Set("当前支流正在执行中，请等待本轮完成后再发送队列消息")
+		return
+	}
+	if w.targetSession() == sessionID && len(w.st.Controls.PendingPermissions.Peek()) > 0 {
+		w.st.StatusNotice.Set("存在待审批权限请求，请先处理审批后再发送队列消息")
+		return
+	}
+	q := w.st.Media.QueueForLanePeek(laneKey)
+	nextQ, item, ok := controller.RemoveQueuedPrompt(q, itemID)
+	if !ok {
+		return
+	}
+	w.st.Media.SetQueueForLane(laneKey, nextQ)
+	if laneID == "main" {
+		w.sendMainWithAttachmentsAsync(sessionID, item.Text, item.OverrideProfile, item.Attachments)
+		return
+	}
+	w.sendTributaryWithAttachmentsAsync(sessionID, laneID, item.Text, item.Attachments)
+}
+
 func (w *runtimeWiring) resumeLaneQueue(laneKey string) {
-	q := w.st.WaveA.QueueForLanePeek(laneKey)
+	q := w.st.Media.QueueForLanePeek(laneKey)
 	if len(q.Items) == 0 {
 		return
 	}
 	resumed := controller.ResumeLaneQueue(q)
-	w.st.WaveA.SetQueueForLane(laneKey, resumed)
+	w.st.Media.SetQueueForLane(laneKey, resumed)
 	sessionID, laneID := splitLaneKey(laneKey)
 	if laneID == "main" {
 		if w.st.MainSending.Peek()[sessionID] {
@@ -142,7 +189,7 @@ func (w *runtimeWiring) drainLaneQueue(sessionID, laneID string, turnSucceeded b
 		laneID = "main"
 	}
 	laneKey := sessionID + ":" + laneID
-	q := w.st.WaveA.QueueForLanePeek(laneKey)
+	q := w.st.Media.QueueForLanePeek(laneKey)
 	if len(q.Items) == 0 {
 		return
 	}
@@ -150,18 +197,18 @@ func (w *runtimeWiring) drainLaneQueue(sessionID, laneID string, turnSucceeded b
 		if pauseReason == "" {
 			pauseReason = "上一轮未完成，队列已暂停"
 		}
-		w.st.WaveA.SetQueueForLane(laneKey, controller.PauseLaneQueue(q, pauseReason))
+		w.st.Media.SetQueueForLane(laneKey, controller.PauseLaneQueue(q, pauseReason))
 		return
 	}
 	if w.targetSession() == sessionID && len(w.st.Controls.PendingPermissions.Peek()) > 0 {
-		w.st.WaveA.SetQueueForLane(laneKey, controller.PauseLaneQueue(q, "存在待审批请求，队列已暂停"))
+		w.st.Media.SetQueueForLane(laneKey, controller.PauseLaneQueue(q, "存在待审批请求，队列已暂停"))
 		return
 	}
 	nextQ, head, ok := controller.ShiftNextQueuedPrompt(q)
 	if !ok {
 		return
 	}
-	w.st.WaveA.SetQueueForLane(laneKey, nextQ)
+	w.st.Media.SetQueueForLane(laneKey, nextQ)
 	if laneID == "main" {
 		w.sendMainWithAttachmentsAsync(sessionID, head.Text, head.OverrideProfile, head.Attachments)
 		return
@@ -173,7 +220,7 @@ func (w *runtimeWiring) appendAttachmentsToLane(laneKey string, items []workflow
 	if laneKey == "" || len(items) == 0 {
 		return 0
 	}
-	cur := w.st.WaveA.AttachmentsForLanePeek(laneKey)
+	cur := w.st.Media.AttachmentsForLanePeek(laneKey)
 	room := workflow.MaxAttachmentsPerTurn - len(cur)
 	if room <= 0 {
 		w.st.StatusNotice.Set(fmt.Sprintf("单轮最多附加 %d 个图片或文件", workflow.MaxAttachmentsPerTurn))
@@ -184,12 +231,12 @@ func (w *runtimeWiring) appendAttachmentsToLane(laneKey string, items []workflow
 		w.st.StatusNotice.Set(fmt.Sprintf("已达上限，仅添加了前 %d 个附件", room))
 	}
 	cur = append(cur, items...)
-	w.st.WaveA.SetAttachmentsForLane(laneKey, cur)
+	w.st.Media.SetAttachmentsForLane(laneKey, cur)
 	return len(items)
 }
 
 func (w *runtimeWiring) removeLaneAttachment(laneKey, attID string) {
-	cur := w.st.WaveA.AttachmentsForLanePeek(laneKey)
+	cur := w.st.Media.AttachmentsForLanePeek(laneKey)
 	if len(cur) == 0 {
 		return
 	}
@@ -199,7 +246,7 @@ func (w *runtimeWiring) removeLaneAttachment(laneKey, attID string) {
 			next = append(next, a)
 		}
 	}
-	w.st.WaveA.SetAttachmentsForLane(laneKey, next)
+	w.st.Media.SetAttachmentsForLane(laneKey, next)
 }
 
 func (w *runtimeWiring) handleClipboardPaste(laneKey, pastedText string) bool {
@@ -233,12 +280,26 @@ func (w *runtimeWiring) handleWindowFileDrop(paths []string) {
 	if len(paths) == 0 {
 		return
 	}
+	var dirs, files []string
+	for _, p := range paths {
+		if info, err := os.Stat(p); err == nil && info.IsDir() {
+			dirs = append(dirs, p)
+		} else {
+			files = append(files, p)
+		}
+	}
+	if len(dirs) > 0 {
+		w.handleDroppedProjectDirs(dirs)
+	}
+	if len(files) == 0 {
+		return
+	}
 	laneKey := w.currentLaneKey()
 	if laneKey == "" {
 		w.st.StatusNotice.Set("请先打开一个会话再拖入图片或文件")
 		return
 	}
-	w.attachPathsToLane(laneKey, paths)
+	w.attachPathsToLane(laneKey, files)
 }
 
 func (w *runtimeWiring) pickAttachmentFiles(laneKey string) {

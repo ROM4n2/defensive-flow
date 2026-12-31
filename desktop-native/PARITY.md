@@ -88,3 +88,8 @@
 - [x] Wave 2 可选 `dfs-cli` 工具链联动（回执状态徽章、受白名单约束的 `run`/`check --mode ci`、Markdown 回执复制、`inspect --stats/--events` 只读诊断与脱敏上游 Issue 草稿、确认式 `.dfs.toml` 初始化）与 Diff 行内批注队列（PR `#47`，`4b7321c`）。
 - [x] ADR-0016 外部 CLI 契约与窄 ACL：`dfs-cli` `schema_version: 1` `--json` 只读解析（失配 fail-closed、仅不支持 `--json` 时回退旧文本、严格分离 `stdout`/`stderr`）、双槽单飞合流刷新与结构化回执/统计/事件弹窗（PR `#48`，`744dddd`；上游 `ROM4n2/defensive-cli#143` 已关单）。
 - [x] 工作台能力对标落地与 Dependabot：MyGo `v1.0.0-beta.16`→`v1.0.0-beta.19` 零补丁升级、上下文与轮次遥测 L1 `ui.Popover` 及高水位动作、L2 体系建议「回喂主河道 / 复制脱敏 Issue 草稿」、基于官方 `mygo/plugins/terminal` 的中栏底部可折叠 ConPTY 终端抽屉（`Ctrl+\``、选区引用、路径跳项目文件、随包 `ghostty-vt.dll`）与 `.github/dependabot.yml`（PR `#49`，`adae3d7`；真窗 HITL 待实测）。
+- [x] `FLOW-C2 / #16` Windows ConPTY 人工接管闭环（PR `#54`，`95d5756`；Issue `#16` 已关单）。
+- [x] Alma 对标 Wave A：排队追问队列、剪贴板截图粘贴/拖放、Markdown 路径跳转/代码块复制、后台原生通知与任务栏提醒（PR `#55`，`0df73ab`）。
+- [x] Alma 对标 Wave B：轻量 Git 暂存/提交与聚焦刷新、窗口布局记忆、会话置顶/重命名、聊天内 `Ctrl+F`、输入历史 `↑/↓` 与 `/term` 受控终端入口（PR `#56`，`874d6f6`）。
+- [x] `dfs-cli v5.5.0` `strict_env = true` 跨会话缓存与窄 ACL 影响诊断（PR `#57`，`d8a21f7`）。
+- [x] 域结构重构、机械门禁（Rule 10–13）与 Alma 对标 / `#27` 收敛：统一 `sahilm/fuzzy` 模糊检索、L2 脱敏收敛与两档 Markdown 导出、逐轮/累计遥测分列、原生右键菜单/`PopoverMenuButton`/侧栏目录拖放/队列拖拽重排与安全即发、删除二次确认、导航历史与 `Ctrl+Tab`、快捷键速查、Diff 暂存分组筛选/全折展、Files 选区引用，并消除全仓 `wave_*`/`mN_*`/`_ux` 命名（当前分支）。
