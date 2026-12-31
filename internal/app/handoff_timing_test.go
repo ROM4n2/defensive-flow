@@ -9,6 +9,7 @@ import (
 )
 
 func TestHandoffTimingBoundaries(t *testing.T) {
+	runParallel(t)
 	start := time.Now()
 	m := handoffTiming{started: start}
 	m.observe(start, executor.StreamEvent{Kind: executor.StreamLifecycle, Title: "thread.started"})

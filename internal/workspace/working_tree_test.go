@@ -11,6 +11,7 @@ import (
 )
 
 func TestParsePorcelainStatusZ(t *testing.T) {
+	runParallel(t)
 	raw := []byte(" M main.go\x00MM weather/client.go\x00?? notes with spaces/说明.md\x00R  new name.go\x00old name.go\x00D  gone.go\x00")
 	files, err := parsePorcelainStatusZ(raw)
 	if err != nil {
@@ -37,12 +38,9 @@ func TestParsePorcelainStatusZ(t *testing.T) {
 }
 
 func TestReadWorkingTreeDiffAndDiscardSingleFile(t *testing.T) {
+	runParallel(t)
 	ctx := context.Background()
-	repo := t.TempDir()
-	gitTest(t, repo, "init")
-	gitTest(t, repo, "config", "core.autocrlf", "false")
-	gitTest(t, repo, "config", "user.name", "Test")
-	gitTest(t, repo, "config", "user.email", "test@example.com")
+	repo := copyEmptyGitRepo(t)
 	put(t, repo, "a.txt", "line1\nline2\n")
 	put(t, repo, "b.txt", "stay\n")
 	gitTest(t, repo, "add", ".")

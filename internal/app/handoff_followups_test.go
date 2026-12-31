@@ -18,6 +18,7 @@ import (
 )
 
 func TestPrepareAndReserveRoleHandoffReplayGuards(t *testing.T) {
+	runParallel(t)
 	var revCalls atomic.Int32
 	inv := &fakeReviewInvoker{
 		fn: func(_ context.Context, _ executor.InvokeRequest) (executor.InvokeResult, error) {
@@ -116,7 +117,9 @@ func TestPrepareAndReserveRoleHandoffReplayGuards(t *testing.T) {
 }
 
 func TestAcceptHandoffReadOnlyRoleChecksDriftWithoutCommit(t *testing.T) {
+	t.Parallel()
 	t.Run("clean-planner", func(t *testing.T) {
+		runParallel(t)
 		rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 			if req.Profile.ID == "fake-a" {
 				if err := os.WriteFile(filepath.Join(req.WorkDir, "base.txt"), []byte("a\n"), 0o600); err != nil {
@@ -153,6 +156,7 @@ func TestAcceptHandoffReadOnlyRoleChecksDriftWithoutCommit(t *testing.T) {
 
 	for _, role := range []workflow.Role{workflow.RolePlanner, workflow.RoleReviewer} {
 		t.Run("dirty-"+string(role), func(t *testing.T) {
+			runParallel(t)
 			rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 				if req.Profile.ID == "fake-a" {
 					if err := os.WriteFile(filepath.Join(req.WorkDir, "base.txt"), []byte("a\n"), 0o600); err != nil {
@@ -201,6 +205,7 @@ func TestAcceptHandoffReadOnlyRoleChecksDriftWithoutCommit(t *testing.T) {
 }
 
 func TestRunTributaryReviewRefreshesCharterAfterPolicyBump(t *testing.T) {
+	runParallel(t)
 	var (
 		capturedPolicy  string
 		capturedCharter string
@@ -249,6 +254,7 @@ func TestRunTributaryReviewRefreshesCharterAfterPolicyBump(t *testing.T) {
 }
 
 func TestAcceptHandoffRollbackOnPersistFailure(t *testing.T) {
+	runParallel(t)
 	var callsB atomic.Int32
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if req.Profile.ID == "fake-b" {

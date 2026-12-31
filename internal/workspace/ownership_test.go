@@ -15,6 +15,7 @@ import (
 )
 
 func TestInspectWorktreeOwnershipMatchedTrailers(t *testing.T) {
+	runParallel(t)
 	repo, out, task := fixtureRepo(t, nil)
 	mgr := NewGitManager(nil)
 	sess, err := mgr.Prepare(t.Context(), repo, out, "own-match", task)
@@ -55,14 +56,13 @@ func TestInspectWorktreeOwnershipMatchedTrailers(t *testing.T) {
 }
 
 func TestInspectWorktreeOwnershipTrailerlessAndDuplicateTrailers(t *testing.T) {
+	runParallel(t)
 	repo, out, task := fixtureRepo(t, nil)
 	mgr := NewGitManager(nil)
 	sess, err := mgr.Prepare(t.Context(), repo, out, "own-notrailer", task)
 	must(t, err)
 
 	put(t, sess.BuilderDir(), "src/app.ts", "export const v = 2;\n")
-	gitTest(t, sess.BuilderDir(), "config", "user.email", "builder@example.org")
-	gitTest(t, sess.BuilderDir(), "config", "user.name", "Builder")
 	gitTest(t, sess.BuilderDir(), "add", "src/app.ts")
 	gitTest(t, sess.BuilderDir(), "commit", "-m", "self commit without trailer")
 	headSHA := gitTest(t, sess.BuilderDir(), "rev-parse", "HEAD")
@@ -108,7 +108,9 @@ func TestInspectWorktreeOwnershipTrailerlessAndDuplicateTrailers(t *testing.T) {
 }
 
 func TestInspectWorktreeOwnershipDirtyDetachedWrongBranchMissingAndNonAncestor(t *testing.T) {
+	t.Parallel()
 	t.Run("dirty-readonly", func(t *testing.T) {
+		runParallel(t)
 		repo, out, task := fixtureRepo(t, nil)
 		mgr := NewGitManager(nil)
 		sess, err := mgr.Prepare(t.Context(), repo, out, "own-dirty", task)
@@ -136,6 +138,7 @@ func TestInspectWorktreeOwnershipDirtyDetachedWrongBranchMissingAndNonAncestor(t
 	})
 
 	t.Run("detached-and-wrong-branch", func(t *testing.T) {
+		runParallel(t)
 		repo, out, task := fixtureRepo(t, nil)
 		mgr := NewGitManager(nil)
 		sess, err := mgr.Prepare(t.Context(), repo, out, "own-branch", task)
@@ -167,6 +170,7 @@ func TestInspectWorktreeOwnershipDirtyDetachedWrongBranchMissingAndNonAncestor(t
 	})
 
 	t.Run("missing-worktree", func(t *testing.T) {
+		runParallel(t)
 		repo, _, task := fixtureRepo(t, nil)
 		mgr := NewGitManager(nil)
 		missing := filepath.Join(t.TempDir(), "does-not-exist")
@@ -183,12 +187,11 @@ func TestInspectWorktreeOwnershipDirtyDetachedWrongBranchMissingAndNonAncestor(t
 	})
 
 	t.Run("non-ancestor-rewritten-history", func(t *testing.T) {
+		runParallel(t)
 		repo, out, task := fixtureRepo(t, nil)
 		mgr := NewGitManager(nil)
 		sess, err := mgr.Prepare(t.Context(), repo, out, "own-orphan", task)
 		must(t, err)
-		gitTest(t, sess.BuilderDir(), "config", "user.email", "builder@example.org")
-		gitTest(t, sess.BuilderDir(), "config", "user.name", "Builder")
 		// 创建与 StartSHA 无共同祖先的孤立提交并保留预期分支名。
 		gitTest(t, sess.BuilderDir(), "checkout", "--orphan", "tmp-orphan")
 		put(t, sess.BuilderDir(), "orphan.txt", "rewritten\n")
@@ -217,6 +220,7 @@ func TestInspectWorktreeOwnershipDirtyDetachedWrongBranchMissingAndNonAncestor(t
 }
 
 func TestFormatCommitMessageWithTrailersSanitizesNewlines(t *testing.T) {
+	runParallel(t)
 	msg := FormatCommitMessageWithTrailers("subject\n", []CommitTrailer{
 		{Key: "DFS-Attempt-ID", Value: "att-1\nforged: evil"},
 		{Key: "", Value: "ignored"},
@@ -248,6 +252,7 @@ func (r *recordingProcRunner) Run(_ context.Context, spec proc.Spec) (proc.Resul
 }
 
 func TestGitBytesNoOptionalLocksAndIncludesStderr(t *testing.T) {
+	runParallel(t)
 	rec := &recordingProcRunner{
 		stderr: "fatal: Unable to create 'index.lock': File exists.\n",
 		err:    errors.New("exit status 128"),

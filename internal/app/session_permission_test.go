@@ -10,6 +10,7 @@ import (
 )
 
 func TestPermissionApprovalHubAndExperimentalReadOnlySetting(t *testing.T) {
+	runParallel(t)
 	svc := NewServiceWithDeps(Dependencies{
 		SessionsDir: t.TempDir(),
 		IndexStore:  NewFileRunIndexStore(t.TempDir() + "/idx.json"),

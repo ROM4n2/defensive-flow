@@ -9,12 +9,9 @@ import (
 )
 
 func TestStageUnstageAndCommitStagedChanges(t *testing.T) {
+	runParallel(t)
 	ctx := t.Context()
-	repo := t.TempDir()
-	gitTest(t, repo, "init")
-	gitTest(t, repo, "config", "core.autocrlf", "false")
-	gitTest(t, repo, "config", "user.name", "Test")
-	gitTest(t, repo, "config", "user.email", "test@example.com")
+	repo := copyEmptyGitRepo(t)
 	put(t, repo, "seed.txt", "seed\n")
 	gitTest(t, repo, "add", ".")
 	gitTest(t, repo, "commit", "-m", "init")

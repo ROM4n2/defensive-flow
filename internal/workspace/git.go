@@ -196,22 +196,21 @@ func (m *GitManager) InspectRepo(ctx context.Context, repo string) (RepoHead, er
 	if err != nil || !info.IsDir() {
 		return RepoHead{}, fmt.Errorf("expected repository directory")
 	}
-	revInfo, err := m.git(ctx, dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--symbolic-full-name", "HEAD")
+	revInfo, err := m.git(ctx, dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "HEAD", "--symbolic-full-name", "HEAD")
 	if err != nil {
 		return RepoHead{}, err
 	}
 	fields := revParseLines(revInfo)
-	if len(fields) != 2 {
+	if len(fields) != 3 {
 		return RepoHead{}, fmt.Errorf("missing repository head")
 	}
-	rawTop, branch := fields[0], fields[1]
+	rawTop, headSHA, branch := fields[0], fields[1], fields[2]
 	top, err := canonical(rawTop)
 	if err != nil {
 		return RepoHead{}, err
 	}
-	headSHA, err := m.git(ctx, top, "rev-parse", "HEAD")
-	if err != nil || !shaPattern.MatchString(headSHA) {
-		return RepoHead{}, fmt.Errorf("invalid repository HEAD: %w", err)
+	if !shaPattern.MatchString(headSHA) {
+		return RepoHead{}, fmt.Errorf("invalid repository HEAD: %q", headSHA)
 	}
 	status, err := m.git(ctx, top, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none")
 	if err != nil {
@@ -509,19 +508,6 @@ func (s *gitSession) checkDiffScope(ctx context.Context, baseSHA, tipSHA string)
 	return nil
 }
 
-func (s *gitSession) validateCandidate(ctx context.Context, parent, child string) error {
-	if !shaPattern.MatchString(child) || child == parent {
-		return fmt.Errorf("expected a new full SHA")
-	}
-	if err := s.manager.expect(ctx, s.Source, child+" "+parent, "rev-list", "--parents", "-1", child); err != nil {
-		return err
-	}
-	if err := s.checkDiffScope(ctx, parent, child); err != nil {
-		return err
-	}
-	return s.checkDiffScope(ctx, s.Task.BaseSHA, child)
-}
-
 func (s *gitSession) Commit(ctx context.Context, parent, message string) (string, error) {
 	if parent != s.parent {
 		return "", fmt.Errorf("wrong parent")
@@ -588,15 +574,31 @@ func (s *gitSession) Commit(ctx context.Context, parent, message string) (string
 	if _, err := s.manager.git(ctx, d, "commit", "-m", commitMsg); err != nil {
 		return "", err
 	}
-	child, err := s.manager.git(ctx, d, "rev-parse", "HEAD")
+	metaOut, err := s.manager.git(ctx, d, "log", "-1", "--format=%H%n%T%n%P", "HEAD")
 	if err != nil {
 		return "", err
 	}
-	if err := s.manager.expect(ctx, d, tree, "rev-parse", child+"^{tree}"); err != nil {
+	metaLines := revParseLines(metaOut)
+	if len(metaLines) != 3 {
+		return "", fmt.Errorf("unexpected git commit metadata")
+	}
+	child, gotTree, parents := metaLines[0], metaLines[1], metaLines[2]
+	if !shaPattern.MatchString(child) || child == parent {
+		return "", fmt.Errorf("expected a new full SHA")
+	}
+	if gotTree != tree {
+		return "", fmt.Errorf("unexpected git commit tree")
+	}
+	if parents != parent {
+		return "", fmt.Errorf("unexpected git commit parent")
+	}
+	if err := s.checkDiffScope(ctx, parent, child); err != nil {
 		return "", err
 	}
-	if err := s.validateCandidate(ctx, parent, child); err != nil {
-		return "", err
+	if parent != s.Task.BaseSHA {
+		if err := s.checkDiffScope(ctx, s.Task.BaseSHA, child); err != nil {
+			return "", err
+		}
 	}
 	if err := s.check(ctx, d, child, branch, true, false); err != nil {
 		return "", err

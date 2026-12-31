@@ -24,6 +24,8 @@ const (
 	defaultPollPeriod = 25 * time.Millisecond
 )
 
+var procNtResumeProcess = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtResumeProcess")
+
 type jobBasicAccountingInformation struct {
 	TotalUserTime             int64
 	TotalKernelTime           int64
@@ -86,7 +88,8 @@ func startOwned(cmd *exec.Cmd) (*ownedProcess, error) {
 		return nil, cause
 	}
 
-	var assignErr, pinErr error
+	var assignErr, pinErr, resumeErr error
+	var resumedByHandle bool
 	if err := cmd.Process.WithHandle(func(handle uintptr) {
 		assignErr = windows.AssignProcessToJobObject(job, windows.Handle(handle))
 		if assignErr == nil {
@@ -100,6 +103,10 @@ func startOwned(cmd *exec.Cmd) (*ownedProcess, error) {
 				0,
 			)
 		}
+		if assignErr == nil && pinErr == nil {
+			resumeErr = resumeProcessByHandle(windows.Handle(handle))
+			resumedByHandle = resumeErr == nil
+		}
 	}); err != nil {
 		return abandon(fmt.Errorf("proc: access process handle for pid %d: %w", cmd.Process.Pid, err))
 	}
@@ -109,8 +116,10 @@ func startOwned(cmd *exec.Cmd) (*ownedProcess, error) {
 	if pinErr != nil {
 		return abandon(fmt.Errorf("proc: hold pid %d: %w", cmd.Process.Pid, pinErr))
 	}
-	if err := resumeProcessThreads(uint32(cmd.Process.Pid)); err != nil {
-		return abandon(fmt.Errorf("proc: resume pid %d: %w", cmd.Process.Pid, err))
+	if !resumedByHandle {
+		if err := resumeProcessThreads(uint32(cmd.Process.Pid)); err != nil {
+			return abandon(fmt.Errorf("proc: resume pid %d: %w (nt: %v)", cmd.Process.Pid, err, resumeErr))
+		}
 	}
 	return &ownedProcess{
 		job:    job,
@@ -233,6 +242,17 @@ func confirmTimeout(requested time.Duration) time.Duration {
 		return requested
 	}
 	return minConfirm
+}
+
+func resumeProcessByHandle(handle windows.Handle) error {
+	if err := procNtResumeProcess.Find(); err != nil {
+		return err
+	}
+	r1, _, _ := procNtResumeProcess.Call(uintptr(handle))
+	if r1 != 0 {
+		return fmt.Errorf("NtResumeProcess returned NTSTATUS 0x%x", r1)
+	}
+	return nil
 }
 
 func resumeProcessThreads(processID uint32) error {

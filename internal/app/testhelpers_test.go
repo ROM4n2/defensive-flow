@@ -19,9 +19,6 @@ var (
 	templateGitHeadSHA string
 	testSlotSem        = func() chan struct{} {
 		limit := 8
-		if runtime.GOOS == "windows" {
-			limit = 6
-		}
 		if procs := runtime.GOMAXPROCS(0); procs < limit {
 			limit = procs
 		}
@@ -88,6 +85,7 @@ func TestMain(m *testing.M) {
 		if _, err := runGit("init", "-b", "main"); err != nil {
 			return err
 		}
+		_ = os.RemoveAll(filepath.Join(tplDir, ".git", "hooks"))
 		if _, err := runGit("config", "user.name", "Test"); err != nil {
 			return err
 		}

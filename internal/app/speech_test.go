@@ -60,7 +60,7 @@ func (f *fakeAudioSessionRT) TranscribeAudio(_ context.Context, _ executor.Sessi
 }
 
 func TestSpeechAvailabilityRoutingAndACPAudioFlow(t *testing.T) {
-	repo := initControlsTestRepo(t)
+	repo, _ := makeGitRepoFixture(t)
 	rec := &fakeSpeechRecorder{wav: []byte("RIFFmockWAVE")}
 	rt := &fakeAudioSessionRT{audioSupported: true, transcript: "打开 diff 面板并对比"}
 	reg := executor.NewProfileRegistry(

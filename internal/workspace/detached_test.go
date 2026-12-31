@@ -10,20 +10,13 @@ import (
 
 func detachedFixtureRepo(t *testing.T) (repo, head string) {
 	t.Helper()
-	root := t.TempDir()
-	repo = filepath.Join(root, "repo")
-	must(t, os.Mkdir(repo, 0o700))
-	g := func(args ...string) string { return gitTest(t, repo, args...) }
-	g("init", "-b", "main")
-	g("config", "user.email", "test@example.org")
-	g("config", "user.name", "Workspace")
-	put(t, repo, "README.md", "# Detached\n")
-	g("add", ".")
-	g("commit", "-m", "base")
-	return repo, g("rev-parse", "HEAD")
+	repo = filepath.Join(t.TempDir(), "repo")
+	must(t, copyDirTree(templateFixtureRepoDir, repo))
+	return repo, templateFixtureHeadSHA
 }
 
 func TestCheckoutDetachedSameSHAWithDistinctTagsAndCleanup(t *testing.T) {
+	runParallel(t)
 	mgr := NewGitManager(nil)
 	repo, head := detachedFixtureRepo(t)
 	worktreesRoot := filepath.Join(t.TempDir(), "worktrees")
@@ -78,6 +71,7 @@ func TestCheckoutDetachedSameSHAWithDistinctTagsAndCleanup(t *testing.T) {
 }
 
 func TestCheckoutDetachedRejectsInvalidInput(t *testing.T) {
+	runParallel(t)
 	mgr := NewGitManager(nil)
 	repo, head := detachedFixtureRepo(t)
 	root := filepath.Join(t.TempDir(), "wt")
