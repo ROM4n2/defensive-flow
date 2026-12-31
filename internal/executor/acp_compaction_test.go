@@ -439,3 +439,54 @@ func TestACPCompactionLifecycleAndDenyWritesSamePID(t *testing.T) {
 		t.Fatalf("expected host-closed cancelled compaction, got %+v", resCancel.Compaction)
 	}
 }
+
+func TestSessionPool_Turn1CtxCancelDoesNotKillPersistentProcess(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DFS_EXEC_TEST_CHILD", "acp-compaction")
+	pool := NewSessionPool(proc.NewOSRunner(), proc.NewOSStarter())
+	defer pool.CloseAll(context.Background())
+
+	prof := AgentProfile{
+		ID:          "fake-compact",
+		Protocol:    ProtocolACP,
+		Driver:      "acp",
+		Command:     exe,
+		AuthEnvKeys: []string{"DFS_EXEC_TEST_CHILD"},
+	}
+	workDir := t.TempDir()
+
+	turn1Ctx, turn1Cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	r1, err := pool.Prompt(turn1Ctx, SessionTurnRequest{
+		SessionKey: "s-life",
+		Role:       workflow.RoleBuilder,
+		Profile:    prof,
+		WorkDir:    workDir,
+		Permission: PermWorktreeWrite,
+		Prompt:     "pid",
+	})
+	if err != nil {
+		turn1Cancel()
+		t.Fatalf("turn1 failed: %v", err)
+	}
+	// Turn 1 结束后立即取消其超时上下文，不得误杀长驻 ACP 子进程。
+	turn1Cancel()
+	time.Sleep(80 * time.Millisecond)
+
+	r2, err := pool.Prompt(t.Context(), SessionTurnRequest{
+		SessionKey: "s-life",
+		Role:       workflow.RoleBuilder,
+		Profile:    prof,
+		WorkDir:    workDir,
+		Permission: PermWorktreeWrite,
+		Prompt:     "pid",
+	})
+	if err != nil {
+		t.Fatalf("turn2 failed after turn1 ctx cancel: %v", err)
+	}
+	if r1.Text != r2.Text {
+		t.Fatalf("expected persistent ACP process reused after turn1 cancel: pid1=%q pid2=%q", r1.Text, r2.Text)
+	}
+}

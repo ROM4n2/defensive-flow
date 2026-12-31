@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	acp "github.com/coder/acp-go-sdk"
 )
@@ -77,6 +78,22 @@ func (a *appCompactACPFakeAgent) NewSession(ctx context.Context, req acp.NewSess
 	cmds := []acp.AvailableCommand{{Name: "review", Description: "review diff"}}
 	if a.mode != "no-compact-cmd" {
 		cmds = append(cmds, acp.AvailableCommand{Name: "/compact", Description: "compact context"})
+	}
+	if a.mode == "async-cmds" {
+		// 模拟 codex-acp / opencode-acp 在 NewSession 返回后异步推送 available_commands_update。
+		go func() {
+			time.Sleep(80 * time.Millisecond)
+			_ = a.conn.SessionUpdate(context.Background(), acp.SessionNotification{
+				SessionId: sid,
+				Update: acp.SessionUpdate{
+					AvailableCommandsUpdate: &acp.SessionAvailableCommandsUpdate{
+						SessionUpdate:     "available_commands_update",
+						AvailableCommands: cmds,
+					},
+				},
+			})
+		}()
+		return acp.NewSessionResponse{SessionId: sid}, nil
 	}
 	// 通知先于 NewSessionResponse 写入 stdout，客户端按序读取可无竞态完成能力登记。
 	_ = a.conn.SessionUpdate(ctx, acp.SessionNotification{
