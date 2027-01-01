@@ -22,6 +22,8 @@ type NavigationActions struct {
 	OnOpenACPSessions       func()
 	OnRefreshACPSessions    func()
 	OnAttachACPSession      func(remoteSessionID, title string)
+	OnRefreshExternalSessions func(repo string)
+	OnAttachExternalSession   func(profileID, remoteSessionID, title string)
 }
 
 // NavigationState 持有导航历史可回退态、快捷键速查表、重命名/删除确认弹窗、侧栏拖放高亮、导出、搜索与 ACP 会话挂载状态。
@@ -54,6 +56,8 @@ type NavigationState struct {
 	ACPSessionsNote        *ui.Signal[string]
 	ACPSessionsError       *ui.Signal[string]
 	ACPSessionsManualID    *ui.Signal[string]
+	ExternalSessions        *ui.Signal[[]app.ExternalSessionItem]
+	ExternalSessionsLoading *ui.Signal[bool]
 }
 
 // NewNavigationState 创建初始化完备的 NavigationState。
@@ -87,6 +91,8 @@ func NewNavigationState() *NavigationState {
 		ACPSessionsNote:       ui.NewSignal(""),
 		ACPSessionsError:      ui.NewSignal(""),
 		ACPSessionsManualID:   ui.NewSignal(""),
+		ExternalSessions:        ui.NewSignalFunc([]app.ExternalSessionItem(nil), nil),
+		ExternalSessionsLoading: ui.NewSignal(false),
 	}
 }
 

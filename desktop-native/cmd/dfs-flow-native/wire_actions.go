@@ -35,6 +35,10 @@ func (w *runtimeWiring) actions() views.Actions {
 			w.loadGraphAsync(repo)
 			w.loadWTDiffAsync(repo)
 			w.loadDFSStatusAsync(repo)
+			if w.st.Nav != nil {
+				w.st.Nav.ExternalSessions.Set(nil)
+			}
+			w.loadExternalSessionsAsync(repo, pSeq)
 			w.runAsync(func() {
 				info, err := w.ctrl.InspectProject(repo)
 				if err != nil || w.projectSeq.Load() != pSeq {

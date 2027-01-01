@@ -73,6 +73,7 @@ func (sh *WorkbenchShell) renderProjectHome() {
 						})
 
 						sh.renderProjectRecentSessions(repo)
+						sh.renderProjectExternalSessions(repo)
 					})
 				})
 			})

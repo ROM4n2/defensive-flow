@@ -33,6 +33,7 @@
 | Alma 对标 Wave C + `#27` 工程收敛与域命名/门禁根治（2026-12-31） | [12-alma-wave-c-navigation-telemetry-export.md](12-alma-wave-c-navigation-telemetry-export.md) | 全面复用 MyGo `ContextMenu`/`PopoverMenuButton`/`Drag`/`OnFileDrop`/`ShortcutText`；`desktop-native` 引入 `sahilm/fuzzy@v0.1.3`（MIT）；落地 Rule 10–13 机械门禁并消除 `wave_*`/`mN_*`/`_ux` 命名 |
 | Alma 对标 Wave D：Git 分支/Stash、Worktree 清理、跨会话搜索与压缩卡片（2026-12-31） | [14-workbench-git-worktree-search-benchmark.md](14-workbench-git-worktree-search-benchmark.md) | **0 新增依赖**：拒绝 `go-git`/`bleve`；借鉴 Alma 分支 find-or-create、Worktree 结构化拒绝码、可取消异步检索与内联压缩状态卡片 |
 | ACP 分叉/挂载、外部 MCP 透传与 Steer/暂存/缩放/大纲/AUMID 打磨（2026-12-31） | [15-acp-fork-mcp-steer-polish-benchmark.md](15-acp-fork-mcp-steer-polish-benchmark.md) | **0 新增依赖**：复用 `acp-go-sdk` `ListSessions`/`UnstableForkSession` 与基线 `stdio` MCP 透传、只读 `gh` 查重、`#27` 安全 `Steer`、草稿暂存、`TextScale` 缩放、自然日分隔/大纲及 Windows AUMID |
+| L2 外部近期会话发现与接力：同行实现与依赖调研（2027-01-01） | [16-external-session-discovery-benchmark.md](16-external-session-discovery-benchmark.md) | **0 新增依赖**：对标 `yetone/alma` 拒绝 `llmkit`/`tail-claude`/`modernc.org/sqlite`；规避 64KB 超长行中断、Windows `\\?\` 前缀、Claude `sessions-index.json` 失步与 ACP `session/load` 静默回退 |
 
 ### 4. 工程演进路线与 OSS 复用核查
 

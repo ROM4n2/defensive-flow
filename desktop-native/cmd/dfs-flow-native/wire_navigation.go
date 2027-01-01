@@ -74,6 +74,16 @@ func (w *runtimeWiring) navigationActions() views.NavigationActions {
 		OnAttachACPSession: func(remoteSessionID, title string) {
 			w.attachACPSessionAsync(remoteSessionID, title)
 		},
+		OnRefreshExternalSessions: func(repo string) {
+			target := strings.TrimSpace(repo)
+			if target == "" {
+				target = w.st.SelectedRepo.Peek()
+			}
+			w.loadExternalSessionsAsync(target, w.projectSeq.Load())
+		},
+		OnAttachExternalSession: func(profileID, remoteSessionID, title string) {
+			w.attachExternalSessionAsync(profileID, remoteSessionID, title)
+		},
 	}
 }
 

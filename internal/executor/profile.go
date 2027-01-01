@@ -132,55 +132,6 @@ type Invoker interface {
 	Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, error)
 }
 
-// DefaultProfiles 返回内置默认异构 AgentProfile 列表（含 ACP 与 CLI 双通道）。
-func DefaultProfiles() []AgentProfile {
-	allRoles := []workflow.Role{workflow.RolePlanner, workflow.RoleBuilder, workflow.RoleReviewer}
-	return []AgentProfile{
-		{
-			ID:       "agy-acp",
-			Label:    "Antigravity (ACP)",
-			Protocol: ProtocolACP,
-			Driver:   "acp",
-			Command:  "agy",
-			Args:     []string{"acp"},
-			Roles:    slices.Clone(allRoles),
-		},
-		{
-			ID:       "opencode-acp",
-			Label:    "OpenCode (ACP --pure)",
-			Protocol: ProtocolACP,
-			Driver:   "acp",
-			Command:  "opencode",
-			Args:     []string{"acp", "--pure"},
-			Roles:    slices.Clone(allRoles),
-		},
-		{
-			ID:       "codex-acp",
-			Label:    "Codex (ACP)",
-			Protocol: ProtocolACP,
-			Driver:   "acp",
-			Command:  "codex-acp",
-			Roles:    slices.Clone(allRoles),
-		},
-		{
-			ID:       "codex-cli",
-			Label:    "Codex CLI",
-			Protocol: ProtocolCLI,
-			Driver:   "codex",
-			Command:  "codex",
-			Roles:    slices.Clone(allRoles),
-		},
-		{
-			ID:       "claude-cli",
-			Label:    "Claude Code CLI",
-			Protocol: ProtocolCLI,
-			Driver:   "claude",
-			Command:  "claude",
-			Roles:    slices.Clone(allRoles),
-		},
-	}
-}
-
 // ProfileRegistry 管理已注册的 AgentProfile 配置，支持加载只读外部扩展与本机可用性探测。
 type ProfileRegistry struct {
 	mu         sync.RWMutex
