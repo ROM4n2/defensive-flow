@@ -6,6 +6,22 @@ import (
 	"time"
 )
 
+func TestHasSlashCommandNormalizesNames(t *testing.T) {
+	cmds := []SlashCommand{
+		{Name: " /Compact "},
+		{Name: "help"},
+	}
+	if !HasSlashCommand(cmds, "compact") || !HasSlashCommand(cmds, "/COMPACT") {
+		t.Fatal("expected normalized slash command match")
+	}
+	if HasSlashCommand(cmds, "review") {
+		t.Fatal("unexpected match for undeclared slash command")
+	}
+	if HasSlashCommand(nil, "compact") {
+		t.Fatal("nil slash command list must not match")
+	}
+}
+
 func TestCloneSessionControlsIsolationAndJSON(t *testing.T) {
 	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
 	orig := SessionControlsSnapshot{

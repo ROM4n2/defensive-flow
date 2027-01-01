@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -11,6 +12,18 @@ type SlashCommand struct {
 	Description string `json:"description,omitempty"`
 	InputHint   string `json:"input_hint,omitempty"`
 	Source      string `json:"source"`
+}
+
+// HasSlashCommand 判断命令列表是否声明了指定斜杠命令；名称忽略大小写、首尾空白与前导 "/"。
+func HasSlashCommand(cmds []SlashCommand, name string) bool {
+	want := normalizeSlashCommandName(name)
+	return slices.ContainsFunc(cmds, func(c SlashCommand) bool {
+		return normalizeSlashCommandName(c.Name) == want
+	})
+}
+
+func normalizeSlashCommandName(name string) string {
+	return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(name)), "/")
 }
 
 // ConfigOptionChoice 描述单个配置选项或模式的可选值。
