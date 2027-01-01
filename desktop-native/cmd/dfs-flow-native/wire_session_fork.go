@@ -107,16 +107,23 @@ func (w *runtimeWiring) loadExternalSessionsAsync(repo string, pSeq uint64) {
 	if nav == nil || w.ctrl == nil || strings.TrimSpace(repo) == "" {
 		return
 	}
-	nav.ExternalSessionsLoading.Set(true)
+	if strings.EqualFold(w.st.SelectedRepo.Peek(), repo) {
+		nav.ExternalSessionsLoading.Set(true)
+	}
 	w.runAsync(func() {
 		res, err := w.ctrl.ListExternalSessions(context.Background(), app.ListExternalSessionsRequest{
 			Repo: repo,
 		})
 		w.post(func() {
-			if w.projectSeq.Load() != pSeq || !strings.EqualFold(w.st.SelectedRepo.Peek(), repo) {
+			w.storeSidebarExternalSessions(repo, res.Sessions, err)
+			if !strings.EqualFold(w.st.SelectedRepo.Peek(), repo) {
+				// 已切换到其它项目：由新项目的扫描负责复位加载态与列表，避免旧结果覆盖。
 				return
 			}
 			nav.ExternalSessionsLoading.Set(false)
+			if w.projectSeq.Load() != pSeq {
+				return
+			}
 			if err != nil {
 				nav.ExternalSessions.Set(nil)
 				return
@@ -126,12 +133,15 @@ func (w *runtimeWiring) loadExternalSessionsAsync(repo string, pSeq uint64) {
 	})
 }
 
-func (w *runtimeWiring) attachExternalSessionAsync(profileID, remoteSessionID, title string) {
+func (w *runtimeWiring) attachExternalSessionAsync(repo, profileID, remoteSessionID, title string) {
 	if w.ctrl == nil {
 		return
 	}
-	repo := w.activeRepo()
-	if repo == "" {
+	targetRepo := strings.TrimSpace(repo)
+	if targetRepo == "" {
+		targetRepo = w.activeRepo()
+	}
+	if targetRepo == "" {
 		w.st.StatusNotice.Set("请先选择项目仓库后再接力外部会话")
 		return
 	}
@@ -141,7 +151,7 @@ func (w *runtimeWiring) attachExternalSessionAsync(profileID, remoteSessionID, t
 	}
 	w.runAsync(func() {
 		v, err := w.ctrl.AttachRemoteACPSession(app.AttachRemoteACPSessionRequest{
-			Repo:            repo,
+			Repo:            targetRepo,
 			ProfileID:       prof,
 			RemoteSessionID: strings.TrimSpace(remoteSessionID),
 			Title:           strings.TrimSpace(title),

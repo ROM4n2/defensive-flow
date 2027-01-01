@@ -81,8 +81,8 @@ func (w *runtimeWiring) navigationActions() views.NavigationActions {
 			}
 			w.loadExternalSessionsAsync(target, w.projectSeq.Load())
 		},
-		OnAttachExternalSession: func(profileID, remoteSessionID, title string) {
-			w.attachExternalSessionAsync(profileID, remoteSessionID, title)
+		OnAttachExternalSession: func(repo, profileID, remoteSessionID, title string) {
+			w.attachExternalSessionAsync(repo, profileID, remoteSessionID, title)
 		},
 	}
 }
@@ -194,7 +194,12 @@ func (w *runtimeWiring) updateSessionMetaAsync(req app.UpdateSessionMetaRequest)
 func (w *runtimeWiring) addProjectByPathAsync(repoPath string) {
 	w.runAsync(func() {
 		info, err := w.ctrl.AddProject(repoPath)
-		if err != nil || info.Repo == "" {
+		if err != nil {
+			msg := "添加项目失败：" + views.RedactSensitiveText(err.Error())
+			w.post(func() { w.st.StatusNotice.Set(msg) })
+			return
+		}
+		if info.Repo == "" {
 			return
 		}
 		seq := w.beginSelect("")
@@ -215,6 +220,10 @@ func (w *runtimeWiring) addProjectByPathAsync(repoPath string) {
 			w.loadGraphAsync(cp.Repo)
 			w.loadWTDiffAsync(cp.Repo)
 			w.loadDFSStatusAsync(cp.Repo)
+			if w.st.Nav != nil {
+				w.st.Nav.ExternalSessions.Set(nil)
+			}
+			w.loadExternalSessionsAsync(cp.Repo, pSeq)
 		})
 	})
 }

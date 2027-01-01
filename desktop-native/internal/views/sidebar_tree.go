@@ -63,6 +63,7 @@ func (sh *WorkbenchShell) renderProjectTree() {
 			sh.renderProjectGroup(g, name, isOpen, isProjSelected, fg.Sessions, activeID, attentionOf)
 		}
 	})
+	sh.renderArchivedProjects()
 }
 
 func (sh *WorkbenchShell) renderProjectGroup(
@@ -135,13 +136,11 @@ func (sh *WorkbenchShell) renderProjectGroup(
 					}
 				}, s.Padding(3), s.TextColor(s.Palette.TextMuted)).Tooltip("新建协调者对话")
 
-				if g.Registered {
-					iconButton(iconClose, "移出项目:"+name, func() {
-						if sh.actions.OnRemoveProject != nil {
-							sh.actions.OnRemoveProject(g.Repo)
-						}
-					}, s.Padding(3), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(Semantic.DangerSoft), s.TextColor(Semantic.Danger))).Tooltip("移出项目（不删除磁盘文件）")
-				}
+				iconButton(iconClose, "移出项目:"+name, func() {
+					if sh.actions.OnRemoveProject != nil {
+						sh.actions.OnRemoveProject(g.Repo)
+					}
+				}, s.Padding(3), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(Semantic.DangerSoft), s.TextColor(Semantic.Danger))).Tooltip("移出项目（历史会话移入归档区，不删除磁盘文件）")
 			})
 		})
 
@@ -154,12 +153,13 @@ func (sh *WorkbenchShell) renderProjectGroup(
 				s.TextColor(s.Palette.TextMuted),
 				s.Padding(2, 0, 2, 24),
 			)
-			return
+		} else {
+			for _, sess := range projSessions {
+				item := sess
+				sh.renderSessionRow(item, activeID == item.ID, attentionOf(item.ID))
+			}
 		}
-		for _, sess := range projSessions {
-			item := sess
-			sh.renderSessionRow(item, activeID == item.ID, attentionOf(item.ID))
-		}
+		sh.renderSidebarExternalSessions(g.Repo)
 	})
 }
 

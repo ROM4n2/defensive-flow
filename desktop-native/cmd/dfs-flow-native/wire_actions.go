@@ -55,17 +55,39 @@ func (w *runtimeWiring) actions() views.Actions {
 		OnRemoveProject: func(repo string) {
 			w.runAsync(func() {
 				if err := w.ctrl.RemoveProject(repo); err != nil {
+					msg := "移出项目失败：" + views.RedactSensitiveText(err.Error())
+					w.post(func() { w.st.StatusNotice.Set(msg) })
 					return
 				}
 				w.post(func() {
-					if strings.EqualFold(w.st.SelectedRepo.Peek(), repo) {
+					w.dropSidebarExternalSessions(repo)
+					selected := strings.EqualFold(w.st.SelectedRepo.Peek(), repo)
+					activeInRepo := false
+					if cur := w.st.ActiveSession.Peek(); cur != nil && strings.EqualFold(cur.Session.Repo, repo) {
+						activeInRepo = true
+					}
+					if selected || activeInRepo {
+						w.beginSelect("")
+						w.st.ActiveSession.Set(nil)
+						w.switchSessionDraft("")
+						w.resetPerSessionUI("main")
+					}
+					if selected {
 						w.projectSeq.Add(1)
 						w.st.SelectedRepo.Set("")
 						w.st.ProjectInfo.Set(nil)
 						w.resetInspectorForRepo("")
+						if w.st.Nav != nil {
+							w.st.Nav.ExternalSessions.Set(nil)
+							w.st.Nav.ExternalSessionsLoading.Set(false)
+						}
 					}
+					w.st.StatusNotice.Set("已移出项目，历史会话已移入归档区")
 				})
 			})
+		},
+		OnRestoreProject: func(repo string) {
+			w.addProjectByPathAsync(repo)
 		},
 		OnNewSession: func(repo, opening string) {
 			w.createNewSession(repo, opening)
@@ -83,7 +105,8 @@ func (w *runtimeWiring) actions() views.Actions {
 					if !w.isCurrentSeq(seq) {
 						return
 					}
-					if !strings.EqualFold(w.st.SelectedRepo.Peek(), cp.Session.Repo) || !strings.EqualFold(w.st.Inspector.FilesRepo.Peek(), cp.Session.Repo) {
+					repoChanged := !strings.EqualFold(w.st.SelectedRepo.Peek(), cp.Session.Repo)
+					if repoChanged || !strings.EqualFold(w.st.Inspector.FilesRepo.Peek(), cp.Session.Repo) {
 						w.projectSeq.Add(1)
 						w.st.ProjectInfo.Set(nil)
 						w.resetInspectorForRepo(cp.Session.Repo)
@@ -96,6 +119,10 @@ func (w *runtimeWiring) actions() views.Actions {
 					w.loadGraphAsync(cp.Session.Repo)
 					w.loadWTDiffAsync(cp.Session.Repo)
 					w.loadDFSStatusAsync(cp.Session.Repo)
+					if repoChanged && w.st.Nav != nil {
+						w.st.Nav.ExternalSessions.Set(nil)
+						w.loadExternalSessionsAsync(cp.Session.Repo, w.projectSeq.Load())
+					}
 				})
 				if w.isCurrentSeq(seq) {
 					_, _ = w.ctrl.LoadSessionSnapshot(sessionID)

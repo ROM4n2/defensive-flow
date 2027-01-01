@@ -33,43 +33,47 @@ const (
 
 // RunIndex 描述本地版本化工作台索引、已注册项目与用户偏好（忽略已退役的 entries/hidden_runs 等遗留字段）。
 type RunIndex struct {
-	SchemaVersion            int            `json:"schema_version"`
-	DefaultRunsDir           string         `json:"default_runs_dir,omitempty"`
-	ScanRoots                []string       `json:"scan_roots,omitempty"`
-	BranchDispatchMode       string         `json:"branch_dispatch_mode,omitempty"`
-	ThemeMode                string         `json:"theme_mode,omitempty"`
-	ExperimentalMainReadOnly bool           `json:"experimental_main_read_only,omitempty"`
+	SchemaVersion            int                          `json:"schema_version"`
+	DefaultRunsDir           string                       `json:"default_runs_dir,omitempty"`
+	ScanRoots                []string                     `json:"scan_roots,omitempty"`
+	BranchDispatchMode       string                       `json:"branch_dispatch_mode,omitempty"`
+	ThemeMode                string                       `json:"theme_mode,omitempty"`
+	ExperimentalMainReadOnly bool                         `json:"experimental_main_read_only,omitempty"`
 	CoordinatorMCPEnabled    bool                         `json:"coordinator_mcp_enabled,omitempty"`
 	ExternalMCPServers       []workflow.ExternalMCPServer `json:"external_mcp_servers,omitempty"`
 	Speech                   workflow.SpeechConfig        `json:"speech,omitempty"`
 	FavoriteModels           []string                     `json:"favorite_models,omitempty"`
 	WindowLayout             workflow.WindowLayoutConfig  `json:"window_layout,omitempty"`
+	SidebarExternalSessions  bool                         `json:"sidebar_external_sessions,omitempty"`
 	Projects                 []ProjectEntry               `json:"projects,omitempty"`
+	ArchivedProjects         []ArchivedProjectEntry       `json:"archived_projects,omitempty"`
 }
 
 // WorkbenchSettings 返回给前端与 CLI 的工作台偏好视图。
 type WorkbenchSettings struct {
-	BranchDispatchMode       string                `json:"branch_dispatch_mode"`
-	ThemeMode                string                `json:"theme_mode"`
-	ExperimentalMainReadOnly bool                  `json:"experimental_main_read_only,omitempty"`
+	BranchDispatchMode       string                       `json:"branch_dispatch_mode"`
+	ThemeMode                string                       `json:"theme_mode"`
+	ExperimentalMainReadOnly bool                         `json:"experimental_main_read_only,omitempty"`
 	CoordinatorMCPEnabled    bool                         `json:"coordinator_mcp_enabled,omitempty"`
 	ExternalMCPServers       []workflow.ExternalMCPServer `json:"external_mcp_servers,omitempty"`
 	Speech                   workflow.SpeechConfig        `json:"speech,omitempty"`
 	FavoriteModels           []string                     `json:"favorite_models,omitempty"`
 	WindowLayout             workflow.WindowLayoutConfig  `json:"window_layout,omitempty"`
+	SidebarExternalSessions  bool                         `json:"sidebar_external_sessions,omitempty"`
 	IndexPath                string                       `json:"index_path,omitempty"`
 }
 
 // UpdateSettingsRequest 更新工作台偏好设置（指针 nil 表示不修改）。
 type UpdateSettingsRequest struct {
-	BranchDispatchMode       *string                `json:"branch_dispatch_mode,omitempty"`
-	ThemeMode                *string                `json:"theme_mode,omitempty"`
-	ExperimentalMainReadOnly *bool                  `json:"experimental_main_read_only,omitempty"`
+	BranchDispatchMode       *string                       `json:"branch_dispatch_mode,omitempty"`
+	ThemeMode                *string                       `json:"theme_mode,omitempty"`
+	ExperimentalMainReadOnly *bool                         `json:"experimental_main_read_only,omitempty"`
 	CoordinatorMCPEnabled    *bool                         `json:"coordinator_mcp_enabled,omitempty"`
 	ExternalMCPServers       *[]workflow.ExternalMCPServer `json:"external_mcp_servers,omitempty"`
 	Speech                   *workflow.SpeechConfig        `json:"speech,omitempty"`
-	FavoriteModels           *[]string                    `json:"favorite_models,omitempty"`
-	WindowLayout             *workflow.WindowLayoutConfig `json:"window_layout,omitempty"`
+	FavoriteModels           *[]string                     `json:"favorite_models,omitempty"`
+	WindowLayout             *workflow.WindowLayoutConfig  `json:"window_layout,omitempty"`
+	SidebarExternalSessions  *bool                         `json:"sidebar_external_sessions,omitempty"`
 }
 
 // ProjectGroup 按源仓库路径聚合项目元信息，直接支撑左侧栏 Project -> Session 树状视图。
@@ -175,6 +179,7 @@ func (s *Service) buildSettings(idx RunIndex) WorkbenchSettings {
 		Speech:                   workflow.NormalizeSpeechConfig(idx.Speech),
 		FavoriteModels:           slices.Clone(idx.FavoriteModels),
 		WindowLayout:             workflow.NormalizeWindowLayout(idx.WindowLayout),
+		SidebarExternalSessions:  idx.SidebarExternalSessions,
 		IndexPath:                s.indexStore.Path(),
 	}
 }
@@ -234,6 +239,9 @@ func (s *Service) UpdateSettings(req UpdateSettingsRequest) (WorkbenchSettings, 
 	}
 	if req.WindowLayout != nil {
 		idx.WindowLayout = workflow.NormalizeWindowLayout(*req.WindowLayout)
+	}
+	if req.SidebarExternalSessions != nil {
+		idx.SidebarExternalSessions = *req.SidebarExternalSessions
 	}
 	if err := s.indexStore.Save(idx); err != nil {
 		return WorkbenchSettings{}, err
