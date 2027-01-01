@@ -52,6 +52,8 @@
 7. **可插拔内置 PTY 终端插件**：*已落地（PR `#49`，`adae3d7`）*，复用官方 `mygo/plugins/terminal` 实现中栏底部可折叠 ConPTY 终端抽屉（`Ctrl+\``、选区引用回喂与路径跳项目文件），并保留外部终端兜底。
 8. **Diff 行级评论回喂主河道 / 支流**：*已落地（PR `#47`，`4b7321c`）*，支持 Diff 行内批注队列并回喂对应会话上下文。
 9. **协调者按需只读 Worktree 沙箱选项**：在高敏仓库场景下允许将协调者会话挂载至分离/只读 Worktree，默认仍保留读取主工作区以感知未提交改动。
+10. **外部近期会话自动发现与一键接力（L2）**：*已落地*，针对当前打开的仓库只读扫描本机 Codex（`~/.codex/sessions`）、Claude Code（`~/.claude/projects`）与 CodeBuddy（`~/.codebuddy/projects`）近期落盘的 `.jsonl` 会话（绝不修改外部存储与全局配置），在项目页展示「本仓库近期外部会话」并支持一键经 `AttachRemoteACPSession` 挂载到主河道继续。
+11. **外部运行中 Agent 进程雷达（L3 · 条件触发）**：仅在真机高频出现“外部终端跑一半需切回 GUI 观测状态并按 SessionID 接力”需求后再立项；复用 `golang.org/x/sys/windows` 进程内枚举（`CreateToolhelp32Snapshot` + `NtQueryInformationProcess`）与只读本地状态接口，不改外部全局配置、不抢 Magpie 代理网关职责。
 
 ## 上游工具链跟踪（`ROM4n2/defensive-cli`）
 

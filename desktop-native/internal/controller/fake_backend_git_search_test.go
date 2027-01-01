@@ -18,6 +18,10 @@ func (f *fakeBackend) ListRemoteACPSessions(context.Context, app.ListRemoteACPSe
 	return app.ListRemoteACPSessionsResult{}, nil
 }
 
+func (f *fakeBackend) ListExternalSessions(context.Context, app.ListExternalSessionsRequest) (app.ListExternalSessionsResult, error) {
+	return app.ListExternalSessionsResult{}, nil
+}
+
 func (f *fakeBackend) AttachRemoteACPSession(context.Context, app.AttachRemoteACPSessionRequest) (app.SessionView, error) {
 	return app.SessionView{}, nil
 }

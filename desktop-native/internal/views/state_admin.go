@@ -46,8 +46,9 @@ type AdminState struct {
 	FormRolePlanner      *ui.Signal[bool]
 	FormRoleBuilder      *ui.Signal[bool]
 	FormRoleReviewer     *ui.Signal[bool]
-	PendingDeleteAgentID *ui.Signal[string]
-	DeleteConfirmOpen    *ui.Signal[bool]
+	PendingDeleteAgentID  *ui.Signal[string]
+	DeleteConfirmOpen     *ui.Signal[bool]
+	ShowUninstalledAgents *ui.Signal[bool]
 
 	SettingsOpen           *ui.Signal[bool]
 	Settings               *ui.Signal[*app.WorkbenchSettings]
@@ -100,8 +101,9 @@ func NewAdminState() *AdminState {
 		FormRolePlanner:      ui.NewSignal(true),
 		FormRoleBuilder:      ui.NewSignal(true),
 		FormRoleReviewer:     ui.NewSignal(true),
-		PendingDeleteAgentID: ui.NewSignal(""),
-		DeleteConfirmOpen:    ui.NewSignal(false),
+		PendingDeleteAgentID:  ui.NewSignal(""),
+		DeleteConfirmOpen:     ui.NewSignal(false),
+		ShowUninstalledAgents: ui.NewSignal(false),
 		SettingsOpen:           ui.NewSignal(false),
 		Settings:               ui.NewSignalFunc[*app.WorkbenchSettings](nil, nil),
 		SettingsDispatchMode:   ui.NewSignal(0),

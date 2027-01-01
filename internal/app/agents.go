@@ -48,9 +48,10 @@ type AgentEntry struct {
 
 // AgentsCatalogResult 返回全部已注册 Agent（内置 + 自定义）、默认角色绑定与配置文件路径。
 type AgentsCatalogResult struct {
-	Agents       []AgentEntry          `json:"agents"`
-	DefaultRoles workflow.RoleBindings `json:"default_roles"`
-	ConfigPath   string                `json:"config_path,omitempty"`
+	Agents            []AgentEntry          `json:"agents"`
+	DefaultRoles      workflow.RoleBindings `json:"default_roles"`
+	AutoDetectedRoles bool                  `json:"auto_detected_roles,omitempty"`
+	ConfigPath        string                `json:"config_path,omitempty"`
 }
 
 // AgentConfigStore 抽象本地 Agent 配置持久化接口，便于测试注入隔离存储。
@@ -229,10 +230,18 @@ func (s *Service) listAgents(ctx context.Context, forceRefresh bool) (AgentsCata
 			Diagnostic:   item.Diagnostic,
 		})
 	}
+	sortPreferredAgents(entries)
+	roles := cfg.DefaultRoles
+	autoDetected := false
+	if !s.hasExplicitAgentConfig() {
+		roles = selectSmartDefaultRoles(probed)
+		autoDetected = true
+	}
 	return AgentsCatalogResult{
-		Agents:       entries,
-		DefaultRoles: cfg.DefaultRoles,
-		ConfigPath:   cfgPath,
+		Agents:            entries,
+		DefaultRoles:      roles,
+		AutoDetectedRoles: autoDetected,
+		ConfigPath:        cfgPath,
 	}, nil
 }
 

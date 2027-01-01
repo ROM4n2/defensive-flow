@@ -300,6 +300,18 @@ func (s *Service) AttachRemoteACPSession(ctx context.Context, req AttachRemoteAC
 		title = "挂载会话 · " + short
 	}
 	now := s.now()
+	noticeMsg := SessionMessage{
+		ID:        newMessageID(),
+		Sender:    "assistant",
+		Kind:      "chat",
+		ProfileID: profileID,
+		Content:   fmt.Sprintf("已挂载外部会话（Agent: `%s`，SessionID: `%s`）。发送下一条消息时将尝试续接该会话；若远端适配器不支持恢复，将自动回退新建并给出告警提示。不会修改外部全局配置或原会话文件。", profileID, remoteID),
+		Status:    "completed",
+		CreatedAt: now,
+	}
+	if err := appendSessionMessage(sessionDir, noticeMsg); err != nil {
+		return SessionView{}, err
+	}
 	rec := SessionRecord{
 		SchemaVersion:     SessionSchemaVersion,
 		ID:                id,
@@ -308,7 +320,7 @@ func (s *Service) AttachRemoteACPSession(ctx context.Context, req AttachRemoteAC
 		Title:             clipTitleRunes(title, 48),
 		ProfileID:         profileID,
 		ProviderSessionID: remoteID,
-		MessageCount:      0,
+		MessageCount:      1,
 		LastStateVersion:  1,
 		CreatedAt:         now,
 		UpdatedAt:         now,
@@ -319,7 +331,7 @@ func (s *Service) AttachRemoteACPSession(ctx context.Context, req AttachRemoteAC
 	s.ensureProjectRegistered(repoInfo.Root, s.DetectRepoProfile(repoInfo.Root))
 	return SessionView{
 		Session:       rec,
-		Messages:      []SessionMessage{},
+		Messages:      []SessionMessage{noticeMsg},
 		Tributaries:   []TributarySummary{},
 		RuntimeStatus: s.sessions.Status(id),
 	}, nil

@@ -103,17 +103,8 @@ func (p *SessionPool) openACPSession(
 	sess.conn = conn
 
 	initResp, err := conn.Initialize(ctx, acp.InitializeRequest{
-		ProtocolVersion: acp.ProtocolVersionNumber,
-		ClientCapabilities: acp.ClientCapabilities{
-			Fs: acp.FileSystemCapabilities{
-				ReadTextFile:  true,
-				WriteTextFile: perm == PermWorktreeWrite || perm == PermNativeShell,
-			},
-			Session: &acp.ClientSessionCapabilities{
-				Compaction: &acp.CompactionCapabilities{},
-			},
-			Terminal: false,
-		},
+		ProtocolVersion:    acp.ProtocolVersionNumber,
+		ClientCapabilities: buildACPClientCapabilities(req.Profile, perm),
 		ClientInfo: &acp.Implementation{
 			Name:    "dfs-flow",
 			Version: "0.1.0",
@@ -133,6 +124,15 @@ func (p *SessionPool) openACPSession(
 	if err != nil {
 		sess.close(context.WithoutCancel(ctx))
 		return nil, fmt.Errorf("acp new_session: %w", err)
+	}
+	if setup.resumeWarning != "" {
+		sess.writeDiag([]byte("[acp-resume-warning] " + setup.resumeWarning + "\n"))
+		client.emitter.emit(StreamEvent{
+			Kind:    StreamLifecycle,
+			Title:   "外部会话恢复回退",
+			Summary: setup.resumeWarning,
+			Status:  "warning",
+		})
 	}
 	sess.sessionID = setup.sessionID
 	containmentMode := ""

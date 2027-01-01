@@ -41,7 +41,7 @@ func TestM5AgentsViewDualThemeCardsAndForm(t *testing.T) {
 			tt.Frame()
 
 			for _, want := range []string{
-				"Agents 管理与就绪诊断", "默认角色绑定", "已注册 Agent（5）",
+				"Agents 管理与就绪诊断", "默认角色绑定", "本机已发现 Agent（4）", "未安装（1）",
 				"已就绪", "已发现未验证", "未安装", "不兼容", "探测错误", "添加自定义 Agent",
 			} {
 				if !tt.HasText(want) {

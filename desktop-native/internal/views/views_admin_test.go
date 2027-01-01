@@ -275,3 +275,46 @@ func TestM3SettingsModalDispatchExtensionsDiagLogAndEscape(t *testing.T) {
 		t.Fatalf("owned writes: %v", w)
 	}
 }
+
+func TestAgentsViewCollapseUninstalledAndAutoDetectedBadge(t *testing.T) {
+	st := NewUIState()
+	st.Admin.ActiveView.Set("agents")
+	cat := sampleAdminCatalog()
+	cat.AutoDetectedRoles = true
+	st.Admin.SyncAgentsCatalog(cat)
+
+	sh := NewWorkbenchShell(st, Actions{})
+	tt := ui.NewTester(sh.Render, 1280, 1400)
+	defer tt.Close()
+	tt.Frame()
+
+	if !tt.HasText("已按本机可用 ACP 自动匹配") {
+		t.Fatalf("expected auto-detected badge, got %v", tt.Texts())
+	}
+	if tt.HasText("Claude CLI") {
+		t.Fatalf("expected uninstalled agent card collapsed by default, got %v", tt.Texts())
+	}
+	if err := tt.Click("未安装（1） · 展开查看"); err != nil {
+		t.Fatalf("click expand uninstalled failed: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("Claude CLI") {
+		t.Fatalf("expected uninstalled agent card shown after expand, got %v", tt.Texts())
+	}
+	if err := tt.Click("未安装（1） · 收起"); err != nil {
+		t.Fatalf("click collapse uninstalled failed: %v", err)
+	}
+	tt.Frame()
+	if tt.HasText("Claude CLI") {
+		t.Fatalf("expected uninstalled agent card hidden after collapse, got %v", tt.Texts())
+	}
+
+	opts := roleOptions([]app.AgentEntry{
+		{Profile: app.AgentProfile{ID: "missing-acp", Protocol: "acp", Roles: []workflow.Role{workflow.RolePlanner}}, Available: false},
+		{Profile: app.AgentProfile{ID: "avail-cli", Protocol: "cli", Roles: []workflow.Role{workflow.RolePlanner}}, Available: true},
+		{Profile: app.AgentProfile{ID: "avail-acp", Protocol: "acp", Roles: []workflow.Role{workflow.RolePlanner}}, Available: true},
+	}, workflow.RolePlanner, false)
+	if len(opts) != 3 || opts[0] != "avail-acp" || opts[1] != "avail-cli" || opts[2] != "missing-acp" {
+		t.Fatalf("unexpected roleOptions order: %v", opts)
+	}
+}

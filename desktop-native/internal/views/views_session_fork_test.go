@@ -55,3 +55,46 @@ func TestSessionForkButtonAndACPSessionsModal(t *testing.T) {
 		t.Fatalf("unexpected attach callback id=%q title=%q", attachedID, attachedTitle)
 	}
 }
+
+func TestProjectHomeExternalSessionsRenderAndAttach(t *testing.T) {
+	st := NewUIState()
+	st.SelectedRepo.Set("D:/demo")
+	var gotProfile, gotID, gotTitle string
+	sh := NewWorkbenchShell(st, Actions{
+		NavigationActions: NavigationActions{
+			OnAttachExternalSession: func(profileID, remoteSessionID, title string) {
+				gotProfile = profileID
+				gotID = remoteSessionID
+				gotTitle = title
+			},
+		},
+	})
+	tt := ui.NewTester(sh.Render, 1280, 820)
+	defer tt.Close()
+	tt.Frame()
+
+	// Empty state should stay silent.
+	if err := tt.Click("接力外部会话:ext-1"); err == nil {
+		t.Fatalf("expected external session row to be hidden when empty")
+	}
+
+	st.Nav.ExternalSessions.Set([]app.ExternalSessionItem{
+		{
+			Source:          "codebuddy",
+			SourceLabel:     "CodeBuddy",
+			ProfileID:       "codebuddy-acp",
+			RemoteSessionID: "ext-1",
+			Title:           "外部排查任务",
+			Repo:            "D:/demo",
+			UpdatedAt:       "2027-01-01T12:00:00Z",
+		},
+	})
+	tt.Frame()
+
+	if err := tt.Click("接力外部会话:ext-1"); err != nil {
+		t.Fatalf("click external session failed: %v", err)
+	}
+	if gotProfile != "codebuddy-acp" || gotID != "ext-1" || gotTitle != "外部排查任务" {
+		t.Fatalf("unexpected attach callback profile=%q id=%q title=%q", gotProfile, gotID, gotTitle)
+	}
+}

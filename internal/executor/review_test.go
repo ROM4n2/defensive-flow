@@ -55,38 +55,38 @@ func TestProfileRegistryAndExtraLoad(t *testing.T) {
 	if len(profiles) < 4 {
 		t.Fatalf("expected at least 4 default profiles, got %d", len(profiles))
 	}
-	for _, id := range []string{"agy-acp", "opencode-acp", "codex-cli", "claude-cli"} {
+	for _, id := range []string{"agy-acp", "opencode-acp", "codebuddy-acp", "copilot-acp", "claude-agent-acp", "codex-cli", "claude-cli"} {
 		if _, err := reg.Get(id); err != nil {
 			t.Fatalf("missing default profile %q: %v", id, err)
 		}
 	}
 
-	// 验证自定义扩展配置文件可加载新 Profile（模拟未来 CodeBuddy CLI/ACP）。
+	// 验证自定义扩展配置文件可加载新 Profile。
 	dir := t.TempDir()
 	extraPath := filepath.Join(dir, "agents.json")
-	raw := `[{"id":"codebuddy-acp","label":"CodeBuddy ACP","protocol":"acp","driver":"acp","command":"codebuddy-nonexistent","args":["acp"],"roles":["planner","builder","reviewer"]}]`
+	raw := `[{"id":"custom-extra-acp","label":"Custom Extra ACP","protocol":"acp","driver":"acp","command":"custom-extra-nonexistent","args":["--acp"],"roles":["planner","builder","reviewer"]}]`
 	if err := os.WriteFile(extraPath, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := reg.LoadExtraProfiles(extraPath); err != nil {
 		t.Fatalf("LoadExtraProfiles failed: %v", err)
 	}
-	cb, err := reg.Get("codebuddy-acp")
+	cb, err := reg.Get("custom-extra-acp")
 	if err != nil || cb.Protocol != ProtocolACP || len(cb.Roles) != 3 || cb.Roles[0] != workflow.RolePlanner {
 		t.Fatalf("unexpected loaded profile: %+v err=%v", cb, err)
 	}
 
 	avail := reg.Probe(t.Context())
-	foundCB := false
+	foundExtra := false
 	for _, a := range avail {
-		if a.Profile.ID == "codebuddy-acp" {
-			foundCB = true
+		if a.Profile.ID == "custom-extra-acp" {
+			foundExtra = true
 			if a.Available {
 				t.Fatalf("expected nonexistent command to be unavailable: %+v", a)
 			}
 		}
 	}
-	if !foundCB {
-		t.Fatal("codebuddy-acp missing from Probe result")
+	if !foundExtra {
+		t.Fatal("custom-extra-acp missing from Probe result")
 	}
 }

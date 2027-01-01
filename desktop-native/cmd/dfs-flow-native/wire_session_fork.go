@@ -101,3 +101,56 @@ func (w *runtimeWiring) attachACPSessionAsync(remoteSessionID, title string) {
 		}
 	})
 }
+
+func (w *runtimeWiring) loadExternalSessionsAsync(repo string, pSeq uint64) {
+	nav := w.st.Nav
+	if nav == nil || w.ctrl == nil || strings.TrimSpace(repo) == "" {
+		return
+	}
+	nav.ExternalSessionsLoading.Set(true)
+	w.runAsync(func() {
+		res, err := w.ctrl.ListExternalSessions(context.Background(), app.ListExternalSessionsRequest{
+			Repo: repo,
+		})
+		w.post(func() {
+			if w.projectSeq.Load() != pSeq || !strings.EqualFold(w.st.SelectedRepo.Peek(), repo) {
+				return
+			}
+			nav.ExternalSessionsLoading.Set(false)
+			if err != nil {
+				nav.ExternalSessions.Set(nil)
+				return
+			}
+			nav.ExternalSessions.Set(res.Sessions)
+		})
+	})
+}
+
+func (w *runtimeWiring) attachExternalSessionAsync(profileID, remoteSessionID, title string) {
+	if w.ctrl == nil {
+		return
+	}
+	repo := w.activeRepo()
+	if repo == "" {
+		w.st.StatusNotice.Set("请先选择项目仓库后再接力外部会话")
+		return
+	}
+	prof := strings.TrimSpace(profileID)
+	if prof == "" {
+		prof = strings.TrimSpace(w.st.SelectedProfile.Peek())
+	}
+	w.runAsync(func() {
+		v, err := w.ctrl.AttachRemoteACPSession(app.AttachRemoteACPSessionRequest{
+			Repo:            repo,
+			ProfileID:       prof,
+			RemoteSessionID: strings.TrimSpace(remoteSessionID),
+			Title:           strings.TrimSpace(title),
+		})
+		if err != nil {
+			return
+		}
+		if fn := w.actions().OnSelectSession; fn != nil {
+			w.post(func() { fn(v.Session.ID) })
+		}
+	})
+}

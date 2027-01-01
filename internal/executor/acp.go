@@ -153,17 +153,8 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 	}
 
 	initResp, err := conn.Initialize(ctx, acp.InitializeRequest{
-		ProtocolVersion: acp.ProtocolVersionNumber,
-		ClientCapabilities: acp.ClientCapabilities{
-			Fs: acp.FileSystemCapabilities{
-				ReadTextFile:  true,
-				WriteTextFile: perm == PermWorktreeWrite || perm == PermNativeShell,
-			},
-			Session: &acp.ClientSessionCapabilities{
-				Compaction: &acp.CompactionCapabilities{},
-			},
-			Terminal: false,
-		},
+		ProtocolVersion:    acp.ProtocolVersionNumber,
+		ClientCapabilities: buildACPClientCapabilities(req.Profile, perm),
 		ClientInfo: &acp.Implementation{
 			Name:    "dfs-flow",
 			Version: "0.1.0",

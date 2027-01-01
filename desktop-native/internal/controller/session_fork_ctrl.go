@@ -35,6 +35,19 @@ func (c *WorkbenchController) ListRemoteACPSessions(ctx context.Context, req app
 	return res, nil
 }
 
+// ListExternalSessions 只读扫描当前仓库匹配的外部 CLI 近期会话。
+func (c *WorkbenchController) ListExternalSessions(ctx context.Context, req app.ListExternalSessionsRequest) (app.ListExternalSessionsResult, error) {
+	if ctx == nil {
+		ctx = c.ctx
+	}
+	res, err := c.svc.ListExternalSessions(ctx, req)
+	if err != nil {
+		c.emitErr(toAppError("acp", err))
+		return app.ListExternalSessionsResult{}, err
+	}
+	return res, nil
+}
+
 // AttachRemoteACPSession 将已有远端 ACP 会话挂载为本地工作台对话并刷新列表。
 func (c *WorkbenchController) AttachRemoteACPSession(req app.AttachRemoteACPSessionRequest) (app.SessionView, error) {
 	v, err := c.svc.AttachRemoteACPSession(c.ctx, req)

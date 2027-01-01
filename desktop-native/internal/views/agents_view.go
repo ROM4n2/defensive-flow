@@ -90,15 +90,27 @@ func isSensitiveDisplayFlag(arg string) bool {
 }
 
 func roleOptions(entries []app.AgentEntry, role workflow.Role, includeSkip bool) []string {
-	var opts []string
+	var availACP, availOther, missing []string
+	for _, e := range entries {
+		if !slices.Contains(e.Profile.Roles, role) {
+			continue
+		}
+		switch {
+		case e.Available && e.Profile.Protocol == "acp":
+			availACP = append(availACP, e.Profile.ID)
+		case e.Available:
+			availOther = append(availOther, e.Profile.ID)
+		default:
+			missing = append(missing, e.Profile.ID)
+		}
+	}
+	opts := make([]string, 0, len(availACP)+len(availOther)+len(missing)+1)
 	if includeSkip {
 		opts = append(opts, skipReviewerOption)
 	}
-	for _, e := range entries {
-		if slices.Contains(e.Profile.Roles, role) {
-			opts = append(opts, e.Profile.ID)
-		}
-	}
+	opts = append(opts, availACP...)
+	opts = append(opts, availOther...)
+	opts = append(opts, missing...)
 	return opts
 }
 
@@ -153,7 +165,8 @@ func (sh *WorkbenchShell) renderAgentsView() {
 					ui.Text("内置条目受保护且外部原生配置严格只读；自定义 Agent 持久化至 "+cfgPath+"。").Style(
 						s.FontSize(12), s.TextColor(s.Palette.TextMuted),
 					)
-					sh.renderDefaultRolesCard(entries)
+					autoDetected := cat != nil && cat.AutoDetectedRoles
+					sh.renderDefaultRolesCard(entries, autoDetected)
 					sh.renderRegisteredAgentsCard(entries)
 				})
 				sh.renderAgentsForm()

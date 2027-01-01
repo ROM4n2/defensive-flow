@@ -23,6 +23,7 @@ type ProjectSessionBackend interface {
 	SearchSessions(ctx context.Context, req app.SearchSessionsRequest) (app.SearchSessionsResult, error)
 	ForkSession(ctx context.Context, req app.ForkSessionRequest) (app.ForkSessionResult, error)
 	ListRemoteACPSessions(ctx context.Context, req app.ListRemoteACPSessionsRequest) (app.ListRemoteACPSessionsResult, error)
+	ListExternalSessions(ctx context.Context, req app.ListExternalSessionsRequest) (app.ListExternalSessionsResult, error)
 	AttachRemoteACPSession(ctx context.Context, req app.AttachRemoteACPSessionRequest) (app.SessionView, error)
 	SendSessionMessage(ctx context.Context, req app.SendSessionMessageRequest) (app.SendSessionMessageResult, error)
 	CancelSessionTurn(sessionID string) bool

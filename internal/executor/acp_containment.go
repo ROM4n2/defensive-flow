@@ -208,6 +208,7 @@ type acpSessionSetupResult struct {
 	configOptions []acp.SessionConfigOption
 	modes         *acp.SessionModeState
 	resumed       bool
+	resumeWarning string
 }
 
 // openOrResumeACPSession 在 Agent 支持且传入 ResumeID 时优先尝试 Resume/Load，失败后透明回退至 NewSession。
@@ -220,8 +221,11 @@ func openOrResumeACPSession(
 	mcpServers []acp.McpServer,
 ) (acpSessionSetupResult, error) {
 	rid := strings.TrimSpace(resumeID)
+	resumeWarning := ""
 	if rid != "" {
+		attempted := false
 		if caps.SessionCapabilities.Resume != nil {
+			attempted = true
 			resp, err := conn.ResumeSession(ctx, acp.ResumeSessionRequest{
 				SessionId:  acp.SessionId(rid),
 				Cwd:        absWork,
@@ -235,7 +239,10 @@ func openOrResumeACPSession(
 					resumed:       true,
 				}, nil
 			}
-		} else if caps.LoadSession {
+			resumeWarning = fmt.Sprintf("未能通过 session/resume 恢复外部会话 %s（%v）", rid, err)
+		}
+		if caps.LoadSession {
+			attempted = true
 			resp, err := conn.LoadSession(ctx, acp.LoadSessionRequest{
 				SessionId:  acp.SessionId(rid),
 				Cwd:        absWork,
@@ -249,6 +256,12 @@ func openOrResumeACPSession(
 					resumed:       true,
 				}, nil
 			}
+			resumeWarning = fmt.Sprintf("未能通过 session/load 恢复外部会话 %s（%v）", rid, err)
+		}
+		if !attempted {
+			resumeWarning = fmt.Sprintf("目标 ACP Agent 未声明 session/resume 或 session/load 能力，已为 %s 回退新建会话", rid)
+		} else {
+			resumeWarning += "，已回退新建会话"
 		}
 	}
 	resp, err := conn.NewSession(ctx, acp.NewSessionRequest{
@@ -262,6 +275,7 @@ func openOrResumeACPSession(
 		sessionID:     resp.SessionId,
 		configOptions: resp.ConfigOptions,
 		modes:         resp.Modes,
+		resumeWarning: resumeWarning,
 	}, nil
 }
 

@@ -204,12 +204,8 @@ func (s *Service) resolveDefaultRoles(override *workflow.RoleBindings) workflow.
 	if override != nil && strings.TrimSpace(override.Planner) != "" && strings.TrimSpace(override.Builder) != "" {
 		return *override
 	}
-	roles := workflow.RoleBindings{
-		Planner:  "claude-cli",
-		Builder:  "codex-cli",
-		Reviewer: "claude-cli",
-	}
-	if s.agentStore != nil {
+	if s.hasExplicitAgentConfig() {
+		roles := DefaultRoleBindings()
 		if cfg, err := s.agentStore.Load(); err == nil {
 			if strings.TrimSpace(cfg.DefaultRoles.Planner) != "" {
 				roles.Planner = cfg.DefaultRoles.Planner
@@ -219,8 +215,9 @@ func (s *Service) resolveDefaultRoles(override *workflow.RoleBindings) workflow.
 			}
 			roles.Reviewer = cfg.DefaultRoles.Reviewer
 		}
+		return roles
 	}
-	return roles
+	return s.resolveSmartDefaultRoles(nil)
 }
 
 func classifyStepErr(ctx context.Context, err error, fallback string) string {
