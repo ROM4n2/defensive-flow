@@ -22,40 +22,10 @@
 - 原生桌面打包与自检：`pwsh -NoProfile -File desktop-native/scripts/build-windows.ps1`
 - 统一 CLI 入口：`go run ./cmd/dfs-flow wb <repo|agents|sessions|diff> [--json]`
 
-## 目录职责
+## 不可机械化红线与边界
 
-- `cmd/dfs-flow/`：CLI 唯一入口（`wb <repo|agents|sessions|diff>`），`--json` 在成功与失败路径均向 `stdout` 输出单个合法 Envelope v1（`stderr` 不重复报错）。
-- `internal/app/`：CLI 与桌面端共享编排层与协议/规则单一真源（协议封套、`SuggestedAction`、会话/支流协调、项目注册 `projects.go`、`catalog.go`、扩展槽 `extensions.go`、生命周期钩子 `hooks.go`、诊断日志 `diaglog.go`、Diff/Graph/Files/Terminal 与原子持久化 `fsutil.go`）。
-- `internal/workflow/`：跨层共享纯值类型与校验（零 I/O）。
-- `internal/evidence/` 与 `internal/verifier/`：可选后台安全带，按需触发，非前台阻塞门禁。
-- `internal/proc/`：统一跨平台子进程运行时（进程组/Job Object 回收、空闲/上限超时、`CachedLookPath`）。
-- `internal/workspace/`：Git 探测、工作树隔离、提交 Diff / Working-Tree Diff 适配器。
-- `internal/executor/`：可插拔执行器与有状态会话运行时（ACP 长连接优先、CLI 候补、权限回调与可选只读策略）。
-- `internal/speech/`：双插槽语音听写叶子包。
-- `internal/arch_test.go` 与 `internal/arch_hygiene_test.go`：静态守护单向依赖 DAG（Rule 1–9）及域命名/子包导入/统一检索/大文件棘轮门禁（Rule 10–13）。
-- `desktop-native/`：唯一正式桌面入口（独立纯 Go MyGo 子模块，仅导入 `internal/app` 与 `internal/workflow`）。
-- `docs/`：`DECISIONS.md`、`architecture.md`、`adr/`、`specs/`、`research/`（入口 `research/README.md`）、`roadmap.md`、`project.md`。
-
-## 架构与安全红线
-
-- **ACP 优先、零 Hook 污染与安全底线（ADR-0010/0015）**：主河道以 ACP 为主、CLI 候补（优先复用长驻会话、CLI `resume` 与探测缓存），严禁 Hook/Skill 污染模型上下文；主河道依赖交互式权限审批与 Working-Tree Diff（只读/计划模式为可选试验开关）；并行支流写操作一律走隔离 Git Worktree、绝不自动合并、绝不修改外部 Agent 全局配置。
-- **原生桌面规范（ADR-0014）**：直接复用 MyGo 内置控件（`markdown.Stream`、`editor.DiffView`、只读 `editor.View`、`ui.Segmented`、`ui.Dialog`、`ui.Shortcut`）；UI Go 文件守 `<= 250` 行软预算、`<= 350` 行硬上限；后台信号写入经 `ui.Current().Post` 投递；Wails/React 已退场。
-- **五层单向依赖 DAG**：
-  - 入口层（`cmd/dfs-flow`、`desktop-native`）仅依赖 `internal/app` 及 `internal/workflow`，禁穿透底层叶子包。
-  - 叶子包（`proc`/`workspace`/`executor`/`verifier`/`evidence`/`speech`）禁反向依赖 `internal/app`。
-  - `internal/workflow` 零 I/O；外部子进程统一经 `internal/proc`，禁裸调 `os/exec.Command`。
-  - 禁上帝文件；扩展新执行器、验收器、面板或钩子须经插槽与注册表接入。
-
-## 编码前强制三查与依赖准入（Pre-Code Reuse Gate · ADR-0009/0015）
-
-每次新增 UI 交互、通用工具或协议能力前，**必须按顺序核查，严禁跳过直接手写**：
-
-1. **底座原生 API（`go doc`）**：优先复用 `egoist/mygo` 内置能力（`Element.ContextMenu`、`ui.PopoverMenuButton`、`Element.Drag`/`OnDrop`、`Element.OnFileDrop`/`OnFileDragHover`、`ui.ShortcutText`、`mygo.Dialog.Save`、`ui.AlertDialog`、`editor.State.Selection`），禁自造菜单、弹窗、拖拽或选区器。
-2. **仓内公共真源（[docs/architecture.md](docs/architecture.md) §2.5）**：模糊检索统一走 `controller.FuzzyMatchText`/`FuzzyRankIndices`（封装 `sahilm/fuzzy`）；敏感脱敏统一走 `app.RedactSensitiveText` + `redactHostPaths`；证据引用统一走 `controller.EvidenceQuote` 与 `extractEditorQuote`/`extractFileEditorQuote`；导航历史统一走 `controller.NavHistory`。
-3. **成熟 OSS 务实借用**：先查 `go.mod` 与 [docs/research/README.md](docs/research/README.md)；不追求“零依赖”，协议栈、Agent 适配器（如 `acp-go-sdk`、`codex-acp`、`claude-agent-acp`）、解析与复杂渲染优先引用成熟 MIT/Apache-2.0/BSD/ISC 库。新增/升级依赖前经 `go list`/`npm view`/`context7` 核查并在计划说明；禁复制 AGPL-3.0 代码；重型/CGO 依赖须记入 `docs/adr/`；修改上游 `replace` 须经评审（`internal/arch_test.go` 守护）。
-
-## 命名、分层与协作门禁
-
-- **域命名（Rule 10）**：严禁按波次/里程碑/临时标签命名文件或类型（`*_wave*`、`*_m[0-9]*`、`*_ux*.go`、`Wave*State`/`UXState`/`*Actions`），一律按长期稳定**业务域**命名（如 `state_navigation.go`、`wire_composer_media.go`、`search_match.go`）。
-- **子包导入、统一检索与文件棘轮（Rule 11–13）**：`desktop-native/internal/controller` 禁导 `github.com/egoist/mygo/...`；`desktop-native/internal/views` 禁导 `os`/`os/exec`/`io/fs`/`net/http`/`regexp`/MyGo 根包或 `plugins/...`/`github.com/sahilm/fuzzy`；除 `search_match.go` 与 `chat_search.go` 外禁手写 `strings.Contains(strings.ToLower(...), ...)`。以上规则与大文件棘轮由 `internal/arch_hygiene_test.go` 与 `views_guardrails_test.go` 在 `go test` / `dfs-cli run` / CI 机械阻断。
-- **协作与提交**：文档与注释使用中文，代码标识符遵循 Go 惯例；提交前运行 `dfs-cli run`，不提交构建产物、运行输出目录或凭据文件。
+- **ACP 优先与隔离（ADR-0010/0015）**：主河道以 ACP 为主、CLI 候补，严禁 Hook/Skill 污染模型上下文；主河道依赖交互式权限审批与 Working-Tree Diff（只读/计划模式为可选试验开关）；并行支流写操作一律走隔离 Git Worktree、绝不自动合并、绝不修改外部 Agent 全局配置。
+- **原生桌面规范（ADR-0014）**：优先用 `go doc` 复用 `egoist/mygo` 内置控件，后台信号经 `ui.Current().Post` 投递；UI Go 文件守 `<= 250` 行软预算、`<= 350` 行硬上限。
+- **依赖与仓内真源**：编码前按 [docs/architecture.md](docs/architecture.md) §2.5 核查仓内公共能力（模糊检索/脱敏/证据引用/导航历史）；新增重型/CGO 依赖须记入 `docs/adr/`，禁 AGPL-3.0，修改 `replace` 须经评审。
+- **机械架构门禁**：`internal/arch_test.go`、`internal/arch_hygiene_test.go` 与 `views_guardrails_test.go` 在 `go test` / `dfs-cli run` / CI 自动阻断分层 DAG、唯一 `os/exec` 出口、域命名、子包导入、统一检索与大文件棘轮（报错自带替代指引，禁止绕过）。
+- **协作与提交**：文档与注释使用中文，Go 标识符遵循惯例；提交前运行 `dfs-cli run`，不提交构建产物、运行输出目录或凭据文件。
