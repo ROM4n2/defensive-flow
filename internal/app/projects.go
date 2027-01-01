@@ -20,6 +20,13 @@ type ProjectEntry struct {
 	DefaultVerify []string  `json:"default_verify,omitempty"`
 }
 
+// ArchivedProjectEntry 描述已从活动项目列表移入归档区、会话仍保留在磁盘的本地项目。
+type ArchivedProjectEntry struct {
+	Repo       string    `json:"repo"`
+	Name       string    `json:"name,omitempty"`
+	ArchivedAt time.Time `json:"archived_at"`
+}
+
 // ProjectInfo 返回面向桌面端与 CLI 的项目概览（含实时 Git 状态与技术栈探测）。
 type ProjectInfo struct {
 	Repo         string      `json:"repo"`
@@ -32,13 +39,14 @@ type ProjectInfo struct {
 	Registered   bool        `json:"registered"`
 }
 
-// ListProjectsResult 返回合并后的项目列表与当前工作台设置。
+// ListProjectsResult 返回合并后的项目列表、归档项目与当前工作台设置。
 type ListProjectsResult struct {
-	Projects []ProjectGroup    `json:"projects"`
-	Settings WorkbenchSettings `json:"settings"`
+	Projects         []ProjectGroup    `json:"projects"`
+	ArchivedProjects []ProjectGroup    `json:"archived_projects,omitempty"`
+	Settings         WorkbenchSettings `json:"settings"`
 }
 
-// ListProjects 合并已注册项目与本地会话关联仓库，返回按最近活动排序的项目列表。
+// ListProjects 合并已注册项目与本地会话关联仓库（排除已归档项目），按最近活动倒序返回活动与归档两组列表。
 func (s *Service) ListProjects(_ context.Context, repoFilter string) (ListProjectsResult, error) {
 	idx, err := s.indexStore.Load()
 	if err != nil {
@@ -47,6 +55,7 @@ func (s *Service) ListProjects(_ context.Context, repoFilter string) (ListProjec
 	filterKey := normalizeCatalogPath(repoFilter)
 	byKey := make(map[string]int, len(idx.Projects))
 	out := make([]ProjectGroup, 0, len(idx.Projects))
+	sessRes, sessErr := s.ListSessions(repoFilter)
 
 	for _, p := range idx.Projects {
 		key := normalizeCatalogPath(p.Repo)
@@ -79,7 +88,35 @@ func (s *Service) ListProjects(_ context.Context, repoFilter string) (ListProjec
 		})
 	}
 
-	if sessRes, serr := s.ListSessions(repoFilter); serr == nil {
+	archivedKeys := make(map[string]bool, len(idx.ArchivedProjects))
+	archivedIndex := make(map[string]int, len(idx.ArchivedProjects))
+	archivedOut := make([]ProjectGroup, 0, len(idx.ArchivedProjects))
+	for _, a := range idx.ArchivedProjects {
+		key := normalizeCatalogPath(a.Repo)
+		if key == "" {
+			continue
+		}
+		archivedKeys[key] = true
+		if filterKey != "" && key != filterKey {
+			continue
+		}
+		if _, active := byKey[key]; active {
+			continue
+		}
+		if pos, exists := archivedIndex[key]; exists {
+			archivedOut[pos].LatestActivity = maxTime(archivedOut[pos].LatestActivity, a.ArchivedAt)
+			continue
+		}
+		archivedIndex[key] = len(archivedOut)
+		archivedOut = append(archivedOut, ProjectGroup{
+			Repo:           a.Repo,
+			RepoName:       cmp.Or(a.Name, repoDisplayName(a.Repo)),
+			Registered:     false,
+			LatestActivity: a.ArchivedAt,
+		})
+	}
+
+	if sessErr == nil {
 		for _, sess := range sessRes.Sessions {
 			key := normalizeCatalogPath(sess.Repo)
 			if key == "" {
@@ -88,10 +125,19 @@ func (s *Service) ListProjects(_ context.Context, repoFilter string) (ListProjec
 			if filterKey != "" && key != filterKey {
 				continue
 			}
+			if pos, exists := archivedIndex[key]; exists {
+				if sess.UpdatedAt.After(archivedOut[pos].LatestActivity) {
+					archivedOut[pos].LatestActivity = sess.UpdatedAt
+				}
+				continue
+			}
 			if pos, exists := byKey[key]; exists {
 				if sess.UpdatedAt.After(out[pos].LatestActivity) {
 					out[pos].LatestActivity = sess.UpdatedAt
 				}
+				continue
+			}
+			if archivedKeys[key] {
 				continue
 			}
 			byKey[key] = len(out)
@@ -104,15 +150,20 @@ func (s *Service) ListProjects(_ context.Context, repoFilter string) (ListProjec
 		}
 	}
 
-	slices.SortFunc(out, func(a, b ProjectGroup) int {
-		if c := b.LatestActivity.Compare(a.LatestActivity); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.RepoName, b.RepoName)
-	})
+	sortGroups := func(list []ProjectGroup) {
+		slices.SortFunc(list, func(a, b ProjectGroup) int {
+			if c := b.LatestActivity.Compare(a.LatestActivity); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.RepoName, b.RepoName)
+		})
+	}
+	sortGroups(out)
+	sortGroups(archivedOut)
 	return ListProjectsResult{
-		Projects: out,
-		Settings: s.buildSettings(idx),
+		Projects:         out,
+		ArchivedProjects: archivedOut,
+		Settings:         s.buildSettings(idx),
 	}, nil
 }
 
@@ -155,6 +206,7 @@ func (s *Service) AddProject(ctx context.Context, repoPath string) (ProjectInfo,
 			DefaultVerify: slices.Clone(profile.SuggestedVerify),
 		})
 	}
+	idx.ArchivedProjects = removeArchivedProjects(idx.ArchivedProjects, key)
 	if err := s.indexStore.Save(idx); err != nil {
 		return ProjectInfo{}, err
 	}
@@ -174,7 +226,7 @@ func (s *Service) AddProject(ctx context.Context, repoPath string) (ProjectInfo,
 	}, nil
 }
 
-// RemoveProject 仅将项目从注册表移出，不删除本地仓库或任何会话目录。
+// RemoveProject 将项目从活动列表移入归档区；不删除本地仓库或任何会话目录，重新添加项目后恢复显示。
 func (s *Service) RemoveProject(repoPath string) (WorkbenchSettings, error) {
 	if strings.TrimSpace(repoPath) == "" {
 		return WorkbenchSettings{}, appErr("input", "必须指定要移出的项目路径", "", "", false)
@@ -185,17 +237,50 @@ func (s *Service) RemoveProject(repoPath string) (WorkbenchSettings, error) {
 	}
 	target := normalizeCatalogPath(repoPath)
 	next := make([]ProjectEntry, 0, len(idx.Projects))
+	name := ""
 	for _, p := range idx.Projects {
 		if normalizeCatalogPath(p.Repo) == target {
+			if name == "" {
+				name = p.Name
+			}
 			continue
 		}
 		next = append(next, p)
 	}
 	idx.Projects = next
+	kept := make([]ArchivedProjectEntry, 0, len(idx.ArchivedProjects)+1)
+	for _, a := range idx.ArchivedProjects {
+		if normalizeCatalogPath(a.Repo) == target {
+			if name == "" {
+				name = a.Name
+			}
+			continue
+		}
+		kept = append(kept, a)
+	}
+	if name == "" {
+		name = repoDisplayName(repoPath)
+	}
+	kept = append(kept, ArchivedProjectEntry{Repo: repoPath, Name: name, ArchivedAt: s.now()})
+	idx.ArchivedProjects = kept
 	if err := s.indexStore.Save(idx); err != nil {
 		return WorkbenchSettings{}, err
 	}
 	return s.buildSettings(idx), nil
+}
+
+func removeArchivedProjects(list []ArchivedProjectEntry, key string) []ArchivedProjectEntry {
+	if len(list) == 0 || key == "" {
+		return list
+	}
+	out := make([]ArchivedProjectEntry, 0, len(list))
+	for _, a := range list {
+		if normalizeCatalogPath(a.Repo) == key {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
 }
 
 // InspectProject 只读探测本地项目的 Git 状态、技术栈与会话数量。
@@ -252,6 +337,7 @@ func (s *Service) ensureProjectRegistered(repoRoot string, profile RepoProfile) 
 				idx.Projects[i].DetectedStack = profile.Stack
 				idx.Projects[i].DefaultVerify = slices.Clone(profile.SuggestedVerify)
 			}
+			idx.ArchivedProjects = removeArchivedProjects(idx.ArchivedProjects, key)
 			_ = s.indexStore.Save(idx)
 			return
 		}
@@ -264,5 +350,6 @@ func (s *Service) ensureProjectRegistered(repoRoot string, profile RepoProfile) 
 		DetectedStack: profile.Stack,
 		DefaultVerify: slices.Clone(profile.SuggestedVerify),
 	})
+	idx.ArchivedProjects = removeArchivedProjects(idx.ArchivedProjects, key)
 	_ = s.indexStore.Save(idx)
 }

@@ -56,6 +56,7 @@ type AdminState struct {
 	SettingsThemeMode      *ui.Signal[int]
 	SettingsMainReadOnly   *ui.Signal[bool]
 	SettingsCoordinatorMCP *ui.Signal[bool]
+	SettingsSidebarExternal *ui.Signal[bool]
 	SettingsExternalMCPs   *ui.Signal[[]workflow.ExternalMCPServer]
 	MCPFormName            *ui.Signal[string]
 	MCPFormTransport       *ui.Signal[int]
@@ -110,6 +111,7 @@ func NewAdminState() *AdminState {
 		SettingsThemeMode:      ui.NewSignal(0),
 		SettingsMainReadOnly:   ui.NewSignal(false),
 		SettingsCoordinatorMCP: ui.NewSignal(false),
+		SettingsSidebarExternal: ui.NewSignal(false),
 		SettingsExternalMCPs:   ui.NewSignalFunc([]workflow.ExternalMCPServer(nil), nil),
 		MCPFormName:            ui.NewSignal(""),
 		MCPFormTransport:       ui.NewSignal(0),
@@ -180,6 +182,7 @@ func (a *AdminState) SyncSettings(ws app.WorkbenchSettings) {
 	}
 	a.SettingsMainReadOnly.Set(ws.ExperimentalMainReadOnly)
 	a.SettingsCoordinatorMCP.Set(ws.CoordinatorMCPEnabled)
+	a.SettingsSidebarExternal.Set(ws.SidebarExternalSessions)
 	a.SettingsExternalMCPs.Set(workflow.CloneExternalMCPServers(ws.ExternalMCPServers))
 	a.Speech.SyncFromConfig(ws.Speech)
 }

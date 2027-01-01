@@ -40,6 +40,7 @@ func syncSettingsDraftFromPersisted(admin *AdminState) {
 		admin.SettingsThemeMode.Set(0)
 		admin.SettingsMainReadOnly.Set(false)
 		admin.SettingsCoordinatorMCP.Set(false)
+		admin.SettingsSidebarExternal.Set(false)
 		admin.SettingsExternalMCPs.Set(nil)
 		admin.MCPFormError.Set("")
 		admin.Speech.SyncFromConfig(admin.Speech.BuildConfig())
@@ -59,6 +60,7 @@ func syncSettingsDraftFromPersisted(admin *AdminState) {
 	admin.SettingsThemeMode.Set(themeIdx)
 	admin.SettingsMainReadOnly.Set(ws.ExperimentalMainReadOnly)
 	admin.SettingsCoordinatorMCP.Set(ws.CoordinatorMCPEnabled)
+	admin.SettingsSidebarExternal.Set(ws.SidebarExternalSessions)
 	admin.SettingsExternalMCPs.Set(workflow.CloneExternalMCPServers(ws.ExternalMCPServers))
 	admin.MCPFormError.Set("")
 	admin.Speech.SyncFromConfig(ws.Speech)
@@ -118,8 +120,8 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 					ui.Text("试验开关（默认关闭）").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
 					ui.Checkbox(admin.SettingsMainReadOnly, "主河道只读 / 计划模式（依赖 Agent 支持）").Label("主河道只读试验开关")
 					ui.Checkbox(admin.SettingsCoordinatorMCP, "本地协调者 MCP（127.0.0.1，可能触发防火墙）").Label("本地协调者 MCP 开关")
-					ui.Text("默认零端口监听、不弹防火墙；并行支流可用「+ 新支流」或 /branch 启动。").
-						Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+					ui.Checkbox(admin.SettingsSidebarExternal, "侧栏常驻显示外部会话（Codex / Claude / CodeBuddy）").Label("侧栏常驻显示外部会话开关")
+					ui.Text("默认零端口监听、不弹防火墙；并行支流可用「+ 新支流」或 /branch 启动。").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 				})
 
 				ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(12), s.Gap(6)).Children(func() {
@@ -191,6 +193,7 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 				themeMode := themeModeFromIndex(admin.SettingsThemeMode.Peek())
 				mainRO := admin.SettingsMainReadOnly.Peek()
 				coordMCP := admin.SettingsCoordinatorMCP.Peek()
+				sidebarExternal := admin.SettingsSidebarExternal.Peek()
 				extMCPs := workflow.CloneExternalMCPServers(admin.SettingsExternalMCPs.Peek())
 				if extMCPs == nil {
 					extMCPs = []workflow.ExternalMCPServer{}
@@ -202,6 +205,7 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 						ThemeMode:                &themeMode,
 						ExperimentalMainReadOnly: &mainRO,
 						CoordinatorMCPEnabled:    &coordMCP,
+						SidebarExternalSessions:  &sidebarExternal,
 						ExternalMCPServers:       &extMCPs,
 						Speech:                   &speechCfg,
 					})

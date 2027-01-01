@@ -19,6 +19,7 @@ func (w *runtimeWiring) loadStartupTheme() {
 			return
 		}
 		w.st.SyncSettings(ws)
+		w.syncSidebarExternalSessions()
 	})
 }
 
@@ -34,6 +35,7 @@ func (w *runtimeWiring) applySettingsCallback(ws app.WorkbenchSettings) {
 		return
 	}
 	w.st.SyncSettings(ws)
+	w.syncSidebarExternalSessions()
 	w.syncVoiceAvailability()
 }
 
@@ -87,6 +89,8 @@ func (w *runtimeWiring) saveSettings(req app.UpdateSettingsRequest) {
 					} else {
 						w.st.Admin.SettingsDispatchMode.Set(0)
 					}
+					w.st.Admin.SettingsSidebarExternal.Set(ws.SidebarExternalSessions)
+					w.syncSidebarExternalSessions()
 					w.st.Admin.SettingsOpen.Set(false)
 				}
 				return
@@ -96,6 +100,7 @@ func (w *runtimeWiring) saveSettings(req app.UpdateSettingsRequest) {
 				return
 			}
 			w.st.SyncSettings(ws)
+			w.syncSidebarExternalSessions()
 			w.st.Admin.SettingsOpen.Set(false)
 		})
 		w.themePersistMu.Unlock()

@@ -58,7 +58,7 @@ func (sh *WorkbenchShell) renderProjectExternalSessions(repo string) {
 					Label("接力外部会话:" + item.RemoteSessionID).
 					OnClick(func() {
 						if sh.actions.OnAttachExternalSession != nil {
-							sh.actions.OnAttachExternalSession(item.ProfileID, item.RemoteSessionID, item.Title)
+							sh.actions.OnAttachExternalSession(repo, item.ProfileID, item.RemoteSessionID, item.Title)
 						}
 					}).
 					Style(

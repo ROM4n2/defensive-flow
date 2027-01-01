@@ -17,6 +17,7 @@ type Actions struct {
 	OnRefreshProjects func()
 	OnSelectProject   func(repo string)
 	OnRemoveProject   func(repo string)
+	OnRestoreProject  func(repo string)
 	OnNewSession      func(repo, openingMessage string)
 	OnSelectSession   func(sessionID string)
 	OnDeleteSession   func(sessionID string)
@@ -53,7 +54,10 @@ type Actions struct {
 // UIState 集中持有 Wave M1/M2 原生桌面视图的全部响应式信号与滚动/Markdown 状态。
 type UIState struct {
 	Projects         *ui.Signal[[]app.ProjectGroup]
+	ArchivedProjects *ui.Signal[[]app.ProjectGroup]
 	Sessions         *ui.Signal[[]app.SessionSummary]
+	// SidebarExternalSessions 按项目仓库键缓存已扫描到的外部 CLI 近期会话，供侧栏常驻显示。
+	SidebarExternalSessions *ui.Signal[map[string][]app.ExternalSessionItem]
 	Agents           *ui.Signal[[]app.AgentAvailability]
 	SelectedRepo     *ui.Signal[string]
 	ProjectInfo      *ui.Signal[*app.ProjectInfo]
@@ -117,6 +121,8 @@ type UIState struct {
 func NewUIState() *UIState {
 	return &UIState{
 		Projects:            ui.NewSignalFunc([]app.ProjectGroup{}, nil),
+		ArchivedProjects:    ui.NewSignalFunc([]app.ProjectGroup{}, nil),
+		SidebarExternalSessions: ui.NewSignalFunc(map[string][]app.ExternalSessionItem{}, nil),
 		Sessions:            ui.NewSignalFunc([]app.SessionSummary{}, nil),
 		Agents:              ui.NewSignalFunc([]app.AgentAvailability{}, nil),
 		SelectedRepo:        ui.NewSignal(""),

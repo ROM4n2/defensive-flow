@@ -98,6 +98,22 @@ func TestGetAndUpdateSettings(t *testing.T) {
 	if _, err := svc.UpdateSettings(UpdateSettingsRequest{BranchDispatchMode: &bad}); err == nil {
 		t.Fatal("expected invalid branch_dispatch_mode rejected")
 	}
+
+	sidebarOn := true
+	withSidebar, err := svc.UpdateSettings(UpdateSettingsRequest{SidebarExternalSessions: &sidebarOn})
+	if err != nil {
+		t.Fatalf("UpdateSettings(sidebar_external_sessions) failed: %v", err)
+	}
+	if !withSidebar.SidebarExternalSessions {
+		t.Fatal("expected SidebarExternalSessions=true after update")
+	}
+	reloadedSettings, err := svc.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings after sidebar update failed: %v", err)
+	}
+	if !reloadedSettings.SidebarExternalSessions {
+		t.Fatal("expected SidebarExternalSessions persisted")
+	}
 }
 
 func TestSettingsThemeModePersistenceAndValidation(t *testing.T) {

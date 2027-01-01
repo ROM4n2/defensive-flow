@@ -267,6 +267,8 @@ func (w *runtimeWiring) callbacks(pickDir func(title string) (string, error), pi
 		OnProjects: func(res app.ListProjectsResult) {
 			w.st.LoadingProjects.Set(false)
 			w.st.Projects.Set(res.Projects)
+			w.st.ArchivedProjects.Set(res.ArchivedProjects)
+			w.syncSidebarExternalSessions()
 		},
 		OnSessions: func(list []app.SessionSummary) {
 			w.st.Sessions.Set(list)

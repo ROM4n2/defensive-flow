@@ -23,7 +23,7 @@ type NavigationActions struct {
 	OnRefreshACPSessions    func()
 	OnAttachACPSession      func(remoteSessionID, title string)
 	OnRefreshExternalSessions func(repo string)
-	OnAttachExternalSession   func(profileID, remoteSessionID, title string)
+	OnAttachExternalSession   func(repo, profileID, remoteSessionID, title string)
 }
 
 // NavigationState 持有导航历史可回退态、快捷键速查表、重命名/删除确认弹窗、侧栏拖放高亮、导出、搜索与 ACP 会话挂载状态。
