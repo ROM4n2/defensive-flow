@@ -12,16 +12,6 @@ import (
 
 const contextPopoverTrackWidth = 220.0
 
-func hasSlashCommand(cmds []workflow.SlashCommand, target string) bool {
-	want := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(target)), "/")
-	for _, c := range cmds {
-		if strings.TrimPrefix(strings.ToLower(strings.TrimSpace(c.Name)), "/") == want {
-			return true
-		}
-	}
-	return false
-}
-
 func (sh *WorkbenchShell) renderContextTelemetryPopover(anchor ui.Element, snap workflow.SessionControlsSnapshot, activeLane string) {
 	popOpen := sh.state.Controls.ContextPopoverOpen
 	ui.Popover(anchor, popOpen, func(panel ui.Element) {
@@ -173,7 +163,7 @@ func (sh *WorkbenchShell) renderContextTelemetryPopover(anchor ui.Element, snap 
 		}
 
 		// 快捷动作区：仅当 Agent 声明 /compact 时显示压缩按钮；主河道支持新建干净对话（>=75% 高亮）。
-		canCompact := hasSlashCommand(snap.Commands, "compact") && sh.actions.OnTriggerCompact != nil
+		canCompact := workflow.HasSlashCommand(snap.Commands, "compact") && sh.actions.OnTriggerCompact != nil
 		canFresh := activeLane == "main" && sh.actions.OnStartFreshSession != nil
 		if canCompact || canFresh {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
