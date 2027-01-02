@@ -51,6 +51,15 @@ func (sh *WorkbenchShell) renderChatSearchBar(messages []app.SessionMessage) {
 				}
 			}).
 			Label("搜索对话").
+			OnKey(func(k ui.KeyEvent) bool {
+				if k.Key == ui.KeyEscape {
+					cf.ChatSearchOpen.Set(false)
+					cf.ChatSearchOnlyMatches.Set(false)
+					return true
+				}
+				return false
+			}).
+			AutoFocus().
 			Style(s.Grow(1))
 		if countText != "" {
 			ui.Text(countText).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))

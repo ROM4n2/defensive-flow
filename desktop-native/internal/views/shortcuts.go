@@ -231,6 +231,51 @@ func (sh *WorkbenchShell) registerGlobalShortcuts() {
 		sh.state.Nav.ShortcutsOpen.Set(true)
 	})
 
+	// Ctrl+Shift+C：复制当前泳道最新一条助手回复。
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyC, func() {
+		if sh.hasBlockingModalOpen() || sh.state.ActiveSession.Peek() == nil {
+			return
+		}
+		text := LatestAssistantReplyText(sh.state)
+		if text == "" {
+			sh.state.StatusNotice.Set("当前泳道暂无可复制的助手回复")
+			return
+		}
+		if sh.actions.OnCopyText != nil {
+			sh.actions.OnCopyText(text, "已复制最新助手回复")
+		}
+	})
+
+	// Ctrl+Shift+Y / Ctrl+Shift+N：快速允许或取消首张待审批权限请求。
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyY, func() {
+		if sh.hasBlockingModalOpen() || sh.actions.OnRespondPermission == nil {
+			return
+		}
+		sv := sh.state.ActiveSession.Peek()
+		if sv == nil {
+			return
+		}
+		p, ok := firstPendingPermissionForSession(sh.state, sv.Session.ID)
+		if !ok || len(p.Options) == 0 {
+			return
+		}
+		if chosen := preferredAllowOptionID(p); chosen != "" {
+			sh.actions.OnRespondPermission(p.RequestID, chosen, false)
+		}
+	})
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyN, func() {
+		if sh.hasBlockingModalOpen() || sh.actions.OnRespondPermission == nil {
+			return
+		}
+		sv := sh.state.ActiveSession.Peek()
+		if sv == nil {
+			return
+		}
+		if p, ok := firstPendingPermissionForSession(sh.state, sv.Session.ID); ok {
+			sh.actions.OnRespondPermission(p.RequestID, "", true)
+		}
+	})
+
 	// Esc（无弹窗打开）：优先关闭对话搜索条，否则中止流式回复。
 	ui.Shortcut(0, ui.KeyEscape, func() {
 		if sh.hasBlockingModalOpen() {

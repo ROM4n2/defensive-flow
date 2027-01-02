@@ -14,8 +14,10 @@ import (
 func TestSideChatReadOnlyIsolationAndZeroMainPollution(t *testing.T) {
 	runParallel(t)
 	repo, _, _ := makeRepoFixture(t)
+	var btwPrompt string
 	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
 		if strings.HasSuffix(req.SessionKey, ":btw") {
+			btwPrompt = req.Prompt
 			if req.Permission != executor.PermReadOnly {
 				t.Errorf("side chat permission = %q, want %q", req.Permission, executor.PermReadOnly)
 			}
@@ -55,11 +57,12 @@ func TestSideChatReadOnlyIsolationAndZeroMainPollution(t *testing.T) {
 		t.Fatalf("unexpected main ProviderSessionID: %q", mainRes.View.Session.ProviderSessionID)
 	}
 
+	rawSecret := strings.Join([]string{"sk", "1234567890abcdef123456"}, "-")
 	var sideDeltas []SessionDeltaEvent
 	btwRes, err := svc.SendSideChatMessage(t.Context(), SendSideChatMessageRequest{
 		SessionID: created.Session.ID,
 		Message:   "这里为什么用这个模式？",
-		Quotes:    []SideChatQuote{{Label: "片段", Path: "a.go", StartLine: 1, EndLine: 3, Snippet: strings.Join([]string{"token=sk", "1234567890abcdef123456"}, "-")}},
+		Quotes:    []SideChatQuote{{Label: "片段", Path: "a.go", StartLine: 1, EndLine: 3, Snippet: "token=" + rawSecret}},
 		OnDelta:   func(ev SessionDeltaEvent) { sideDeltas = append(sideDeltas, ev) },
 	})
 	if err != nil {
@@ -73,6 +76,9 @@ func TestSideChatReadOnlyIsolationAndZeroMainPollution(t *testing.T) {
 	}
 	if !btwRes.ContextInjected {
 		t.Fatal("expected ContextInjected=true on first side chat turn")
+	}
+	if strings.Contains(btwPrompt, rawSecret) {
+		t.Fatalf("expected quote secret redacted in side chat prompt")
 	}
 	if len(sideDeltas) == 0 || sideDeltas[0].LaneID != "btw" {
 		t.Fatalf("expected side deltas with LaneID=btw, got %+v", sideDeltas)
@@ -188,5 +194,59 @@ func TestSideChatFirstTurnContextAndProfileSwitchRebuild(t *testing.T) {
 	rt.mu.Unlock()
 	if len(closed) != 1 || closed[0] != created.Session.ID+":btw" {
 		t.Fatalf("expected old :btw session closed on profile switch, got %v", closed)
+	}
+}
+
+func TestSideChatDetectsUnexpectedDirtyFiles(t *testing.T) {
+	runParallel(t)
+	repo, _, _ := makeRepoFixture(t)
+	rt := newFakeSessionRuntime(func(_ context.Context, req executor.SessionTurnRequest) (executor.InvokeResult, error) {
+		if strings.HasSuffix(req.SessionKey, ":btw") {
+			dirtyPath := filepath.Join(repo, "unexpected_side_write.txt")
+			if err := os.WriteFile(dirtyPath, []byte("drift"), 0o644); err != nil {
+				t.Errorf("write dirty file: %v", err)
+			}
+			return executor.InvokeResult{Text: "回答", SessionID: "btw-dirty"}, nil
+		}
+		return executor.InvokeResult{Text: "主回答", SessionID: "main-clean"}, nil
+	})
+	svc, _ := newSessionTestService(t, rt)
+	created, err := svc.CreateSession(t.Context(), CreateSessionRequest{Repo: repo, ProfileID: "opencode-acp"})
+	if err != nil {
+		t.Fatalf("CreateSession failed: %v", err)
+	}
+	mainRes, err := svc.SendSessionMessage(t.Context(), SendSessionMessageRequest{
+		SessionID: created.Session.ID,
+		Message:   "主河道提问",
+	})
+	if err != nil {
+		t.Fatalf("SendSessionMessage failed: %v", err)
+	}
+	btwRes, err := svc.SendSideChatMessage(t.Context(), SendSideChatMessageRequest{
+		SessionID: created.Session.ID,
+		Message:   "旁聊触发意外改动",
+	})
+	if err != nil {
+		t.Fatalf("SendSideChatMessage failed: %v", err)
+	}
+	if len(btwRes.Message.UnexpectedDirtyFiles) == 0 {
+		t.Fatalf("expected UnexpectedDirtyFiles non-empty, got %+v", btwRes.Message.UnexpectedDirtyFiles)
+	}
+	var found bool
+	for _, f := range btwRes.Message.UnexpectedDirtyFiles {
+		if strings.Contains(f, "unexpected_side_write.txt") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected unexpected_side_write.txt in %v", btwRes.Message.UnexpectedDirtyFiles)
+	}
+	reloaded, err := svc.InspectSession(created.Session.ID)
+	if err != nil {
+		t.Fatalf("InspectSession failed: %v", err)
+	}
+	if len(reloaded.Messages) != len(mainRes.View.Messages) {
+		t.Fatalf("main messages polluted: got %d want %d", len(reloaded.Messages), len(mainRes.View.Messages))
 	}
 }

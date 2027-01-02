@@ -40,8 +40,22 @@ func (sh *WorkbenchShell) renderTopBanners() {
 					ui.Text(errVal.Detail).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(2))
 				}
 			})
-			iconButton(iconClose, "关闭提示", func() {
-				sh.state.LastError.Set(nil)
+			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				if sh.actions.OnCopyText != nil {
+					copyText := errVal.Message
+					if errVal.Code != "" {
+						copyText = "[" + errVal.Code + "] " + copyText
+					}
+					if errVal.Detail != "" {
+						copyText += "\n" + errVal.Detail
+					}
+					iconButton(iconCopy, "复制错误详情", func() {
+						sh.actions.OnCopyText(RedactSensitiveText(copyText), "已复制错误详情")
+					}, s.TextColor(s.Palette.TextMuted)).Tooltip("复制脱敏错误详情")
+				}
+				iconButton(iconClose, "关闭提示", func() {
+					sh.state.LastError.Set(nil)
+				})
 			})
 		})
 	})

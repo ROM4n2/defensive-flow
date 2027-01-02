@@ -85,6 +85,7 @@ func (sh *WorkbenchShell) renderCommandPalette() {
 			ui.TextInput(admin.PaletteQuery).
 				Placeholder("搜索命令、设置或切换项目…").
 				Label("命令搜索框").
+				AutoFocus().
 				OnKey(func(k ui.KeyEvent) bool {
 					items := sh.filteredPaletteItemsPeek()
 					switch k.Key {

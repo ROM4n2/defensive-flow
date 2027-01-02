@@ -30,6 +30,14 @@ func (sh *WorkbenchShell) renderSessionRenameDialog() {
 				Placeholder("输入新的对话标题…").
 				OnSubmit(save).
 				Label("对话标题").
+				OnKey(func(k ui.KeyEvent) bool {
+					if k.Key == ui.KeyEscape {
+						nav.RenameDialogOpen.Set(false)
+						return true
+					}
+					return false
+				}).
+				AutoFocus().
 				Style(s.Width(s.Fill))
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
 				ui.Button("取消").

@@ -42,15 +42,25 @@ func (sh *WorkbenchShell) renderProjectHome() {
 							}
 						}
 
-						ui.TextArea(sh.state.ProjectPrompt).
-							Lines(4, 8).
-							Placeholder("开始和协调者对话：梳理现状、拆分并行支流或直接探讨方案…（只读护栏保护主仓库，修改通过隔离支流 Worktree 执行）").
+						ta := ui.TextArea(sh.state.ProjectPrompt)
+						ta.Lines(4, 8).
+							Placeholder("开始和协调者对话：直接探讨方案、审查代码，或随时分出隔离支流 Worktree 并行实施…").
+							OnTextKey(func(k ui.TextKey) bool {
+								if ta.Composing() {
+									return false
+								}
+								if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
+									startFn()
+									return true
+								}
+								return false
+							}).
 							OnSubmit(startFn).
 							Disabled(sh.state.CreatingSession).
 							Style(s.Width(s.Fill))
 
 						ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
-							ui.Text("Ctrl+Enter 新建会话并发送 · 留空点击也可先开启空白对话").Style(
+							ui.Text("Enter 新建会话并发送 · Shift+Enter 换行 · 留空点击也可先开启空白对话").Style(
 								s.FontSize(11),
 								s.TextColor(s.Palette.TextMuted),
 							)

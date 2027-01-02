@@ -112,7 +112,7 @@ func TestWireM3AdminAgentsSettingsDiagAndPanicPersistence(t *testing.T) {
 	// Settings open, save, dir picker.
 	acts.OnOpenSettings()
 	waitUI(func() bool {
-		return st.Admin.SettingsOpen.Peek() && !st.Admin.DiagLoading.Peek() && len(st.Admin.Extensions.Peek().Commands) == 17
+		return st.Admin.SettingsOpen.Peek() && !st.Admin.DiagLoading.Peek() && len(st.Admin.Extensions.Peek().Commands) == 24
 	})
 	confirm := app.BranchDispatchConfirm
 	acts.OnSaveSettings(app.UpdateSettingsRequest{BranchDispatchMode: &confirm})
