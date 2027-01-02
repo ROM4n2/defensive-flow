@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
+	"github.com/ROM4n2/defensive-flow/desktop-native/internal/views"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -89,6 +90,11 @@ func buildMarkdownOptions(base markdown.Options, hooks ChatMarkdownHooks) markdo
 		})
 		m.Separator()
 		m.EditItems()
+	}
+	opts.Code = map[string]func(b *markdown.CodeBlockView){
+		"mermaid": func(b *markdown.CodeBlockView) {
+			views.RenderInlineMermaidBlock(b, hooks.OnPreviewBlock)
+		},
 	}
 	return opts
 }
