@@ -197,6 +197,7 @@ func (s *Service) AbsorbTributaryToMain(sessionID, tribID string) (AbsorbTributa
 		return AbsorbTributaryResult{}, err
 	}
 	s.publishSessionDelta(sessionID, tribID, workflow.StateDeltaTributaryChanged)
+	s.emitHook(context.Background(), HookPayload{Event: HookTributaryMerged, SessionID: sessionID, TributaryID: tribID, Repo: mainRec.Repo, CommitSHA: trib.LatestCommitSHA, Meta: map[string]string{"tier": trib.ConfluenceTier}})
 
 	return AbsorbTributaryResult{
 		MainView: SessionView{

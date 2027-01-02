@@ -3,6 +3,7 @@ package views
 import (
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/ROM4n2/defensive-flow/internal/app"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
@@ -10,18 +11,78 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+var (
+	testAgentHandlerMu sync.RWMutex
+	testAgentHandler   func(profileID string)
+)
+
+// SetTestAgentHandler 注册「测试连接」按钮的临时处理钩子。
+// 接线说明：集成员在 state_admin.go 新增 AdminActions.OnTestAgent 后，可直接替换调用并移除此钩子。
+func SetTestAgentHandler(fn func(profileID string)) {
+	testAgentHandlerMu.Lock()
+	testAgentHandler = fn
+	testAgentHandlerMu.Unlock()
+}
+
+func getTestAgentHandler() func(profileID string) {
+	testAgentHandlerMu.RLock()
+	fn := testAgentHandler
+	testAgentHandlerMu.RUnlock()
+	return fn
+}
+
+type agentsPanelState struct {
+	defaultChoice   *ui.Signal[string]
+	syncedDefaultID *ui.Signal[string]
+	showRoleSplit   *ui.Signal[bool]
+	expandedDetails *ui.Signal[map[string]bool]
+	formOpen        *ui.Signal[bool]
+	formAdvanced    *ui.Signal[bool]
+	editingID       *ui.Signal[string]
+	formPasteCmd    *ui.Signal[string]
+	formModeLabel   *ui.Signal[string]
+	formParseErr    *ui.Signal[string]
+	formManualEdit  *ui.Signal[bool]
+}
+
+func newAgentsPanelState() *agentsPanelState {
+	return &agentsPanelState{
+		defaultChoice:   ui.NewSignal(""),
+		syncedDefaultID: ui.NewSignal(""),
+		showRoleSplit:   ui.NewSignal(false),
+		expandedDetails: ui.NewSignalFunc(map[string]bool{}, nil),
+		formOpen:        ui.NewSignal(false),
+		formAdvanced:    ui.NewSignal(false),
+		editingID:       ui.NewSignal(""),
+		formPasteCmd:    ui.NewSignal(""),
+		formModeLabel:   ui.NewSignal("标准 ACP"),
+		formParseErr:    ui.NewSignal(""),
+		formManualEdit:  ui.NewSignal(false),
+	}
+}
+
+func (p *agentsPanelState) toggleDetail(id string) {
+	cur := p.expandedDetails.Peek()
+	next := make(map[string]bool, len(cur)+1)
+	for k, v := range cur {
+		next[k] = v
+	}
+	next[id] = !cur[id]
+	p.expandedDetails.Set(next)
+}
+
 func readinessBadgeMeta(state app.ReadinessState) (label string, bg s.Color, fg s.Color) {
 	switch state {
 	case app.ReadinessProbedReady:
 		return "已就绪", Semantic.SuccessSoft, Semantic.Success
 	case app.ReadinessFoundUnverified:
-		return "已发现未验证", Semantic.WarningSoft, Semantic.WarningText
+		return "已安装 · 首次使用验证", Semantic.SuccessSoft, Semantic.Success
 	case app.ReadinessNotInstalled:
 		return "未安装", Semantic.SubtleBg, s.Palette.TextMuted
 	case app.ReadinessIncompatible:
 		return "不兼容", Semantic.DangerSoft, Semantic.Danger
 	case app.ReadinessProbeError:
-		return "探测错误", Semantic.DangerSoft, Semantic.Danger
+		return "探测错误", Semantic.WarningSoft, Semantic.WarningText
 	default:
 		return "未知", Semantic.SubtleBg, s.Palette.TextMuted
 	}
@@ -116,6 +177,8 @@ func roleOptions(entries []app.AgentEntry, role workflow.Role, includeSkip bool)
 
 func (sh *WorkbenchShell) renderAgentsView() {
 	admin := sh.state.Admin
+	panel := newAgentsPanelState()
+	sh.bindAgentsPanelEffects(panel)
 
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
 		ui.Row().Style(stylePanelHeader, s.Width(s.Fill), s.Padding(10, 14), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
@@ -128,7 +191,7 @@ func (sh *WorkbenchShell) renderAgentsView() {
 					}
 				})
 				ui.Icon(iconAgents).Style(s.Width(16), s.Height(16), s.TextColor(Semantic.Accent))
-				ui.Text("Agents 管理与就绪诊断").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
+				ui.Text("Agents").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
 			})
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Button(func() string {
@@ -141,7 +204,7 @@ func (sh *WorkbenchShell) renderAgentsView() {
 						sh.actions.OnRefreshAgents()
 					}
 				}).Style(styleSoftAccentBtn, s.Padding(5, 12), s.FontSize(12))
-				ui.Button("返回运行").OnClick(func() {
+				ui.Button("返回工作台").OnClick(func() {
 					admin.ActiveView.Set("workbench")
 					if sh.actions.OnBackToWorkbench != nil {
 						sh.actions.OnBackToWorkbench()
@@ -154,22 +217,14 @@ func (sh *WorkbenchShell) renderAgentsView() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(14)).Children(func() {
 				ui.Dynamic(func() {
 					cat := admin.AgentsCatalog.Get()
-					cfgPath := "agents.json"
 					var entries []app.AgentEntry
 					if cat != nil {
 						entries = cat.Agents
-						if cat.ConfigPath != "" {
-							cfgPath = cat.ConfigPath
-						}
 					}
-					ui.Text("内置条目受保护且外部原生配置严格只读；自定义 Agent 持久化至 "+cfgPath+"。").Style(
-						s.FontSize(12), s.TextColor(s.Palette.TextMuted),
-					)
-					autoDetected := cat != nil && cat.AutoDetectedRoles
-					sh.renderDefaultRolesCard(entries, autoDetected)
-					sh.renderRegisteredAgentsCard(entries)
+					sh.renderDefaultRolesCard(entries, cat, panel)
+					sh.renderRegisteredAgentsCard(entries, panel)
 				})
-				sh.renderAgentsForm()
+				sh.renderAgentsForm(panel)
 			})
 		})
 	})
@@ -187,6 +242,7 @@ func (sh *WorkbenchShell) renderAgentsView() {
 			OnClick: func() {
 				target := admin.PendingDeleteAgentID.Peek()
 				admin.PendingDeleteAgentID.Set("")
+				// 接线说明：集成员接入 DeleteCustomAgentWithFallback 弹窗后，若目标仍被默认角色引用可传 fallbackID。
 				if target != "" && sh.actions.OnDeleteCustomAgent != nil {
 					sh.actions.OnDeleteCustomAgent(target)
 				}

@@ -51,7 +51,13 @@ type AgentsCatalogResult struct {
 	Agents            []AgentEntry          `json:"agents"`
 	DefaultRoles      workflow.RoleBindings `json:"default_roles"`
 	AutoDetectedRoles bool                  `json:"auto_detected_roles,omitempty"`
+	AutoDetectedACP   bool                  `json:"auto_detected_acp,omitempty"`
 	ConfigPath        string                `json:"config_path,omitempty"`
+}
+
+// BuiltinInstallHint 转发内置 Agent 的静态只读安装提示与文档地址，供桌面端复用。
+func BuiltinInstallHint(profileID string) (cmdHint, docsURL string) {
+	return executor.BuiltinInstallHint(profileID)
 }
 
 // AgentConfigStore 抽象本地 Agent 配置持久化接口，便于测试注入隔离存储。
@@ -233,15 +239,67 @@ func (s *Service) listAgents(ctx context.Context, forceRefresh bool) (AgentsCata
 	sortPreferredAgents(entries)
 	roles := cfg.DefaultRoles
 	autoDetected := false
+	autoDetectedACP := false
 	if !s.hasExplicitAgentConfig() {
 		roles = selectSmartDefaultRoles(probed)
 		autoDetected = true
+		autoDetectedACP = hasSelectedAvailableACP(entries, roles)
 	}
 	return AgentsCatalogResult{
 		Agents:            entries,
 		DefaultRoles:      roles,
 		AutoDetectedRoles: autoDetected,
+		AutoDetectedACP:   autoDetectedACP,
 		ConfigPath:        cfgPath,
+	}, nil
+}
+
+func hasSelectedAvailableACP(entries []AgentEntry, roles workflow.RoleBindings) bool {
+	byID := make(map[string]AgentEntry, len(entries))
+	for _, e := range entries {
+		byID[e.Profile.ID] = e
+	}
+	for _, id := range []string{roles.Planner, roles.Builder, roles.Reviewer} {
+		if id == "" {
+			continue
+		}
+		if e, ok := byID[id]; ok && isAvailableACP(e) {
+			return true
+		}
+	}
+	return false
+}
+
+// TestAgentConnection 仅在用户主动点击时对单条 Agent 执行有界只读探测（硬超时 5s）并更新缓存。
+func (s *Service) TestAgentConnection(ctx context.Context, profileID string) (AgentEntry, error) {
+	id := strings.TrimSpace(profileID)
+	if id == "" {
+		return AgentEntry{}, appErr("input", "必须指定要测试的 Agent ID", "", "", false)
+	}
+	cfg, err := s.loadAgentConfig()
+	if err != nil {
+		return AgentEntry{}, err
+	}
+	s.syncCustomAgentsIntoRegistry(cfg)
+	var cfgPath string
+	if s.agentStore != nil {
+		cfgPath = s.agentStore.Path()
+	}
+	item, err := s.profiles.TestConnection(ctx, id, executor.ProbeOptions{
+		Runner:     s.proc,
+		ConfigPath: cfgPath,
+		Now:        s.now,
+	})
+	if err != nil {
+		return AgentEntry{}, appErr("input", "测试 Agent 连接失败", err.Error(), id, false)
+	}
+	return AgentEntry{
+		Profile:      item.Profile,
+		Builtin:      s.profiles.IsBuiltin(item.Profile.ID),
+		Available:    item.Available,
+		ResolvedPath: item.ResolvedPath,
+		Error:        item.Error,
+		Diagnostic:   item.Diagnostic,
 	}, nil
 }
 
@@ -287,6 +345,12 @@ func (s *Service) SaveCustomAgent(ctx context.Context, prof AgentProfile) (Agent
 
 // DeleteCustomAgent 删除指定的自定义 Agent；内置 Agent 或仍被默认角色引用的 Agent 会被拒绝。
 func (s *Service) DeleteCustomAgent(ctx context.Context, id string) (AgentsCatalogResult, error) {
+	return s.DeleteCustomAgentWithFallback(ctx, id, "")
+}
+
+// DeleteCustomAgentWithFallback 删除自定义 Agent；若目标正被默认角色引用且提供有效 fallbackID，
+// 会先将受影响角色改绑至 fallbackID 并原子持久化，再删除目标条目。
+func (s *Service) DeleteCustomAgentWithFallback(ctx context.Context, id, fallbackID string) (AgentsCatalogResult, error) {
 	targetID := strings.TrimSpace(id)
 	if targetID == "" {
 		return AgentsCatalogResult{}, appErr("input", "必须指定要删除的 Agent ID", "", "", false)
@@ -298,14 +362,42 @@ func (s *Service) DeleteCustomAgent(ctx context.Context, id string) (AgentsCatal
 	if err != nil {
 		return AgentsCatalogResult{}, err
 	}
-	if cfg.DefaultRoles.Planner == targetID || cfg.DefaultRoles.Builder == targetID || cfg.DefaultRoles.Reviewer == targetID {
-		return AgentsCatalogResult{}, appErr("input", "该 Agent 仍被默认角色绑定引用，请先切换默认角色后再删除", targetID, "", false)
-	}
+	s.syncCustomAgentsIntoRegistry(cfg)
 	idx := slices.IndexFunc(cfg.CustomAgents, func(p AgentProfile) bool {
 		return p.ID == targetID
 	})
 	if idx < 0 {
 		return AgentsCatalogResult{}, appErr("input", "未找到指定的自定义 Agent", targetID, "", false)
+	}
+	boundPlanner := cfg.DefaultRoles.Planner == targetID
+	boundBuilder := cfg.DefaultRoles.Builder == targetID
+	boundReviewer := cfg.DefaultRoles.Reviewer == targetID
+	if boundPlanner || boundBuilder || boundReviewer {
+		fb := strings.TrimSpace(fallbackID)
+		if fb == "" {
+			return AgentsCatalogResult{}, appErr("input", "该 Agent 仍被默认角色绑定引用，请先切换默认角色后再删除", targetID, "", false)
+		}
+		if fb == targetID {
+			return AgentsCatalogResult{}, appErr("input", "回退 Agent 不能与要删除的 Agent 相同", targetID, "", false)
+		}
+		if boundPlanner {
+			if _, err := s.validateRoleProfile(fb, workflow.RolePlanner); err != nil {
+				return AgentsCatalogResult{}, err
+			}
+			cfg.DefaultRoles.Planner = fb
+		}
+		if boundBuilder {
+			if _, err := s.validateRoleProfile(fb, workflow.RoleBuilder); err != nil {
+				return AgentsCatalogResult{}, err
+			}
+			cfg.DefaultRoles.Builder = fb
+		}
+		if boundReviewer {
+			if _, err := s.validateRoleProfile(fb, workflow.RoleReviewer); err != nil {
+				return AgentsCatalogResult{}, err
+			}
+			cfg.DefaultRoles.Reviewer = fb
+		}
 	}
 	cfg.CustomAgents = slices.Delete(cfg.CustomAgents, idx, idx+1)
 	if err := s.saveAgentConfig(cfg); err != nil {

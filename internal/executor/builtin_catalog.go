@@ -26,7 +26,7 @@ func DefaultProfiles() []AgentProfile {
 		},
 		{
 			ID:       "opencode-acp",
-			Label:    "OpenCode (ACP --pure)",
+			Label:    "OpenCode (ACP)",
 			Protocol: ProtocolACP,
 			Driver:   "acp",
 			Command:  "opencode",
@@ -97,6 +97,25 @@ func PreferredDefaultProfileIDs() []string {
 		"claude-agent-acp",
 		"claude-cli",
 		"codex-cli",
+	}
+}
+
+// BuiltinInstallHint 返回内置 Agent 的静态只读安装命令提示与官方仓库链接（绝不自动下载）。
+// 未确认具体包名的条目仅返回已核实的链接或留空 cmdHint，避免误导用户。
+func BuiltinInstallHint(profileID string) (cmdHint, docsURL string) {
+	switch strings.TrimSpace(profileID) {
+	case "codex-acp":
+		return "npm i -g @agentclientprotocol/codex-acp", "https://github.com/agentclientprotocol/codex-acp"
+	case "claude-agent-acp":
+		return "", "https://github.com/agentclientprotocol/claude-agent-acp"
+	case "opencode-acp":
+		return "", "https://github.com/anomalyco/opencode"
+	case "codex-cli":
+		return "", "https://github.com/openai/codex"
+	case "claude-cli":
+		return "", "https://github.com/anthropics/claude-code"
+	default:
+		return "", ""
 	}
 }
 

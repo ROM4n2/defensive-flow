@@ -1,12 +1,15 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ROM4n2/defensive-flow/internal/executor"
+	"github.com/ROM4n2/defensive-flow/internal/proc"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
@@ -223,4 +226,111 @@ func TestSmartDefaultRolesAutoDetectAndExplicitPersistence(t *testing.T) {
 			t.Fatalf("expected fallback %+v, got %+v", DefaultRoleBindings(), cat.DefaultRoles)
 		}
 	})
+
+	t.Run("sets AutoDetectedACP accurately for ACP vs CLI fallback", func(t *testing.T) {
+		cfgDirACP := filepath.Join(t.TempDir(), "cfg-acp")
+		t.Setenv("DFS_FLOW_CONFIG_DIR", cfgDirACP)
+		regACP := executor.NewProfileRegistry(
+			executor.AgentProfile{ID: "agy-acp", Label: "AGY", Protocol: executor.ProtocolACP, Driver: "acp", Command: os.Args[0], Roles: allRoles},
+		)
+		catACP, err := NewServiceWithDeps(Dependencies{Profiles: regACP}).ListAgents(t.Context())
+		if err != nil {
+			t.Fatalf("ListAgents ACP failed: %v", err)
+		}
+		if !catACP.AutoDetectedRoles || !catACP.AutoDetectedACP {
+			t.Fatalf("expected AutoDetectedRoles=true and AutoDetectedACP=true, got %+v", catACP)
+		}
+
+		cfgDirCLI := filepath.Join(t.TempDir(), "cfg-cli")
+		t.Setenv("DFS_FLOW_CONFIG_DIR", cfgDirCLI)
+		regCLI := executor.NewProfileRegistry(
+			executor.AgentProfile{ID: "claude-cli", Label: "Claude CLI", Protocol: executor.ProtocolCLI, Driver: "claude", Command: os.Args[0], Roles: allRoles},
+			executor.AgentProfile{ID: "agy-acp", Label: "AGY", Protocol: executor.ProtocolACP, Driver: "acp", Command: "definitely-missing-agy-xyz", Roles: allRoles},
+		)
+		catCLI, err := NewServiceWithDeps(Dependencies{Profiles: regCLI}).ListAgents(t.Context())
+		if err != nil {
+			t.Fatalf("ListAgents CLI failed: %v", err)
+		}
+		if !catCLI.AutoDetectedRoles || catCLI.AutoDetectedACP {
+			t.Fatalf("expected AutoDetectedRoles=true and AutoDetectedACP=false on CLI fallback, got %+v", catCLI)
+		}
+	})
+}
+
+func TestDeleteCustomAgentWithFallbackAndTestConnection(t *testing.T) {
+	cfgDir := filepath.Join(t.TempDir(), "cfg")
+	t.Setenv("DFS_FLOW_CONFIG_DIR", cfgDir)
+	allRoles := []workflow.Role{workflow.RolePlanner, workflow.RoleBuilder, workflow.RoleReviewer}
+
+	runner := &fakeAgentTestRunner{stdout: "custom-acp 2.0.1\n"}
+	svc := NewServiceWithDeps(Dependencies{Proc: runner})
+
+	custom := AgentProfile{
+		ID:       "custom-bind",
+		Label:    "Custom Bind",
+		Protocol: executor.ProtocolACP,
+		Driver:   "acp",
+		Command:  os.Args[0],
+		Args:     []string{"acp"},
+		Roles:    allRoles,
+	}
+	if _, err := svc.SaveCustomAgent(t.Context(), custom); err != nil {
+		t.Fatalf("SaveCustomAgent failed: %v", err)
+	}
+	if _, err := svc.UpdateDefaultRoles(t.Context(), workflow.RoleBindings{
+		Planner:  "custom-bind",
+		Builder:  "custom-bind",
+		Reviewer: "custom-bind",
+	}); err != nil {
+		t.Fatalf("UpdateDefaultRoles failed: %v", err)
+	}
+
+	// 不传 fallbackID 或传自身必须拒绝且返回中文提示。
+	if _, err := svc.DeleteCustomAgentWithFallback(t.Context(), "custom-bind", ""); err == nil || !strings.Contains(err.Error(), "仍被默认角色绑定引用") {
+		t.Fatalf("expected bound delete rejection, got %v", err)
+	}
+	if _, err := svc.DeleteCustomAgentWithFallback(t.Context(), "custom-bind", "custom-bind"); err == nil || !strings.Contains(err.Error(), "回退 Agent 不能与要删除的 Agent 相同") {
+		t.Fatalf("expected self fallback rejection, got %v", err)
+	}
+
+	// 单条测试连接应调用受控 runner 且仅传 --version，返回已就绪状态与版本号。
+	runner.calls = 0
+	runner.lastArgs = nil
+	entry, err := svc.TestAgentConnection(t.Context(), "custom-bind")
+	if err != nil {
+		t.Fatalf("TestAgentConnection failed: %v", err)
+	}
+	if !entry.Available || entry.Diagnostic == nil || entry.Diagnostic.State != ReadinessProbedReady || entry.Diagnostic.Version != "custom-acp 2.0.1" {
+		t.Fatalf("unexpected TestAgentConnection result: %+v", entry)
+	}
+	if runner.calls != 1 || !slices.Equal(runner.lastArgs, []string{"--version"}) {
+		t.Fatalf("expected exactly 1 bounded [--version] probe call, got calls=%d args=%v", runner.calls, runner.lastArgs)
+	}
+
+	// 传入有效 fallbackID 后原子改绑并删除。
+	after, err := svc.DeleteCustomAgentWithFallback(t.Context(), "custom-bind", "codex-cli")
+	if err != nil {
+		t.Fatalf("DeleteCustomAgentWithFallback failed: %v", err)
+	}
+	if after.DefaultRoles.Planner != "codex-cli" || after.DefaultRoles.Builder != "codex-cli" || after.DefaultRoles.Reviewer != "codex-cli" {
+		t.Fatalf("expected roles rebound to codex-cli, got %+v", after.DefaultRoles)
+	}
+	if slices.ContainsFunc(after.Agents, func(e AgentEntry) bool { return e.Profile.ID == "custom-bind" }) {
+		t.Fatalf("expected custom-bind removed, got %+v", after.Agents)
+	}
+}
+
+type fakeAgentTestRunner struct {
+	calls    int
+	lastArgs []string
+	stdout   string
+}
+
+func (f *fakeAgentTestRunner) Run(_ context.Context, spec proc.Spec) (proc.Result, error) {
+	f.calls++
+	f.lastArgs = slices.Clone(spec.Args)
+	if spec.Stdout != nil {
+		_, _ = spec.Stdout.Write([]byte(f.stdout))
+	}
+	return proc.Result{Exited: true, ExitCode: 0}, nil
 }

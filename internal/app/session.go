@@ -191,6 +191,7 @@ func (s *Service) CreateSession(ctx context.Context, req CreateSessionRequest) (
 	}
 	profile := s.DetectRepoProfile(repoInfo.Root)
 	s.ensureProjectRegistered(repoInfo.Root, profile)
+	s.emitHook(ctx, HookPayload{Event: HookSessionCreated, SessionID: rec.ID, Repo: rec.Repo, Meta: map[string]string{"profile_id": rec.ProfileID}})
 
 	return SessionView{
 		Session:       rec,

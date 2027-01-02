@@ -238,5 +238,6 @@ func (s *Service) executeTributaryTurn(
 		Error:        errText,
 		CreatedAt:    s.now(),
 	}
+	s.emitHook(ctx, HookPayload{Event: HookTributaryCompleted, SessionID: mainRec.ID, TributaryID: trib.ID, Repo: mainRec.Repo, CommitSHA: card.CommitSHA, Meta: map[string]string{"status": status, "tier": trib.ConfluenceTier}})
 	return msg, card, verifyCard, finishPlan, outErr
 }

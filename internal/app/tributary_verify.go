@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -65,5 +66,6 @@ func (s *Service) runTributaryVerifyCommand(ctx context.Context, repo, commitSHA
 	}
 	card.Output = strings.TrimSpace(output)
 	card.DurationMs = time.Since(start).Milliseconds()
+	s.emitHook(ctx, HookPayload{Event: HookVerifyFinished, Repo: repo, CommitSHA: commitSHA, Meta: map[string]string{"passed": strconv.FormatBool(card.Passed), "exit_code": strconv.Itoa(card.ExitCode), "duration_ms": strconv.FormatInt(card.DurationMs, 10)}})
 	return card, nil
 }

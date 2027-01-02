@@ -111,6 +111,7 @@ func (s *Service) StartTributary(ctx context.Context, req StartTributaryRequest)
 		return StartTributaryResult{}, appendErr
 	}
 
+	s.emitHook(ctx, HookPayload{Event: HookTributaryStarted, SessionID: mainRec.ID, TributaryID: trib.ID, Repo: mainRec.Repo, CommitSHA: trib.BaseSHA, Meta: map[string]string{"worker_profile": trib.WorkerProfile}})
 	if req.OnStarted != nil {
 		initTribView := TributaryView{
 			Tributary:     trib,
