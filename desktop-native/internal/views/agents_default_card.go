@@ -40,39 +40,65 @@ func defaultAgentOptions(entries []app.AgentEntry) (labels []string, labelToID m
 	return labels, labelToID, idToLabel
 }
 
+func resolveDefaultAgentSelection(cat *app.AgentsCatalogResult) (chosenID, label string) {
+	if cat == nil {
+		return "", ""
+	}
+	_, _, idToLabel := defaultAgentOptions(cat.Agents)
+	chosenID = cat.DefaultRoles.Planner
+	if _, ok := idToLabel[chosenID]; !ok {
+		chosenID = cat.DefaultRoles.Builder
+	}
+	if lbl, ok := idToLabel[chosenID]; ok {
+		return chosenID, lbl
+	}
+	return "", ""
+}
+
+func syncDefaultChoiceFromCatalog(cat *app.AgentsCatalogResult, panel *agentsPanelState) {
+	chosenID, lbl := resolveDefaultAgentSelection(cat)
+	if panel.syncedDefaultID.Peek() != chosenID {
+		panel.syncedDefaultID.Set(chosenID)
+	}
+	if panel.defaultChoice.Peek() != lbl {
+		panel.defaultChoice.Set(lbl)
+	}
+}
+
+func defaultCatalogSyncKey(cat *app.AgentsCatalogResult) string {
+	if cat == nil {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(cat.DefaultRoles.Planner)
+	b.WriteByte(0)
+	b.WriteString(cat.DefaultRoles.Builder)
+	for _, e := range cat.Agents {
+		if !e.Available {
+			continue
+		}
+		b.WriteByte(1)
+		b.WriteString(e.Profile.ID)
+		b.WriteByte(2)
+		b.WriteString(e.Profile.Label)
+	}
+	return b.String()
+}
+
 func (sh *WorkbenchShell) bindAgentsPanelEffects(panel *agentsPanelState) {
 	admin := sh.state.Admin
-	// 同步当前目录的默认 Agent 到简化下拉框（不触发自动保存）。
+	// 目录或默认角色变更时同步简化下拉框（首帧初值已由 newAgentsPanelState 直接构造，避免 render 内写信号）。
 	ui.Watch(func() string {
-		cat := admin.AgentsCatalog.Get()
-		if cat == nil {
-			return ""
-		}
-		return cat.DefaultRoles.Planner + "\x00" + cat.DefaultRoles.Builder
+		return defaultCatalogSyncKey(admin.AgentsCatalog.Get())
 	}, func(_, _ string) {
-		cat := admin.AgentsCatalog.Peek()
-		if cat == nil {
-			return
-		}
-		_, _, idToLabel := defaultAgentOptions(cat.Agents)
-		chosenID := cat.DefaultRoles.Planner
-		if _, ok := idToLabel[chosenID]; !ok {
-			chosenID = cat.DefaultRoles.Builder
-		}
-		if lbl, ok := idToLabel[chosenID]; ok {
-			panel.syncedDefaultID.Set(chosenID)
-			panel.defaultChoice.Set(lbl)
-		} else {
-			panel.syncedDefaultID.Set("")
-			panel.defaultChoice.Set("")
-		}
+		syncDefaultChoiceFromCatalog(admin.AgentsCatalog.Peek(), panel)
 	})
 
 	// 用户在「默认 Agent」下拉框切换时立即保存为全部默认角色。
 	ui.Watch(func() string {
 		return panel.defaultChoice.Get()
 	}, func(lbl, prev string) {
-		if lbl == "" || prev == "" || lbl == prev {
+		if lbl == "" || lbl == prev {
 			return
 		}
 		cat := admin.AgentsCatalog.Peek()
