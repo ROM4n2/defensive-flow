@@ -104,6 +104,7 @@ func TestACPSessionLegacySetSessionModeForReadOnly(t *testing.T) {
 		Roles:    []workflow.Role{workflow.RolePlanner},
 	}
 
+	var lifecycleEvents []StreamEvent
 	res, err := pool.Prompt(t.Context(), SessionTurnRequest{
 		SessionKey: "sess-legacy",
 		Role:       workflow.RolePlanner,
@@ -112,7 +113,12 @@ func TestACPSessionLegacySetSessionModeForReadOnly(t *testing.T) {
 		Permission: PermReadOnly,
 		Prompt:     "hello",
 		// fake agent 未声明 mcpCapabilities.http，必须忽略并安全传空切片。
-		MCPServers: []MCPServerEndpoint{{Name: "dfs-flow", URL: "http://127.0.0.1:9999/mcp"}},
+		MCPServers: []MCPServerEndpoint{{Name: "dfs-flow", URL: "http://127.0.0.1:9999/mcp", Headers: map[string]string{"Authorization": "Bearer super-secret-token"}}},
+		OnEvent: func(ev StreamEvent) {
+			if ev.Kind == StreamLifecycle {
+				lifecycleEvents = append(lifecycleEvents, ev)
+			}
+		},
 	})
 	if err != nil {
 		t.Fatalf("legacy mode turn failed: %v", err)
@@ -122,6 +128,24 @@ func TestACPSessionLegacySetSessionModeForReadOnly(t *testing.T) {
 	}
 	if res.Containment == nil || res.Containment.Mode != "plan" || res.Containment.MCPAttached {
 		t.Fatalf("unexpected containment info: %+v", res.Containment)
+	}
+	if len(res.Containment.Warnings) != 1 || !strings.Contains(res.Containment.Warnings[0], "dfs-flow") || !strings.Contains(res.Containment.Warnings[0], "mcpCapabilities.http") {
+		t.Fatalf("expected skipped MCP warning on containment, got %+v", res.Containment.Warnings)
+	}
+	if strings.Contains(res.Containment.Warnings[0], "super-secret-token") || strings.Contains(res.Containment.Warnings[0], "9999") {
+		t.Fatalf("MCP warning leaked sensitive endpoint details: %q", res.Containment.Warnings[0])
+	}
+	foundEvent := false
+	for _, ev := range lifecycleEvents {
+		if ev.Title == "MCP 挂载跳过" && ev.Status == "warning" && strings.Contains(ev.Summary, "dfs-flow") {
+			foundEvent = true
+			if strings.Contains(ev.Summary, "super-secret-token") || strings.Contains(ev.Summary, "9999") {
+				t.Fatalf("MCP lifecycle warning leaked sensitive endpoint details: %q", ev.Summary)
+			}
+		}
+	}
+	if !foundEvent {
+		t.Fatalf("expected StreamLifecycle warning event for skipped MCP, got %+v", lifecycleEvents)
 	}
 }
 
@@ -218,18 +242,26 @@ func TestBuildACPMCPServersTransportsAndSignature(t *testing.T) {
 	}
 
 	// Baseline agent (no http/sse caps): only stdio is mapped with non-nil Args/Env.
-	base := buildACPMCPServers(acp.AgentCapabilities{}, endpoints)
+	base, baseWarnings := buildACPMCPServers(acp.AgentCapabilities{}, endpoints)
 	if len(base) != 1 || base[0].Stdio == nil {
 		t.Fatalf("expected only stdio mapped without caps, got %+v", base)
+	}
+	if len(baseWarnings) != 2 ||
+		!strings.Contains(baseWarnings[0], "remote-http") || !strings.Contains(baseWarnings[0], "mcpCapabilities.http") ||
+		!strings.Contains(baseWarnings[1], "remote-sse") || !strings.Contains(baseWarnings[1], "mcpCapabilities.sse") {
+		t.Fatalf("unexpected base warnings: %+v", baseWarnings)
 	}
 	if base[0].Stdio.Args == nil || len(base[0].Stdio.Env) != 2 || base[0].Stdio.Env[0].Name != "A" {
 		t.Fatalf("unexpected stdio payload: %+v", base[0].Stdio)
 	}
 
 	// Full caps: all 3 transports mapped.
-	full := buildACPMCPServers(acp.AgentCapabilities{McpCapabilities: acp.McpCapabilities{Http: true, Sse: true}}, endpoints)
+	full, fullWarnings := buildACPMCPServers(acp.AgentCapabilities{McpCapabilities: acp.McpCapabilities{Http: true, Sse: true}}, endpoints)
 	if len(full) != 3 || full[0].Stdio == nil || full[1].Http == nil || full[2].Sse == nil {
 		t.Fatalf("expected stdio+http+sse mapped, got %+v", full)
+	}
+	if len(fullWarnings) != 0 {
+		t.Fatalf("expected no warnings with full caps, got %+v", fullWarnings)
 	}
 
 	sig1 := mcpServersSignature(endpoints)
@@ -240,5 +272,47 @@ func TestBuildACPMCPServersTransportsAndSignature(t *testing.T) {
 	changed := []MCPServerEndpoint{endpoints[0], {Name: "remote-http", Transport: "http", URL: "https://example.com/mcp2"}, endpoints[2]}
 	if mcpServersSignature(changed) == sig1 {
 		t.Fatal("expected signature change when endpoint URL changes")
+	}
+}
+
+func TestBuildACPMCPServersSkipWarningsAndRedaction(t *testing.T) {
+	skipEndpoints := []MCPServerEndpoint{
+		{Name: "stdio-empty", Transport: "stdio", Command: "   ", Env: map[string]string{"API_KEY": "secret-env-val"}},
+		{Name: "stdio-missing", Transport: "stdio", Command: "definitely-not-a-real-dfs-mcp-bin-xyz", Env: map[string]string{"TOKEN": "secret-env-2"}},
+		{Name: "http-empty-url", Transport: "http", URL: "  ", Headers: map[string]string{"Authorization": "Bearer secret-hdr-1"}},
+		{Name: "sse-empty-url", Transport: "sse", URL: "", Headers: map[string]string{"X-Token": "secret-hdr-2"}},
+		{Name: "http-no-cap", Transport: "http", URL: "https://secret-host.internal/mcp?token=secret-query", Headers: map[string]string{"Authorization": "Bearer secret-hdr-3"}},
+	}
+	servers, warnings := buildACPMCPServers(acp.AgentCapabilities{}, skipEndpoints)
+	if len(servers) != 0 {
+		t.Fatalf("expected 0 mapped servers, got %+v", servers)
+	}
+	wantSubstrings := []string{
+		"stdio-empty",
+		"stdio-missing",
+		"http-empty-url",
+		"sse-empty-url",
+		"http-no-cap",
+	}
+	wantReasons := []string{
+		"缺少 command",
+		"未找到",
+		"缺少 url",
+		"缺少 url",
+		"mcpCapabilities.http",
+	}
+	if len(warnings) != len(wantSubstrings) {
+		t.Fatalf("got %d warnings (%+v), want %d", len(warnings), warnings, len(wantSubstrings))
+	}
+	secrets := []string{"secret-env-val", "secret-env-2", "secret-hdr-1", "secret-hdr-2", "secret-hdr-3", "secret-host.internal", "secret-query"}
+	for i, w := range warnings {
+		if !strings.Contains(w, wantSubstrings[i]) || !strings.Contains(w, wantReasons[i]) {
+			t.Fatalf("warning[%d] = %q, want name %q and reason %q", i, w, wantSubstrings[i], wantReasons[i])
+		}
+		for _, s := range secrets {
+			if strings.Contains(w, s) {
+				t.Fatalf("warning[%d] leaked sensitive value %q: %q", i, s, w)
+			}
+		}
 	}
 }

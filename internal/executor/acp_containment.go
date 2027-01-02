@@ -58,12 +58,13 @@ func isOpenCodeProfile(profile AgentProfile) bool {
 	return strings.Contains(s, "opencode")
 }
 
-// buildACPMCPServers 按 ACP 能力协商映射 stdio（基线必选）、http 与 sse 端点。
-func buildACPMCPServers(caps acp.AgentCapabilities, endpoints []MCPServerEndpoint) []acp.McpServer {
+// buildACPMCPServers 按 ACP 能力协商映射 stdio（基线必选）、http 与 sse 端点，并返回被跳过端点的脱敏告警。
+func buildACPMCPServers(caps acp.AgentCapabilities, endpoints []MCPServerEndpoint) ([]acp.McpServer, []string) {
 	if len(endpoints) == 0 {
-		return []acp.McpServer{}
+		return []acp.McpServer{}, nil
 	}
 	out := make([]acp.McpServer, 0, len(endpoints))
+	var warnings []string
 	for _, ep := range endpoints {
 		name := strings.TrimSpace(ep.Name)
 		if name == "" {
@@ -81,12 +82,14 @@ func buildACPMCPServers(caps acp.AgentCapabilities, endpoints []MCPServerEndpoin
 		case "stdio":
 			cmd := strings.TrimSpace(ep.Command)
 			if cmd == "" {
+				warnings = append(warnings, fmt.Sprintf("已跳过 MCP %q（stdio 缺少 command）", name))
 				continue
 			}
 			resolved := cmd
 			if !filepath.IsAbs(cmd) {
 				p, err := proc.CachedLookPath(cmd)
 				if err != nil {
+					warnings = append(warnings, fmt.Sprintf("已跳过 MCP %q（stdio 命令 %q 未找到: %v）", name, cmd, err))
 					continue
 				}
 				resolved = p
@@ -103,7 +106,12 @@ func buildACPMCPServers(caps acp.AgentCapabilities, endpoints []MCPServerEndpoin
 				},
 			})
 		case "sse":
-			if !caps.McpCapabilities.Sse || strings.TrimSpace(ep.URL) == "" {
+			if strings.TrimSpace(ep.URL) == "" {
+				warnings = append(warnings, fmt.Sprintf("已跳过 MCP %q（sse 缺少 url）", name))
+				continue
+			}
+			if !caps.McpCapabilities.Sse {
+				warnings = append(warnings, fmt.Sprintf("已跳过 MCP %q（目标 ACP Agent 未声明 mcpCapabilities.sse）", name))
 				continue
 			}
 			out = append(out, acp.McpServer{
@@ -115,7 +123,12 @@ func buildACPMCPServers(caps acp.AgentCapabilities, endpoints []MCPServerEndpoin
 				},
 			})
 		default:
-			if !caps.McpCapabilities.Http || strings.TrimSpace(ep.URL) == "" {
+			if strings.TrimSpace(ep.URL) == "" {
+				warnings = append(warnings, fmt.Sprintf("已跳过 MCP %q（%s 缺少 url）", name, transport))
+				continue
+			}
+			if !caps.McpCapabilities.Http {
+				warnings = append(warnings, fmt.Sprintf("已跳过 MCP %q（目标 ACP Agent 未声明 mcpCapabilities.http）", name))
 				continue
 			}
 			out = append(out, acp.McpServer{
@@ -128,7 +141,7 @@ func buildACPMCPServers(caps acp.AgentCapabilities, endpoints []MCPServerEndpoin
 			})
 		}
 	}
-	return out
+	return out, warnings
 }
 
 func sortedACPHeaders(headers map[string]string) []acp.HttpHeader {

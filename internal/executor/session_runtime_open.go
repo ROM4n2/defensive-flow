@@ -118,7 +118,7 @@ func (p *SessionPool) openACPSession(
 	}
 	pr.TouchActivity()
 
-	acpMCPServers := buildACPMCPServers(initResp.AgentCapabilities, req.MCPServers)
+	acpMCPServers, mcpWarnings := buildACPMCPServers(initResp.AgentCapabilities, req.MCPServers)
 	setup, err := openOrResumeACPSession(ctx, conn, initResp.AgentCapabilities, absWork, req.ResumeID, acpMCPServers)
 	if err != nil {
 		sess.close(context.WithoutCancel(ctx))
@@ -130,6 +130,15 @@ func (p *SessionPool) openACPSession(
 			Kind:    StreamLifecycle,
 			Title:   "外部会话恢复回退",
 			Summary: setup.resumeWarning,
+			Status:  "warning",
+		})
+	}
+	for _, w := range mcpWarnings {
+		sess.writeDiag([]byte("[acp-mcp-warning] " + w + "\n"))
+		client.emitter.emit(StreamEvent{
+			Kind:    StreamLifecycle,
+			Title:   "MCP 挂载跳过",
+			Summary: w,
 			Status:  "warning",
 		})
 	}
@@ -154,6 +163,9 @@ func (p *SessionPool) openACPSession(
 			ResumeSupported: initResp.AgentCapabilities.SessionCapabilities.Resume != nil || initResp.AgentCapabilities.LoadSession,
 			MCPAttached:     len(acpMCPServers) > 0,
 		}
+	}
+	if sess.containment != nil && len(mcpWarnings) > 0 {
+		sess.containment.Warnings = append(sess.containment.Warnings, mcpWarnings...)
 	}
 	sess.imageSupported = initResp.AgentCapabilities.PromptCapabilities.Image
 	sess.forkSupported = initResp.AgentCapabilities.SessionCapabilities.Fork != nil
