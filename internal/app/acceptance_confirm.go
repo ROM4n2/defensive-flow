@@ -89,6 +89,9 @@ func (s *Service) ConfirmManualCriterion(req ConfirmManualCriterionRequest) (Acc
 	if err != nil {
 		return AcceptanceView{}, err
 	}
+	if gErr := s.precheckTributaryGuard(tribDir); gErr != nil {
+		return AcceptanceView{}, gErr
+	}
 	root := acceptanceRoot(tribDir)
 	release, _, lockErr := s.acquireAcceptanceVerifyLock(context.Background(), req.SessionID, req.TributaryID, tribDir, "block")
 	if lockErr != nil {

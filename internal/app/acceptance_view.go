@@ -104,6 +104,9 @@ func buildAcceptanceView(tribDir string, trib TributaryRecord, requestedVersion 
 		if trib.LatestCommitSHA != "" {
 			table, loadErr := evidence.LoadAcceptanceTable(root, spec.SpecSHA256, trib.LatestCommitSHA)
 			if loadErr == nil {
+				if spec.SpecVersion == latest.SpecVersion {
+					reconcileManualApprovalsAgainstCheckpoint(root, tribDir, trib, spec, &table, false)
+				}
 				entry.HasTable = true
 				entry.AllRequiredPassed = table.AllRequiredPassed
 				entry.Counts = table.Counts
@@ -137,6 +140,9 @@ func buildAcceptanceView(tribDir string, trib TributaryRecord, requestedVersion 
 	if trib.LatestCommitSHA != "" {
 		table, loadErr := evidence.LoadAcceptanceTable(root, target.SpecSHA256, trib.LatestCommitSHA)
 		if loadErr == nil {
+			if view.IsCurrent {
+				reconcileManualApprovalsAgainstCheckpoint(root, tribDir, trib, target, &table, false)
+			}
 			view.HasEvidence = true
 			view.Table = &table
 			view.Counts = table.Counts
@@ -184,4 +190,111 @@ func hasAcceptanceSpec(tribDir string) bool {
 		return readErr == nil && len(entries) > 0
 	}
 	return len(specs) > 0
+}
+
+func liveTributaryPolicyVersion(tribDir string, cp *workflow.AttemptCheckpoint) string {
+	if gRec, err := loadGuardState(tribDir); err == nil && strings.TrimSpace(gRec.PolicyVersion) != "" {
+		return gRec.PolicyVersion
+	}
+	if cp != nil && strings.TrimSpace(cp.PolicyVersion) != "" {
+		return cp.PolicyVersion
+	}
+	return workflow.DefaultPolicyVersion
+}
+
+func reconcileManualApprovalsAgainstCheckpoint(
+	root, tribDir string,
+	trib TributaryRecord,
+	spec workflow.AcceptanceSpec,
+	table *workflow.AcceptanceEvidenceTable,
+	persistRestored bool,
+) bool {
+	cp, cpErr := evidence.LoadAttemptCheckpoint(tribDir)
+	gRec, gErr := loadGuardState(tribDir)
+	guardPaused := gErr == nil && gRec.GuardState == workflow.GuardStatePausedFailure
+	changed := false
+	if cpErr != nil {
+		if !guardPaused {
+			return false
+		}
+		for i := range table.Items {
+			item := &table.Items[i]
+			if item.Kind == workflow.CriterionKindManual && item.Status == workflow.CriterionStatusPassed {
+				item.Status = workflow.CriterionStatusPendingManual
+				item.EvidenceRef = ""
+				item.Summary = "awaiting manual confirmation (previous approval invalidated)"
+				changed = true
+			}
+		}
+		if changed {
+			agg := workflow.AggregateAcceptanceStatus(spec, table.Items)
+			table.AllRequiredPassed = agg.AllRequiredPassed
+			table.Counts = agg.Counts
+		}
+		return changed
+	}
+	attemptID := trib.CurrentAttemptID
+	if attemptID == "" {
+		attemptID = cp.AttemptID
+	}
+	policyVer := liveTributaryPolicyVersion(tribDir, &cp)
+	for i := range table.Items {
+		item := &table.Items[i]
+		if item.Kind != workflow.CriterionKindManual {
+			continue
+		}
+		var validBinding *workflow.ApprovalBinding
+		for j := range cp.ApprovalBindings {
+			b := cp.ApprovalBindings[j]
+			if b.CriterionID == item.CriterionID &&
+				workflow.IsApprovalBindingValid(b, trib.ID, attemptID, table.CandidateSHA, spec.SpecVersion, spec.SpecSHA256, policyVer) {
+				validBinding = &cp.ApprovalBindings[j]
+				break
+			}
+		}
+		foundValid := validBinding != nil
+		if item.Status == workflow.CriterionStatusPassed {
+			if guardPaused || (!foundValid && (len(cp.ApprovalBindings) > 0 || policyVer != workflow.DefaultPolicyVersion)) {
+				item.Status = workflow.CriterionStatusPendingManual
+				item.EvidenceRef = ""
+				item.Summary = "awaiting manual confirmation (previous approval invalidated)"
+				changed = true
+			}
+			continue
+		}
+		if item.Status == workflow.CriterionStatusPendingManual && !guardPaused && foundValid {
+			summaryText := "manual confirmed (restored)"
+			if validBinding.Note != "" {
+				summaryText = validBinding.Note
+			}
+			ref := item.EvidenceRef
+			if persistRestored {
+				savedRef, saveErr := evidence.SaveCriterionEvidence(root, evidence.CriterionEvidenceRecord{
+					Kind:         workflow.CriterionKindManual,
+					CriterionID:  item.CriterionID,
+					CandidateSHA: table.CandidateSHA,
+					SpecVersion:  spec.SpecVersion,
+					SpecSHA256:   spec.SpecSHA256,
+					Status:       workflow.CriterionStatusPassed,
+					Summary:      summaryText,
+					CheckedAt:    validBinding.ConfirmedAt,
+				})
+				if saveErr != nil {
+					continue
+				}
+				ref = savedRef
+			}
+			item.Status = workflow.CriterionStatusPassed
+			item.Summary = summaryText
+			item.CheckedAt = validBinding.ConfirmedAt
+			item.EvidenceRef = ref
+			changed = true
+		}
+	}
+	if changed {
+		agg := workflow.AggregateAcceptanceStatus(spec, table.Items)
+		table.AllRequiredPassed = agg.AllRequiredPassed
+		table.Counts = agg.Counts
+	}
+	return changed
 }
