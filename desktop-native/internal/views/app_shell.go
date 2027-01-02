@@ -148,9 +148,22 @@ func (sh *WorkbenchShell) renderCenterPane() {
 	}
 
 	renderCenterWithTerminal := func() {
-		ui.SplitVertical(sh.state.Terminal.Height, renderCenter, sh.renderTerminalDrawer).
+		// 保持 SplitVertical 常驻以保住 ChatPane 零重建；仅 bottom 停靠位挂载终端抽屉，严禁双挂载。
+		ui.SplitVertical(sh.state.Terminal.Height, renderCenter, func() {
+			ui.DynamicOn(func() string {
+				return workflow.NormalizeTerminalDock(sh.state.Terminal.DockMode.Get())
+			}, func(dock string) {
+				if dock == workflow.TerminalDockRight {
+					return
+				}
+				sh.renderTerminalDrawer()
+			})
+		}).
 			Second().
-			Collapsed(sh.state.Terminal.Collapsed).
+			Collapsed(func() bool {
+				return sh.state.Terminal.Collapsed.Get() ||
+					workflow.NormalizeTerminalDock(sh.state.Terminal.DockMode.Get()) == workflow.TerminalDockRight
+			}).
 			Limits(ui.SplitLimits{SecondMin: 160, SecondMax: 520}).
 			Reset(260).
 			Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))

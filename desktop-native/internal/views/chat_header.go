@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/ROM4n2/defensive-flow/internal/app"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -21,10 +22,11 @@ func (sh *WorkbenchShell) renderChatHeader(sv *app.SessionView) {
 	if title == "" {
 		title = "新对话"
 	}
+	fullTitle := sv.Session.RepoName + " / " + title
 	ui.Row().Style(
-		stylePanelHeader, s.Width(s.Fill), s.Padding(8, 16), s.Justify(s.SpaceBetween), s.Align(s.Center),
+		stylePanelHeader, s.Width(s.Fill), s.Padding(8, 16), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(12),
 	).Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
 			if collapsed {
 				iconButton(iconSidebarExpand, "展开左侧栏", func() {
 					sh.state.LeftCollapsed.Set(false)
@@ -33,7 +35,7 @@ func (sh *WorkbenchShell) renderChatHeader(sv *app.SessionView) {
 			ui.Dynamic(func() {
 				canBack := sh.state.Nav != nil && sh.state.Nav.CanNavBack.Get()
 				canFwd := sh.state.Nav != nil && sh.state.Nav.CanNavForward.Get()
-				ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 					iconButton(iconArrowLeft, "后退导航", func() {
 						if sh.actions.OnNavBack != nil {
 							sh.actions.OnNavBack()
@@ -46,11 +48,14 @@ func (sh *WorkbenchShell) renderChatHeader(sv *app.SessionView) {
 					}, s.Padding(3), s.TextColor(s.Palette.TextMuted)).Disabled(!canFwd).Tooltip("前进 (Alt+→)")
 				})
 			})
-			ui.Text(sv.Session.RepoName+" /").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-			ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
+			ui.Row().Tooltip(fullTitle).Style(s.Gap(6), s.Align(s.Center), s.Shrink(1), s.MinWidth(0)).Children(func() {
+				ui.Text(sv.Session.RepoName+" /").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.MaxLines(1), s.NoShrink(true))
+				ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text), s.MaxLines(1), s.Shrink(1), s.MinWidth(0))
+			})
 			if rt.Turns > 0 {
 				ui.Badge(fmt.Sprintf("长会话 · 第 %d 轮", rt.Turns)).Style(
-					s.Background(Semantic.AccentSoft), s.TextColor(Semantic.Accent), s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder),
+					s.FontSize(10), s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted),
+					s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.NoShrink(true),
 				)
 			}
 			if rt.Containment != nil && rt.Containment.Mode != "" {
@@ -65,57 +70,72 @@ func (sh *WorkbenchShell) renderChatHeader(sv *app.SessionView) {
 					label += " · MCP"
 				}
 				ui.Badge(label).Style(
-					s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+					s.FontSize(10), s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted),
+					s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.NoShrink(true),
 				)
 			}
 		})
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			sh.renderChatOutlinePopover(sv.Messages)
-			sh.renderDFSStatusBadge()
-			if sh.actions.OnExportSessionMarkdown != nil {
-				lane := normalizeLane(sh.state.ActiveLane.Peek())
-				exportBtn := ui.PopoverMenuButton("导出 MD", func(m *ui.Menu) {
-					m.Item("保存 Markdown（精简）…").OnClick(func() {
-						sh.actions.OnExportSessionMarkdown(sv.Session.ID, lane, app.SessionExportClean, true)
-					})
-					m.Item("保存完整 Markdown（含思考与工具）…").OnClick(func() {
-						sh.actions.OnExportSessionMarkdown(sv.Session.ID, lane, app.SessionExportFull, true)
-					})
-					m.Separator()
-					m.Item("复制脱敏 Markdown").OnClick(func() {
-						sh.actions.OnExportSessionMarkdown(sv.Session.ID, lane, app.SessionExportClean, false)
-					})
-				}, ui.PopoverMenuButtonOptions{
-					Placement: ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4},
-				})
-				exportBtn.Label("导出对话 Markdown").Tooltip("导出或复制当前对话为脱敏 Markdown").Style(
-					s.Padding(5, 9), s.FontSize(12), s.Radius(6),
-					s.Background(Semantic.CardBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-				)
-				if sh.state.Nav != nil {
-					exportBtn.Disabled(sh.state.Nav.ExportBusy)
-				}
-			}
 			sh.terminalDrawerToggleButton()
-			ui.ButtonBase().
-				Label("终端打开仓库").
-				Tooltip("在终端打开仓库目录").
-				OnClick(func() {
-					if sh.actions.OnOpenTerminal != nil {
-						sh.actions.OnOpenTerminal(sv.Session.Repo)
-					}
-				}).
-				Style(
-					styleRowHover, s.Padding(5, 10), s.Gap(6), s.Align(s.Center),
-					s.Background(Semantic.CardBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Cursor(s.CursorPointer),
-				).
-				Children(func() {
-					ui.Icon(iconTerminal).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
-					ui.Text("终端打开仓库").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
-				})
 			sh.inspectorToggleButton()
+			sh.renderChatHeaderMoreMenu(sv)
 		})
 	})
+}
+
+func (sh *WorkbenchShell) renderChatHeaderMoreMenu(sv *app.SessionView) {
+	moreBtn := ui.PopoverMenuButton("更多 ⋯", func(m *ui.Menu) {
+		if sh.actions.OnExportSessionMarkdown != nil {
+			lane := normalizeLane(sh.state.ActiveLane.Peek())
+			exportBusy := sh.state.Nav != nil && sh.state.Nav.ExportBusy.Get()
+			m.Item("导出 MD（精简）…").Disabled(exportBusy).OnClick(func() {
+				sh.actions.OnExportSessionMarkdown(sv.Session.ID, lane, app.SessionExportClean, true)
+			})
+			m.Item("导出 MD（完整，含思考与工具）…").Disabled(exportBusy).OnClick(func() {
+				sh.actions.OnExportSessionMarkdown(sv.Session.ID, lane, app.SessionExportFull, true)
+			})
+			m.Item("复制脱敏 Markdown").Disabled(exportBusy).OnClick(func() {
+				sh.actions.OnExportSessionMarkdown(sv.Session.ID, lane, app.SessionExportClean, false)
+			})
+			m.Separator()
+		}
+		m.Item("在外部终端打开仓库").Disabled(sv.Session.Repo == "").OnClick(func() {
+			if sh.actions.OnOpenTerminal != nil {
+				sh.actions.OnOpenTerminal(sv.Session.Repo)
+			}
+		})
+		m.Separator()
+		dock := workflow.NormalizeTerminalDock(sh.state.Terminal.DockMode.Get())
+		m.Item("终端停靠：底部").Checked(dock == workflow.TerminalDockBottom).OnClick(func() {
+			sh.switchTerminalDock(workflow.TerminalDockBottom)
+		})
+		m.Item("终端停靠：右侧").Checked(dock == workflow.TerminalDockRight).OnClick(func() {
+			sh.switchTerminalDock(workflow.TerminalDockRight)
+		})
+		if dfsSt := sh.state.DFS.Status.Get(); dfsSt != nil && dfsSt.Installed {
+			m.Separator()
+			if !dfsSt.HasConfig {
+				m.Item("初始化 .dfs.toml").OnClick(func() {
+					sh.state.DFS.ModalOpen.Set(true)
+					if sh.actions.OnPreviewDFSToml != nil {
+						sh.actions.OnPreviewDFSToml()
+					}
+				})
+			} else {
+				m.Item("DFS 状态与门禁").OnClick(func() {
+					sh.state.DFS.ModalOpen.Set(true)
+				})
+			}
+		}
+	}, ui.PopoverMenuButtonOptions{
+		Placement: ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4},
+	})
+	moreBtn.Label("更多操作").Tooltip("导出、外部终端、停靠位置与门禁").Style(
+		s.Padding(4, 9), s.FontSize(12), s.Radius(6),
+		s.Background(Semantic.CardBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.TextColor(s.Palette.Text), styleRowHover,
+	)
 }
 
 func (sh *WorkbenchShell) renderTributaryBanner(

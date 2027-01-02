@@ -20,6 +20,9 @@ const (
 	DefaultFontScale float32 = 1.0
 	MinFontScale     float32 = 0.85
 	MaxFontScale     float32 = 1.40
+	// TerminalDockBottom / TerminalDockRight 定义内置终端默认停靠位置。
+	TerminalDockBottom = "bottom"
+	TerminalDockRight  = "right"
 )
 
 // WindowLayoutConfig 记录可安全持久化的工作台窗口几何、分栏状态与上次打开的上下文。
@@ -33,9 +36,18 @@ type WindowLayoutConfig struct {
 	LeftCollapsed      bool    `json:"left_collapsed,omitempty"`
 	SidebarWidth       float32 `json:"sidebar_width,omitempty"`
 	InspectorCollapsed bool    `json:"inspector_collapsed,omitempty"`
+	TerminalDock       string  `json:"terminal_dock,omitempty"`
 	FontScale          float32 `json:"font_scale,omitempty"`
 	LastRepo           string  `json:"last_repo,omitempty"`
 	LastSessionID      string  `json:"last_session_id,omitempty"`
+}
+
+// NormalizeTerminalDock 将终端停靠位置归一化为 "bottom" 或 "right"（空值或非法值回退为 "bottom"）。
+func NormalizeTerminalDock(dock string) string {
+	if strings.TrimSpace(dock) == TerminalDockRight {
+		return TerminalDockRight
+	}
+	return TerminalDockBottom
 }
 
 // ClampFontScale 将字号缩放系数夹紧到安全范围 [0.85, 1.40]；未设置或非正值回退为 1.0。
@@ -74,6 +86,7 @@ func NormalizeWindowLayout(in WindowLayoutConfig) WindowLayoutConfig {
 	} else {
 		out.SidebarWidth = max(MinSidebarWidth, min(MaxSidebarWidth, out.SidebarWidth))
 	}
+	out.TerminalDock = NormalizeTerminalDock(out.TerminalDock)
 	out.FontScale = ClampFontScale(out.FontScale)
 	out.LastRepo = strings.TrimSpace(out.LastRepo)
 	out.LastSessionID = strings.TrimSpace(out.LastSessionID)

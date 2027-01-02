@@ -9,6 +9,7 @@ import (
 
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/views"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
 func (w *runtimeWiring) preferredTerminalDir() (dir, label string) {
@@ -40,11 +41,15 @@ func (w *runtimeWiring) terminalActions() views.TerminalActions {
 		OnToggleTerminalDrawer: func() {
 			w.toggleTerminalDrawer()
 		},
+		OnSetTerminalDock: func(dock string) {
+			w.setTerminalDock(dock)
+		},
 		OnOpenEmbeddedTerminal: func(dir, label string) {
 			w.openEmbeddedTerminal(dir, label)
 		},
 		OnSelectTerminalTab: func(tabID string) {
 			w.st.Terminal.ActiveTabID.Set(tabID)
+			w.focusActiveTerminalPane()
 		},
 		OnCloseTerminalTab: func(tabID string) {
 			w.closeTerminalTab(tabID)
@@ -76,18 +81,26 @@ func (w *runtimeWiring) terminalActions() views.TerminalActions {
 }
 
 func (w *runtimeWiring) toggleTerminalDrawer() {
-	term := w.st.Terminal
-	if !term.Collapsed.Peek() {
+	term, insp := w.st.Terminal, w.st.Inspector
+	if workflow.NormalizeTerminalDock(term.DockMode.Peek()) == workflow.TerminalDockRight {
+		visible := !term.Collapsed.Peek() && !insp.Collapsed.Peek() && insp.TabID() == views.InspectorTabTerminal
+		if visible {
+			term.Collapsed.Set(true)
+			insp.SetTabID(insp.TabsState().FallbackTab())
+			return
+		}
+	} else if !term.Collapsed.Peek() {
 		term.Collapsed.Set(true)
 		return
 	}
-	term.Collapsed.Set(false)
 	if len(term.Tabs.Peek()) == 0 {
 		dir, label := w.preferredTerminalDir()
 		if dir != "" {
 			w.openEmbeddedTerminal(dir, label)
+			return
 		}
 	}
+	w.revealTerminalPane(true)
 }
 
 func (w *runtimeWiring) openEmbeddedTerminal(dir, label string) {
@@ -97,13 +110,13 @@ func (w *runtimeWiring) openEmbeddedTerminal(dir, label string) {
 	}
 	if targetDir == "" {
 		w.st.Terminal.Error.Set("请先选择项目仓库或工作树目录")
-		w.st.Terminal.Collapsed.Set(false)
+		w.revealTerminalPane(false)
 		return
 	}
 	info, err := os.Stat(targetDir)
 	if err != nil || !info.IsDir() {
 		w.st.Terminal.Error.Set("终端目录不可访问：" + filepath.Base(targetDir))
-		w.st.Terminal.Collapsed.Set(false)
+		w.revealTerminalPane(false)
 		return
 	}
 	// 若同目录已有存活未退出的终端标签，直接切到该标签。
@@ -111,7 +124,7 @@ func (w *runtimeWiring) openEmbeddedTerminal(dir, label string) {
 		if !t.Exited && sameDirPath(t.Dir, targetDir) {
 			w.st.Terminal.Error.Set("")
 			w.st.Terminal.ActiveTabID.Set(t.ID)
-			w.st.Terminal.Collapsed.Set(false)
+			w.revealTerminalPane(true)
 			return
 		}
 	}
@@ -156,10 +169,11 @@ func (w *runtimeWiring) openEmbeddedTerminal(dir, label string) {
 	})
 	if err != nil {
 		w.st.Terminal.Error.Set("启动内置终端失败：" + err.Error())
-		w.st.Terminal.Collapsed.Set(false)
+		w.revealTerminalPane(false)
 		return
 	}
 
+	requestTerminalFocus(pane)
 	w.termMu.Lock()
 	tabs := slices.Clone(w.st.Terminal.Tabs.Peek())
 	tabs = append(tabs, views.TerminalTab{
@@ -171,8 +185,8 @@ func (w *runtimeWiring) openEmbeddedTerminal(dir, label string) {
 	w.st.Terminal.Tabs.Set(tabs)
 	w.st.Terminal.ActiveTabID.Set(tabID)
 	w.st.Terminal.Error.Set("")
-	w.st.Terminal.Collapsed.Set(false)
 	w.termMu.Unlock()
+	w.revealTerminalPane(false)
 }
 
 func (w *runtimeWiring) updateTerminalTab(tabID string, fn func(t *views.TerminalTab)) {
@@ -210,7 +224,8 @@ func (w *runtimeWiring) closeTerminalTab(tabID string) {
 	}
 	tabs = slices.Delete(tabs, idx, idx+1)
 	w.st.Terminal.Tabs.Set(tabs)
-	if len(tabs) == 0 {
+	becameEmpty := len(tabs) == 0
+	if becameEmpty {
 		w.st.Terminal.ActiveTabID.Set("")
 		w.st.Terminal.Collapsed.Set(true)
 	} else if w.st.Terminal.ActiveTabID.Peek() == tabID {
@@ -223,6 +238,9 @@ func (w *runtimeWiring) closeTerminalTab(tabID string) {
 		delete(w.termUnsubs, tabID)
 	}
 	w.termMu.Unlock()
+	if becameEmpty {
+		w.st.Inspector.TabsState().SetTerminalVisible(w.st.Inspector, false)
+	}
 	if unsub != nil {
 		unsub()
 	}

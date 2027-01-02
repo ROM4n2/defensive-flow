@@ -228,28 +228,14 @@ func (is *InspectorState) SyncMarkdownForKey(key string) {
 	}
 }
 
-// TabID 返回当前选中的检查器标签 ID。
+// TabID 返回当前选中的检查器稳定字符串标签 ID。
 func (is *InspectorState) TabID() string {
-	switch is.ActiveTab.Peek() {
-	case 1:
-		return "diff"
-	case 2:
-		return "files"
-	default:
-		return "graph"
-	}
+	return is.TabsState().ResolveActiveTabIDPeek(is)
 }
 
-// SetTabID 按 ID 切换检查器标签。
+// SetTabID 按稳定字符串 ID 切换检查器标签，并同步向后兼容的 ActiveTab 下标。
 func (is *InspectorState) SetTabID(id string) {
-	switch id {
-	case "diff":
-		is.ActiveTab.Set(1)
-	case "files":
-		is.ActiveTab.Set(2)
-	default:
-		is.ActiveTab.Set(0)
-	}
+	is.TabsState().SetActiveTab(is, id)
 }
 
 // DiffStateFor 返回按 key 复用的 editor.DiffState，仅在补丁或布局变更时刷新。

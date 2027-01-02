@@ -73,7 +73,7 @@ func TestM2RightInspectorTabsMaximizeCloseAndHygiene(t *testing.T) {
 	if !st.Inspector.Maximized.Peek() {
 		t.Fatal("expected Maximized=true")
 	}
-	if tt.HasText("终端打开仓库") {
+	if tt.HasText("内置终端") {
 		t.Fatal("expected center pane hidden when right inspector maximized")
 	}
 
@@ -85,7 +85,7 @@ func TestM2RightInspectorTabsMaximizeCloseAndHygiene(t *testing.T) {
 	if !st.Inspector.Collapsed.Peek() || st.Inspector.Maximized.Peek() {
 		t.Fatalf("expected Collapsed=true Maximized=false, got collapsed=%v max=%v", st.Inspector.Collapsed.Peek(), st.Inspector.Maximized.Peek())
 	}
-	if !tt.HasText("终端打开仓库") {
+	if !tt.HasText("内置终端") {
 		t.Fatal("expected center pane restored after closing maximized inspector")
 	}
 

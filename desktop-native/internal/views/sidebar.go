@@ -145,11 +145,6 @@ func (sh *WorkbenchShell) renderSidebar() {
 						}).Style(s.FontSize(12), s.TextColor(s.Palette.Text))
 					})
 
-				ui.Button("插件 · 预留").
-					Disabled(true).
-					Tooltip("插件扩展槽位已按 ADR-0009/0011 预留").
-					Style(s.Width(s.Fill), s.FontSize(12))
-
 				ui.Divider()
 
 				// 项目分组标题与刷新按钮。
@@ -174,6 +169,7 @@ func (sh *WorkbenchShell) renderSidebar() {
 			})
 		})
 
+		// [slot] quota capsule
 		// 底部设置入口与外观主题快捷切换。
 		ui.Row().Style(
 			s.Width(s.Fill),

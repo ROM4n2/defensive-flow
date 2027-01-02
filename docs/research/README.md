@@ -1,6 +1,6 @@
 # 多 Agent UI/UX 与架构调研知识库（路由表）
 
-> **维护原则**：本目录是 `dfs-flow` 的常驻调研底座（最新整理基准日期：`2026-12-31`）。后续会话在做 **UI/UX 设计、多 Agent 协作模型、流式渲染优化、工作台原生能力或运行时选型** 前，**必须先查下表与 [架构与模块化宪章](../architecture.md)**；仅针对未覆盖的新盲区或上游重大版本变更做增量调研，并将结论回填至对应文档，禁止重复推导。
+> **维护原则**：本目录是 `dfs-flow` 的常驻调研底座（最新整理基准日期：`2027-01-02`）。后续会话在做 **UI/UX 设计、多 Agent 协作模型、流式渲染优化、工作台原生能力或运行时选型** 前，**必须先查下表与 [架构与模块化宪章](../architecture.md)**；仅针对未覆盖的新盲区或上游重大版本变更做增量调研，并将结论回填至对应文档，禁止重复推导。
 
 ## 快速路由（按问题域分组）
 
@@ -34,6 +34,7 @@
 | Alma 对标 Wave D：Git 分支/Stash、Worktree 清理、跨会话搜索与压缩卡片（2026-12-31） | [14-workbench-git-worktree-search-benchmark.md](14-workbench-git-worktree-search-benchmark.md) | **0 新增依赖**：拒绝 `go-git`/`bleve`；借鉴 Alma 分支 find-or-create、Worktree 结构化拒绝码、可取消异步检索与内联压缩状态卡片 |
 | ACP 分叉/挂载、外部 MCP 透传与 Steer/暂存/缩放/大纲/AUMID 打磨（2026-12-31） | [15-acp-fork-mcp-steer-polish-benchmark.md](15-acp-fork-mcp-steer-polish-benchmark.md) | **0 新增依赖**：复用 `acp-go-sdk` `ListSessions`/`UnstableForkSession` 与基线 `stdio` MCP 透传、只读 `gh` 查重、`#27` 安全 `Steer`、草稿暂存、`TextScale` 缩放、自然日分隔/大纲及 Windows AUMID |
 | L2 外部近期会话发现与接力：同行实现与依赖调研（2027-01-01） | [16-external-session-discovery-benchmark.md](16-external-session-discovery-benchmark.md) | **0 新增依赖**：对标 `yetone/alma` 拒绝 `llmkit`/`tail-claude`/`modernc.org/sqlite`；规避 64KB 超长行中断、Windows `\\?\` 前缀、Claude `sessions-index.json` 失步与 ACP `session/load` 静默回退 |
+| 对标 Alma：UI 减法、终端停靠位、额度胶囊、BTW 只读旁聊与轻量产物预览（2027-01-02） | [17-alma-workbench-quota-btw-panel-polish.md](17-alma-workbench-quota-btw-panel-polish.md) | **0 新增依赖 / 0 补丁**：MyGo `terminal.View` 重挂保活 ConPTY/VT；`SegmentedBase` 折行防 320px 重叠；Codex 尾扫避 64KB/空窗口、`agy usage` 5.73s 写盘副作用须开关控制；BTW `<sid>:btw` 严守只读；`OnLink` 前置白名单拦截 `ui.SafeToOpen` |
 
 ### 4. 工程演进路线与 OSS 复用核查
 
