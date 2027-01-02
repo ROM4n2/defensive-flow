@@ -138,6 +138,14 @@ func (f *wireFakeBackend) DeleteCustomAgent(context.Context, string) (app.Agents
 	return app.AgentsCatalogResult{}, nil
 }
 
+func (f *wireFakeBackend) DeleteCustomAgentWithFallback(context.Context, string, string) (app.AgentsCatalogResult, error) {
+	return app.AgentsCatalogResult{}, nil
+}
+
+func (f *wireFakeBackend) TestAgentConnection(context.Context, string) (app.AgentEntry, error) {
+	return app.AgentEntry{}, nil
+}
+
 func (f *wireFakeBackend) UpdateDefaultRoles(context.Context, workflow.RoleBindings) (app.AgentsCatalogResult, error) {
 	return app.AgentsCatalogResult{}, nil
 }

@@ -80,12 +80,11 @@ func TestAgentsSimpleHeaderBadgesGroupingAndDetailsRedaction(t *testing.T) {
 
 	var savedRoles workflow.RoleBindings
 	var testedID string
-	SetTestAgentHandler(func(id string) { testedID = id })
-	defer SetTestAgentHandler(nil)
 
 	sh := NewWorkbenchShell(st, Actions{
 		AdminActions: AdminActions{
 			OnSaveDefaultRoles: func(r workflow.RoleBindings) { savedRoles = r },
+			OnTestAgent:        func(id string) { testedID = id },
 		},
 	})
 	tt := ui.NewTester(sh.Render, 1280, 1400)
@@ -187,9 +186,13 @@ func TestAgentsSimpleCLIFallbackBadgeInstallHintAndPasteForm(t *testing.T) {
 
 	var copiedCmd string
 	var savedCustom app.AgentProfile
+	var deletedID, deletedFB string
 	sh := NewWorkbenchShell(st, Actions{
 		AdminActions: AdminActions{
 			OnSaveCustomAgent: func(p app.AgentProfile) { savedCustom = p },
+			OnDeleteCustomAgentWithFallback: func(id, fb string) {
+				deletedID, deletedFB = id, fb
+			},
 		},
 		InspectorActions: InspectorActions{
 			OnCopyText: func(text, _ string) { copiedCmd = text },
@@ -245,6 +248,26 @@ func TestAgentsSimpleCLIFallbackBadgeInstallHintAndPasteForm(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("编辑自定义 Agent") || !tt.HasText("保存修改") {
 		t.Fatalf("expected edit mode form open, got %v", tt.Texts())
+	}
+
+	// 删除被默认角色引用的自定义 Agent 时弹出回退选择器并传递 fallbackID。
+	boundCat := sampleSimpleAgentsCatalog(false)
+	boundCat.DefaultRoles = workflow.RoleBindings{Planner: "my-custom", Builder: "my-custom", Reviewer: "my-custom"}
+	st.Admin.SyncAgentsCatalog(boundCat)
+	tt.Frame()
+	if err := tt.Click("删除Agent:my-custom"); err != nil {
+		t.Fatalf("click delete bound custom agent failed: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("删除前请选择替代 Agent") {
+		t.Fatalf("expected bound delete fallback prompt, got %v", tt.Texts())
+	}
+	if err := tt.Click("确认删除"); err != nil {
+		t.Fatalf("click confirm bound delete failed: %v", err)
+	}
+	tt.Frame()
+	if deletedID != "my-custom" || deletedFB != "codex-acp" {
+		t.Fatalf("expected fallback delete (my-custom -> codex-acp), got (%q -> %q)", deletedID, deletedFB)
 	}
 
 	if u := tt.Untracked(); len(u) != 0 {

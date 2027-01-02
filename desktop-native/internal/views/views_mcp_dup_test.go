@@ -65,7 +65,9 @@ func TestExternalMCPSettingsAndSystemicDupModal(t *testing.T) {
 	st.Admin.MCPFormCommand.Set("npx")
 	st.Admin.MCPFormArgs.Set("-y @upstash/context7-mcp")
 	tt.Frame()
-	tt.Scroll(ui.Point{X: 640, Y: 400}, 0, 600)
+	if err := tt.Click("Agent 与扩展"); err != nil {
+		t.Fatalf("click agents & ext tab failed: %v", err)
+	}
 	tt.Frame()
 	if err := tt.Click("添加外部 MCP"); err != nil {
 		t.Fatalf("click add MCP failed: %v", err)

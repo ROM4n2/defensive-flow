@@ -78,11 +78,11 @@ func runSelfTestWithPost(sh *views.WorkbenchShell, wrap func(func()), started ti
 	if ok {
 		sh.State().Admin.ActiveView.Set("agents")
 		tt.Frame()
-		ok = ok && tt.HasText("已就绪") && tt.HasText("已发现未验证")
+		ok = ok && tt.HasText("已就绪") && tt.HasText("已安装 · 首次使用验证")
 		sh.State().Admin.ActiveView.Set("workbench")
 		sh.State().Admin.SettingsOpen.Set(true)
 		tt.Frame()
-		ok = ok && tt.HasText("工作台设置")
+		ok = ok && tt.HasText("设置")
 		sh.State().Admin.SettingsOpen.Set(false)
 		sh.State().Admin.PaletteOpen.Set(true)
 		tt.Frame()

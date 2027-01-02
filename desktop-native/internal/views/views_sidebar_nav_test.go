@@ -67,7 +67,7 @@ func TestM5SidebarPolishLightAndDark(t *testing.T) {
 			tt.Advance(16 * time.Millisecond)
 			tt.Frame()
 
-			for _, want := range []string{"flow", "dfs-flow", "添加项目", "命令面板", "Ctrl+K", "Agents 管理 (1/2)", "重构控制器", "设置与诊断"} {
+			for _, want := range []string{"flow", "dfs-flow", "添加项目", "命令面板", "Ctrl+K", "Agents (1)", "重构控制器", "设置"} {
 				if !tt.HasText(want) {
 					t.Fatalf("[%s] missing sidebar text %q in %v", mode, want, tt.Texts())
 				}
@@ -132,7 +132,7 @@ func TestM5SidebarPolishLightAndDark(t *testing.T) {
 			if themeToggles != 1 || st.ThemeMode.Peek() != NextThemeMode(mode) {
 				t.Fatalf("[%s] theme toggle mismatch: count=%d mode=%q", mode, themeToggles, st.ThemeMode.Peek())
 			}
-			if err := tt.Click("设置与诊断"); err != nil {
+			if err := tt.Click("设置"); err != nil {
 				t.Fatalf("[%s] click settings failed: %v", mode, err)
 			}
 			if settingsOpened != 1 {

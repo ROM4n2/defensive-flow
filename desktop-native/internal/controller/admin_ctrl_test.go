@@ -78,6 +78,29 @@ func TestAdminAgentsControllerErrorsDoNotPolluteCatalog(t *testing.T) {
 	if catalogHits != 2 {
 		t.Fatalf("expected 2 catalog emissions, got %d", catalogHits)
 	}
+
+	fb.delAgentFallbackFn = func(_ context.Context, id, fallbackID string) (app.AgentsCatalogResult, error) {
+		if id != "custom-a" || fallbackID != "codex-cli" {
+			return app.AgentsCatalogResult{}, errors.New("bad fallback")
+		}
+		return app.AgentsCatalogResult{DefaultRoles: workflow.RoleBindings{Planner: fallbackID, Builder: fallbackID}}, nil
+	}
+	fb.testAgentFn = func(_ context.Context, profileID string) (app.AgentEntry, error) {
+		return app.AgentEntry{
+			Profile:    app.AgentProfile{ID: profileID},
+			Available:  true,
+			Diagnostic: &app.AgentDiagnostic{State: app.ReadinessProbedReady, Version: "v1.2.3"},
+		}, nil
+	}
+	if res, err := ctrl.DeleteCustomAgentWithFallback("custom-a", "codex-cli"); err != nil || res.DefaultRoles.Planner != "codex-cli" {
+		t.Fatalf("DeleteCustomAgentWithFallback failed: %+v err=%v", res, err)
+	}
+	if entry, err := ctrl.TestAgentConnection("codex-cli"); err != nil || entry.Diagnostic == nil || entry.Diagnostic.Version != "v1.2.3" {
+		t.Fatalf("TestAgentConnection failed: %+v err=%v", entry, err)
+	}
+	if catalogHits != 3 {
+		t.Fatalf("expected 3 catalog emissions, got %d", catalogHits)
+	}
 }
 
 func TestSettingsAndDiagControllerContracts(t *testing.T) {

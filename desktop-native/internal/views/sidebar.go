@@ -141,7 +141,10 @@ func (sh *WorkbenchShell) renderSidebar() {
 									avail++
 								}
 							}
-							return fmt.Sprintf("Agents 管理 (%d/%d)", avail, len(agents))
+							if avail > 0 {
+								return fmt.Sprintf("Agents (%d)", avail)
+							}
+							return "Agents"
 						}).Style(s.FontSize(12), s.TextColor(s.Palette.Text))
 					})
 
@@ -180,7 +183,7 @@ func (sh *WorkbenchShell) renderSidebar() {
 			s.BorderColor(s.Palette.Border),
 		).Children(func() {
 			ui.ButtonBase().
-				Label("设置与诊断").
+				Label("设置").
 				OnClick(func() {
 					if sh.actions.OnOpenSettings != nil {
 						sh.actions.OnOpenSettings()
@@ -204,7 +207,7 @@ func (sh *WorkbenchShell) renderSidebar() {
 				).
 				Children(func() {
 					ui.Icon(iconSettings).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
-					ui.Text("设置与诊断").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+					ui.Text("设置").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
 				})
 
 			ui.Dynamic(func() {

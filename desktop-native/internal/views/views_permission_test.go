@@ -93,6 +93,10 @@ func TestPermissionCardAndExperimentalReadOnlySetting(t *testing.T) {
 	// Open settings modal and verify experimental read-only checkbox submits true.
 	st.Admin.SettingsOpen.Set(true)
 	tt.Frame()
+	if err := tt.Click("实验室与诊断"); err != nil {
+		t.Fatalf("click diagnostics tab failed: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("主河道只读试验开关"); err != nil {
 		t.Fatalf("click experimental read-only checkbox failed: %v", err)
 	}
