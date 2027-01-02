@@ -76,3 +76,70 @@ func TestPermissionApprovalHubAndExperimentalReadOnlySetting(t *testing.T) {
 		t.Fatalf("expected pending cleared, got %+v", pending)
 	}
 }
+
+func TestPermissionApprovalHubSubscribeAllAcrossSessions(t *testing.T) {
+	runParallel(t)
+	svc := NewServiceWithDeps(Dependencies{
+		SessionsDir: t.TempDir(),
+		IndexStore:  NewFileRunIndexStore(t.TempDir() + "/idx.json"),
+		AgentStore:  NewFileAgentConfigStore(t.TempDir() + "/agents.json"),
+	})
+	allCh, unsubAll := svc.SubscribeAllPermissionPrompts()
+	defer unsubAll()
+
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	defer cancel1()
+	done1 := make(chan workflow.PermissionDecision, 1)
+	go func() {
+		d, _ := svc.permHub.Request(ctx1, "sess-a", "main", workflow.PermissionPrompt{Title: "edit a"})
+		done1 <- d
+	}()
+	waitCount := func(want int) []workflow.PermissionPrompt {
+		t.Helper()
+		deadline := time.After(time.Second)
+		for {
+			select {
+			case list := <-allCh:
+				if len(list) == want {
+					return list
+				}
+			case <-deadline:
+				t.Fatalf("timed out waiting for global permission list len=%d", want)
+			}
+		}
+	}
+	got1 := waitCount(1)
+	if got1[0].SessionKey != "sess-a" {
+		t.Fatalf("expected sess-a, got %+v", got1)
+	}
+	done2 := make(chan workflow.PermissionDecision, 1)
+	go func() {
+		d, _ := svc.permHub.Request(context.Background(), "sess-b", "main", workflow.PermissionPrompt{Title: "edit b"})
+		done2 <- d
+	}()
+	got2 := waitCount(2)
+	if len(svc.ListAllPendingPermissions()) != 2 {
+		t.Fatalf("expected 2 global pending permissions, got %+v", svc.ListAllPendingPermissions())
+	}
+	var reqB string
+	for _, p := range got2 {
+		if p.SessionKey == "sess-b" {
+			reqB = p.RequestID
+		}
+	}
+	if err := svc.RespondPermission(reqB, "allow", false); err != nil {
+		t.Fatal(err)
+	}
+	<-done2
+	gotAfterRespond := waitCount(1)
+	if gotAfterRespond[0].SessionKey != "sess-a" {
+		t.Fatalf("expected only sess-a remaining, got %+v", gotAfterRespond)
+	}
+	cancel1()
+	<-done1
+	waitCount(0)
+	unsubAll()
+	if _, ok := svc.permHub.allSubs[1]; ok {
+		t.Fatal("expected unsubscribed global listener removed")
+	}
+}

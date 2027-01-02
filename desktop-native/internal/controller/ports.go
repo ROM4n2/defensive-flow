@@ -117,6 +117,8 @@ type SessionControlsBackend interface {
 	ListPendingPermissions(sessionID string) []workflow.PermissionPrompt
 	RespondPermission(reqID, optionID string, cancelled bool) error
 	SubscribePermissionPrompts(sessionID string) (<-chan []workflow.PermissionPrompt, func())
+	ListAllPendingPermissions() []workflow.PermissionPrompt
+	SubscribeAllPermissionPrompts() (<-chan []workflow.PermissionPrompt, func())
 }
 
 // SpeechBackend 收窄语音听写可用性、录音控制、转写与本地模型管理端口。

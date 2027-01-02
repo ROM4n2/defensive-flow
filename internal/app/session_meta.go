@@ -8,20 +8,21 @@ import (
 
 const maxSessionTitleRunes = 120
 
-// UpdateSessionMetaRequest 描述对会话标题或置顶状态的轻量更新。
+// UpdateSessionMetaRequest 描述对会话标题、置顶或归档状态的轻量更新。
 type UpdateSessionMetaRequest struct {
 	SessionID string  `json:"session_id"`
 	Title     *string `json:"title,omitempty"`
 	Pinned    *bool   `json:"pinned,omitempty"`
+	Archived  *bool   `json:"archived,omitempty"`
 }
 
-// UpdateSessionMeta 原子更新会话标题与置顶标记，并返回最新 SessionView。
+// UpdateSessionMeta 原子更新会话标题、置顶与归档标记，并返回最新 SessionView。
 func (s *Service) UpdateSessionMeta(req UpdateSessionMetaRequest) (SessionView, error) {
 	sessionDir, err := s.sessionDirPath(req.SessionID)
 	if err != nil {
 		return SessionView{}, err
 	}
-	if req.Title == nil && req.Pinned == nil {
+	if req.Title == nil && req.Pinned == nil && req.Archived == nil {
 		return s.InspectSession(req.SessionID)
 	}
 	mu := s.sessionFileMu(req.SessionID)
@@ -45,6 +46,12 @@ func (s *Service) UpdateSessionMeta(req UpdateSessionMetaRequest) (SessionView, 
 	}
 	if req.Pinned != nil {
 		rec.Pinned = *req.Pinned
+	}
+	if req.Archived != nil {
+		rec.Archived = *req.Archived
+		if *req.Archived {
+			rec.Pinned = false
+		}
 	}
 	rec.UpdatedAt = s.now()
 	if err := saveSessionRecord(sessionDir, rec); err != nil {

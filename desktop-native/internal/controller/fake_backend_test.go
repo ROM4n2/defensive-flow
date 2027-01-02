@@ -255,6 +255,14 @@ func (f *fakeBackend) SubscribePermissionPrompts(string) (<-chan []workflow.Perm
 	close(ch)
 	return ch, func() {}
 }
+
+func (f *fakeBackend) ListAllPendingPermissions() []workflow.PermissionPrompt { return nil }
+
+func (f *fakeBackend) SubscribeAllPermissionPrompts() (<-chan []workflow.PermissionPrompt, func()) {
+	ch := make(chan []workflow.PermissionPrompt)
+	close(ch)
+	return ch, func() {}
+}
 func (f *fakeBackend) SpeechAvailability(string, string) workflow.SpeechStatus {
 	return workflow.SpeechStatus{}
 }

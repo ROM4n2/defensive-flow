@@ -76,6 +76,7 @@ func coreWorkbenchManifest() ExtensionManifest {
 			{ID: "project.add", Title: "添加本地项目文件夹", Category: "项目", When: "always"},
 			{ID: "session.new", Title: "在当前项目新建协调者对话", Category: "会话", When: "hasProject"},
 			{ID: "session.rename", Title: "重命名当前对话", Category: "会话", Shortcut: "F2", When: "hasSession"},
+			{ID: "session.next_attention", Title: "跳转到下一条待处理对话", Category: "会话", Shortcut: "Ctrl+Shift+A", When: "always"},
 			{ID: "session.copy_last_reply", Title: "复制最新一条助手回复", Category: "会话", Shortcut: "Ctrl+Shift+C", When: "hasSession"},
 			{ID: "side_chat.toggle", Title: "切换只读旁聊（BTW）", Category: "会话", Shortcut: "Ctrl+Alt+S", When: "hasSession"},
 			{ID: "session.fork", Title: "分叉当前协调者对话", Category: "会话", When: "hasSession"},
