@@ -29,13 +29,34 @@ type permissionApprovalHub struct {
 	pending map[string]*pendingPermission
 	order   []string
 	subs    map[string]map[uint64]chan []workflow.PermissionPrompt
+	allSubs map[uint64]chan []workflow.PermissionPrompt
 }
 
 func newPermissionApprovalHub() *permissionApprovalHub {
 	return &permissionApprovalHub{
 		pending: make(map[string]*pendingPermission),
 		subs:    make(map[string]map[uint64]chan []workflow.PermissionPrompt),
+		allSubs: make(map[uint64]chan []workflow.PermissionPrompt),
 	}
+}
+
+func (h *permissionApprovalHub) listAllLocked() []workflow.PermissionPrompt {
+	var out []workflow.PermissionPrompt
+	for _, id := range h.order {
+		if p := h.pending[id]; p != nil {
+			out = append(out, workflow.ClonePermissionPrompt(p.prompt))
+		}
+	}
+	return out
+}
+
+func (h *permissionApprovalHub) snapshotAllAndTargetsLocked() ([]workflow.PermissionPrompt, []chan []workflow.PermissionPrompt) {
+	list := h.listAllLocked()
+	targets := make([]chan []workflow.PermissionPrompt, 0, len(h.allSubs))
+	for _, ch := range h.allSubs {
+		targets = append(targets, ch)
+	}
+	return list, targets
 }
 
 func (h *permissionApprovalHub) listLocked(sessionID string) []workflow.PermissionPrompt {
@@ -105,8 +126,10 @@ func (h *permissionApprovalHub) Request(ctx context.Context, sessionID, laneID s
 	h.pending[reqID] = entry
 	h.order = append(h.order, reqID)
 	list, targets := h.snapshotAndTargetsLocked(sid)
+	allList, allTargets := h.snapshotAllAndTargetsLocked()
 	h.mu.Unlock()
 	broadcastPermissions(list, targets)
+	broadcastPermissions(allList, allTargets)
 
 	defer func() {
 		h.mu.Lock()
@@ -114,12 +137,17 @@ func (h *permissionApprovalHub) Request(ctx context.Context, sessionID, laneID s
 			delete(h.pending, reqID)
 			h.order = slices.DeleteFunc(h.order, func(id string) bool { return id == reqID })
 			list, targets = h.snapshotAndTargetsLocked(sid)
+			allList, allTargets = h.snapshotAllAndTargetsLocked()
 		} else {
 			targets = nil
+			allTargets = nil
 		}
 		h.mu.Unlock()
 		if len(targets) > 0 {
 			broadcastPermissions(list, targets)
+		}
+		if len(allTargets) > 0 {
+			broadcastPermissions(allList, allTargets)
 		}
 	}()
 
@@ -155,6 +183,7 @@ func (h *permissionApprovalHub) Respond(reqID, optionID string, cancelled bool) 
 	delete(h.pending, id)
 	h.order = slices.DeleteFunc(h.order, func(k string) bool { return k == id })
 	list, targets := h.snapshotAndTargetsLocked(entry.sessionID)
+	allList, allTargets := h.snapshotAllAndTargetsLocked()
 	h.mu.Unlock()
 
 	entry.replyCh <- workflow.PermissionDecision{
@@ -163,7 +192,45 @@ func (h *permissionApprovalHub) Respond(reqID, optionID string, cancelled bool) 
 		Cancelled: cancelled,
 	}
 	broadcastPermissions(list, targets)
+	broadcastPermissions(allList, allTargets)
 	return nil
+}
+
+func (h *permissionApprovalHub) ListAll() []workflow.PermissionPrompt {
+	if h == nil {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.listAllLocked()
+}
+
+func (h *permissionApprovalHub) SubscribeAll() (<-chan []workflow.PermissionPrompt, func()) {
+	ch := make(chan []workflow.PermissionPrompt, permissionSubBufferCap)
+	if h == nil {
+		close(ch)
+		return ch, func() {}
+	}
+	h.mu.Lock()
+	h.nextSub++
+	subID := h.nextSub
+	if h.allSubs == nil {
+		h.allSubs = make(map[uint64]chan []workflow.PermissionPrompt)
+	}
+	h.allSubs[subID] = ch
+	initList := h.listAllLocked()
+	if len(initList) > 0 {
+		ch <- initList
+	}
+	h.mu.Unlock()
+	var once sync.Once
+	return ch, func() {
+		once.Do(func() {
+			h.mu.Lock()
+			delete(h.allSubs, subID)
+			h.mu.Unlock()
+		})
+	}
 }
 
 func (h *permissionApprovalHub) Subscribe(sessionID string) (<-chan []workflow.PermissionPrompt, func()) {
@@ -235,4 +302,22 @@ func (s *Service) SubscribePermissionPrompts(sessionID string) (<-chan []workflo
 		return ch, func() {}
 	}
 	return s.permHub.Subscribe(sessionID)
+}
+
+// ListAllPendingPermissions 返回全部会话当前待用户审批的 ACP 权限请求列表。
+func (s *Service) ListAllPendingPermissions() []workflow.PermissionPrompt {
+	if s == nil || s.permHub == nil {
+		return nil
+	}
+	return s.permHub.ListAll()
+}
+
+// SubscribeAllPermissionPrompts 订阅全部会话的待审批 ACP 权限请求变更。
+func (s *Service) SubscribeAllPermissionPrompts() (<-chan []workflow.PermissionPrompt, func()) {
+	if s == nil || s.permHub == nil {
+		ch := make(chan []workflow.PermissionPrompt)
+		close(ch)
+		return ch, func() {}
+	}
+	return s.permHub.SubscribeAll()
 }

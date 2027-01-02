@@ -58,4 +58,32 @@ func TestUpdateSessionMetaAndPinnedSort(t *testing.T) {
 	if err != nil || list2.Sessions[0].ID != s1.Session.ID {
 		t.Fatalf("pinned session must stay first: %+v err=%v", list2.Sessions, err)
 	}
+
+	// 归档置顶会话会自动取消置顶并持久化 Archived=true；取消归档可恢复可见。
+	archived := true
+	archRes, err := svc.UpdateSessionMeta(UpdateSessionMetaRequest{SessionID: s1.Session.ID, Archived: &archived})
+	if err != nil {
+		t.Fatalf("archive session: %v", err)
+	}
+	if !archRes.Session.Archived || archRes.Session.Pinned {
+		t.Fatalf("expected archived=true and pinned=false, got %+v", archRes.Session)
+	}
+	listArch, err := svc.ListSessions(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundArchived := false
+	for _, s := range listArch.Sessions {
+		if s.ID == s1.Session.ID {
+			foundArchived = s.Archived && !s.Pinned
+		}
+	}
+	if !foundArchived {
+		t.Fatalf("expected archived session metadata in ListSessions, got %+v", listArch.Sessions)
+	}
+	archived = false
+	restored, err := svc.UpdateSessionMeta(UpdateSessionMetaRequest{SessionID: s1.Session.ID, Archived: &archived})
+	if err != nil || restored.Session.Archived {
+		t.Fatalf("unarchive failed: err=%v rec=%+v", err, restored.Session)
+	}
 }

@@ -118,6 +118,42 @@ func TestComputeSessionAttentionPrecedence(t *testing.T) {
 	}
 }
 
+func TestGlobalAttentionCollectAndArchiveFilters(t *testing.T) {
+	active := &app.SessionView{
+		Session:     app.SessionRecord{ID: "s1"},
+		Tributaries: []app.TributarySummary{{ID: "t1", ConfluenceTier: "L2"}},
+	}
+	permsBy := map[string][]workflow.PermissionPrompt{
+		"s2": {{RequestID: "perm-2", SessionKey: "s2", Title: "write"}},
+	}
+	bg := map[string]string{"s3": "后台执行失败"}
+	if got := ComputeSessionAttentionGlobal("s2", active, workflow.SessionSnapshot{}, permsBy, bg, nil, nil, nil); got != AttentionNeedsInput {
+		t.Fatalf("background pending permission must light up needs_input, got %q", got)
+	}
+	if got := ComputeSessionAttentionGlobal("s3", active, workflow.SessionSnapshot{}, permsBy, bg, nil, nil, nil); got != AttentionNeedsInput {
+		t.Fatalf("background failure must light up needs_input, got %q", got)
+	}
+
+	sessions := []app.SessionSummary{
+		{ID: "s1", Repo: "r", RepoName: "demo", Title: "活跃 L2"},
+		{ID: "s2", Repo: "r", RepoName: "demo", Title: "后台审批"},
+		{ID: "s3", Repo: "r", RepoName: "demo", Title: "后台失败"},
+		{ID: "s4", Repo: "r", RepoName: "demo", Title: "已归档旧会话", Archived: true},
+	}
+	items := CollectAttentionItems(sessions, active, workflow.SessionSnapshot{}, permsBy, bg)
+	if len(items) != 3 || items[0].SessionID != "s2" || items[1].SessionID != "s1" || items[2].SessionID != "s3" {
+		t.Fatalf("unexpected attention priority order: %+v", items)
+	}
+	groups := FilterProjectSessions([]app.ProjectGroup{{Repo: "r", RepoName: "demo"}}, sessions, "", 0, nil)
+	if len(groups) != 1 || len(groups[0].Sessions) != 3 {
+		t.Fatalf("archived session must be excluded from active project tree: %+v", groups)
+	}
+	archived := FilterArchivedSessions(sessions, "旧会话")
+	if len(archived) != 1 || archived[0].ID != "s4" {
+		t.Fatalf("expected fuzzy match for archived session, got %+v", archived)
+	}
+}
+
 func TestFilterProjectSessions(t *testing.T) {
 	projects := []app.ProjectGroup{
 		{Repo: "repo-a", RepoName: "alpha"},

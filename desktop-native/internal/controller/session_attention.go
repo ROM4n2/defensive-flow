@@ -1,6 +1,9 @@
 package controller
 
 import (
+	"cmp"
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/ROM4n2/defensive-flow/internal/app"
@@ -79,7 +82,139 @@ func ComputeSessionAttention(
 	return AttentionIdle
 }
 
-// FilterProjectSessions 根据搜索词与状态筛选（0=全部，1=运行中，2=待处理）过滤项目与会话树（纯函数）。
+// AttentionItem 表示跨会话待处理队列中的单条高信号会话项。
+type AttentionItem struct {
+	SessionID string
+	Title     string
+	RepoName  string
+	Reason    string
+	Count     int
+	Priority  int // 数值越大越靠前：权限审批(3) > 待确认/L2(2) > 后台失败(1)
+}
+
+// ComputeSessionAttentionGlobal 在现有会话注意力判定基础上补齐后台会话待审批权限与失败告警。
+func ComputeSessionAttentionGlobal(
+	sessionID string,
+	activeSession *app.SessionView,
+	snap workflow.SessionSnapshot,
+	permsBySession map[string][]workflow.PermissionPrompt,
+	bgReasons map[string]string,
+	mainSending map[string]bool,
+	tribSending map[string]bool,
+	streams map[string]LaneStreamState,
+) SessionAttention {
+	if sessionID == "" {
+		return AttentionIdle
+	}
+	if len(permsBySession[sessionID]) > 0 {
+		return AttentionNeedsInput
+	}
+	if strings.TrimSpace(bgReasons[sessionID]) != "" {
+		return AttentionNeedsInput
+	}
+	return ComputeSessionAttention(sessionID, activeSession, snap, permsBySession[sessionID], mainSending, tribSending, streams)
+}
+
+// CollectAttentionItems 聚合全部需人工介入的会话（权限审批 > 待确认/L2 > 后台异常），按优先级与更新时间排序。
+func CollectAttentionItems(
+	sessions []app.SessionSummary,
+	activeSession *app.SessionView,
+	snap workflow.SessionSnapshot,
+	permsBySession map[string][]workflow.PermissionPrompt,
+	bgReasons map[string]string,
+) []AttentionItem {
+	type rankedItem struct {
+		item      AttentionItem
+		updatedAt int64
+	}
+	var ranked []rankedItem
+	for _, sess := range sessions {
+		permCount := len(permsBySession[sess.ID])
+		if sess.Archived && permCount == 0 {
+			continue
+		}
+		priority := 0
+		count := 0
+		reason := ""
+		if permCount > 0 {
+			priority = 3
+			count = permCount
+			reason = fmt.Sprintf("%d 项权限待审批", permCount)
+		} else {
+			snapActions := 0
+			if snap.SessionID == sess.ID {
+				snapActions = len(snap.PendingActions)
+			}
+			l2Count := 0
+			if activeSession != nil && activeSession.Session.ID == sess.ID {
+				for _, tr := range activeSession.Tributaries {
+					if tr.ConfluenceTier == "L2" || tr.Status == "needs_attention" || tr.Status == "error" {
+						l2Count++
+					}
+				}
+			}
+			switch {
+			case snapActions > 0 || l2Count > 0:
+				priority = 2
+				count = snapActions + l2Count
+				reason = fmt.Sprintf("%d 项待确认/异常", count)
+			case strings.TrimSpace(bgReasons[sess.ID]) != "":
+				priority = 1
+				count = 1
+				reason = strings.TrimSpace(bgReasons[sess.ID])
+			}
+		}
+		if priority == 0 {
+			continue
+		}
+		title := sess.Title
+		if title == "" {
+			title = "新对话"
+		}
+		ranked = append(ranked, rankedItem{
+			item: AttentionItem{
+				SessionID: sess.ID,
+				Title:     title,
+				RepoName:  sess.RepoName,
+				Reason:    reason,
+				Count:     count,
+				Priority:  priority,
+			},
+			updatedAt: sess.UpdatedAt.UnixNano(),
+		})
+	}
+	slices.SortFunc(ranked, func(a, b rankedItem) int {
+		if c := cmp.Compare(b.item.Priority, a.item.Priority); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(b.updatedAt, a.updatedAt); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.item.SessionID, b.item.SessionID)
+	})
+	out := make([]AttentionItem, 0, len(ranked))
+	for _, r := range ranked {
+		out = append(out, r.item)
+	}
+	return out
+}
+
+// FilterArchivedSessions 按模糊检索词过滤已归档会话（Rule 12：复用 FuzzyMatchText）。
+func FilterArchivedSessions(sessions []app.SessionSummary, query string) []app.SessionSummary {
+	q := strings.TrimSpace(query)
+	var out []app.SessionSummary
+	for _, sess := range sessions {
+		if !sess.Archived {
+			continue
+		}
+		if q == "" || FuzzyMatchText(q, sess.Title+" "+sess.RepoName+" "+sess.ProfileID) {
+			out = append(out, sess)
+		}
+	}
+	return out
+}
+
+// FilterProjectSessions 根据搜索词与状态筛选（0=全部，1=运行中，2=待处理）过滤项目与会话树（纯函数，自动排除已归档会话）。
 func FilterProjectSessions(
 	projects []app.ProjectGroup,
 	sessions []app.SessionSummary,
@@ -93,6 +228,9 @@ func FilterProjectSessions(
 	for _, g := range projects {
 		var repoSessions []app.SessionSummary
 		for _, sess := range sessions {
+			if sess.Archived {
+				continue
+			}
 			if strings.EqualFold(sess.Repo, g.Repo) {
 				repoSessions = append(repoSessions, sess)
 			}
