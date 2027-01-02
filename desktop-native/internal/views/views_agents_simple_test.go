@@ -3,7 +3,6 @@ package views
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/ROM4n2/defensive-flow/internal/app"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
@@ -92,10 +91,10 @@ func TestAgentsSimpleHeaderBadgesGroupingAndDetailsRedaction(t *testing.T) {
 	tt := ui.NewTester(sh.Render, 1280, 1400)
 	defer tt.Close()
 	tt.SetScale(1.5)
-	tt.Advance(16 * time.Millisecond)
+	// 首帧即应显示当前默认徽章与下拉初值（不依赖额外 Advance）。
 	tt.Frame()
 
-	for _, want := range []string{"Agents", "返回工作台", "已自动选择推荐 ACP", "已安装 · 首次使用验证", "兼容 CLI"} {
+	for _, want := range []string{"Agents", "返回工作台", "已自动选择推荐 ACP", "已安装 · 首次使用验证", "兼容 CLI", "当前默认", "Codex · ACP"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected text %q in simplified Agents view, got %v", want, tt.Texts())
 		}
@@ -106,12 +105,26 @@ func TestAgentsSimpleHeaderBadgesGroupingAndDetailsRedaction(t *testing.T) {
 		}
 	}
 
-	// 设为默认与测试连接按钮。
-	if err := tt.Click("设为默认:codex-cli"); err != nil {
+	// 首次通过「默认 Agent」下拉框切换应立即触发全角色保存。
+	if err := tt.Click("默认 Agent"); err != nil {
+		t.Fatalf("open default agent select failed: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Codex · CLI"); err != nil {
+		t.Fatalf("choose Codex · CLI from select failed: %v", err)
+	}
+	tt.Frame()
+	if savedRoles.Planner != "codex-cli" || savedRoles.Builder != "codex-cli" || savedRoles.Reviewer != "codex-cli" {
+		t.Fatalf("expected dropdown change to save all roles to codex-cli, got %+v", savedRoles)
+	}
+
+	// 通过卡片「设为默认」切回 codex-acp 并测试连接按钮。
+	savedRoles = workflow.RoleBindings{}
+	if err := tt.Click("设为默认:codex-acp"); err != nil {
 		t.Fatalf("click set default failed: %v", err)
 	}
-	if savedRoles.Planner != "codex-cli" || savedRoles.Builder != "codex-cli" || savedRoles.Reviewer != "codex-cli" {
-		t.Fatalf("expected all roles saved to codex-cli, got %+v", savedRoles)
+	if savedRoles.Planner != "codex-acp" || savedRoles.Builder != "codex-acp" || savedRoles.Reviewer != "codex-acp" {
+		t.Fatalf("expected all roles saved to codex-acp, got %+v", savedRoles)
 	}
 	if err := tt.Click("测试连接:codex-acp"); err != nil {
 		t.Fatalf("click test connection failed: %v", err)

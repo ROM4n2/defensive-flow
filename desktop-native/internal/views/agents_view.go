@@ -45,10 +45,11 @@ type agentsPanelState struct {
 	formManualEdit  *ui.Signal[bool]
 }
 
-func newAgentsPanelState() *agentsPanelState {
+func newAgentsPanelState(cat *app.AgentsCatalogResult) *agentsPanelState {
+	chosenID, lbl := resolveDefaultAgentSelection(cat)
 	return &agentsPanelState{
-		defaultChoice:   ui.NewSignal(""),
-		syncedDefaultID: ui.NewSignal(""),
+		defaultChoice:   ui.NewSignal(lbl),
+		syncedDefaultID: ui.NewSignal(chosenID),
 		showRoleSplit:   ui.NewSignal(false),
 		expandedDetails: ui.NewSignalFunc(map[string]bool{}, nil),
 		formOpen:        ui.NewSignal(false),
@@ -177,7 +178,7 @@ func roleOptions(entries []app.AgentEntry, role workflow.Role, includeSkip bool)
 
 func (sh *WorkbenchShell) renderAgentsView() {
 	admin := sh.state.Admin
-	panel := newAgentsPanelState()
+	panel := newAgentsPanelState(admin.AgentsCatalog.Peek())
 	sh.bindAgentsPanelEffects(panel)
 
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
