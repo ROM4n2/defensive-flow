@@ -46,10 +46,8 @@ func (sh *WorkbenchShell) renderRightInspector() {
 						s.Direction(s.Horizontal),
 						s.Gap(2),
 						s.Padding(2),
-						s.Radius(7),
+						s.Radius(8),
 						s.Background(Semantic.SubtleBg),
-						s.BorderWidth(1),
-						s.BorderColor(s.Palette.Border),
 						s.Wrap(true),
 					).Children(func() {
 						for _, tab := range visible {

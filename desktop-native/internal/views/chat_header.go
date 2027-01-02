@@ -53,9 +53,8 @@ func (sh *WorkbenchShell) renderChatHeader(sv *app.SessionView) {
 				ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text), s.MaxLines(1), s.Shrink(1), s.MinWidth(0))
 			})
 			if rt.Turns > 0 {
-				ui.Badge(fmt.Sprintf("长会话 · 第 %d 轮", rt.Turns)).Style(
-					s.FontSize(10), s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted),
-					s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.NoShrink(true),
+				ui.Text(fmt.Sprintf("长会话 · 第 %d 轮", rt.Turns)).Style(
+					s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1), s.NoShrink(true),
 				)
 			}
 			if rt.Containment != nil && rt.Containment.Mode != "" {
@@ -71,7 +70,7 @@ func (sh *WorkbenchShell) renderChatHeader(sv *app.SessionView) {
 				}
 				ui.Badge(label).Style(
 					s.FontSize(10), s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted),
-					s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.NoShrink(true),
+					s.NoShrink(true),
 				)
 			}
 		})
@@ -132,9 +131,7 @@ func (sh *WorkbenchShell) renderChatHeaderMoreMenu(sv *app.SessionView) {
 		Placement: ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4},
 	})
 	moreBtn.Label("更多操作").Tooltip("导出、外部终端、停靠位置与门禁").Style(
-		s.Padding(4, 9), s.FontSize(12), s.Radius(6),
-		s.Background(Semantic.CardBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.TextColor(s.Palette.Text), styleRowHover,
+		styleGhostBtn, s.Padding(4, 8), s.FontSize(12), s.TextColor(s.Palette.TextMuted),
 	)
 }
 
@@ -222,25 +219,22 @@ func (sh *WorkbenchShell) renderEmptyChatNotice(isMain bool, repoName, laneKey s
 			})
 			return
 		}
-		ui.Column().Style(s.Width(s.Fill), s.Padding(24, 12), s.Align(s.Center)).Children(func() {
-			ui.Column().Style(styleCard, s.MaxWidth(640), s.Width(s.Fill), s.Padding(24, 24), s.Gap(12), s.Align(s.Center)).Children(func() {
-				ui.Box().Style(s.Padding(8), s.Radius(10), s.Background(Semantic.AccentSoft), s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder)).Children(func() {
-					ui.Icon(iconAgents).Style(s.Width(18), s.Height(18), s.TextColor(Semantic.Accent))
-				})
-				ui.Text("和协调者自然聊聊「"+repoName+"」").Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
-				ui.Text("主河道保持上下文连续；需要并行实施时随时点「+ 新支流」或输入 /branch 分出隔离 Worktree。").Style(
-					s.FontSize(12), s.TextColor(s.Palette.TextMuted),
-				)
-				ui.Row().Style(s.Gap(8), s.Wrap(true), s.Justify(s.Center)).Children(func() {
-					for _, prompt := range starterPrompts {
-						p := prompt
-						ui.Button(p).OnClick(func() { sh.state.DraftMain.Set(p) }).Style(
-							s.Padding(6, 12), s.FontSize(12), s.Radius(8),
-							s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.Text),
-							s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Hover(s.Background(s.Palette.SurfaceHover)),
-						)
-					}
-				})
+		ui.Column().Style(s.Width(s.Fill), s.Padding(48, 16), s.Align(s.Center), s.Gap(14)).Children(func() {
+			ui.Box().Style(s.Padding(10), s.Radius(12), s.Background(Semantic.AccentSoft)).Children(func() {
+				ui.Icon(iconAgents).Style(s.Width(20), s.Height(20), s.TextColor(Semantic.Accent))
+			})
+			ui.Text("和协调者聊聊「"+repoName+"」").Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
+			ui.Text("主河道保持上下文连续；需要并行实施时输入 /branch 分出隔离 Worktree。").Style(
+				s.FontSize(12), s.TextColor(s.Palette.TextMuted),
+			)
+			ui.Row().Style(s.Gap(8), s.Wrap(true), s.Justify(s.Center)).Children(func() {
+				for _, prompt := range starterPrompts {
+					p := prompt
+					ui.Button(p).OnClick(func() { sh.state.DraftMain.Set(p) }).Style(
+						styleGhostBtn, s.Padding(7, 13), s.FontSize(12), s.Radius(16),
+						s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.Text),
+					)
+				}
 			})
 		})
 	})

@@ -2,6 +2,7 @@ package views
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,7 +81,7 @@ func TestM5ChatRiverComposerAndIMELightDark(t *testing.T) {
 			tt.Frame()
 
 			// Empty chat notice + expand sidebar iconButton.
-			if !tt.HasText("和协调者自然聊聊「alpha」") {
+			if !tt.HasText("和协调者聊聊「alpha」") {
 				t.Fatalf("expected empty chat notice, got %v", tt.Texts())
 			}
 			if err := tt.Click("展开左侧栏"); err != nil {
@@ -234,5 +235,37 @@ func TestM5ChatRiverComposerAndIMELightDark(t *testing.T) {
 				t.Fatalf("unexpected owned writes: %v", w)
 			}
 		})
+	}
+}
+
+func TestRiverMapHiddenWhenNoTributaries(t *testing.T) {
+	st := NewUIState()
+	st.Agents.Set(sampleAgents(t))
+	st.ActiveSession.Set(&app.SessionView{
+		Session:  app.SessionRecord{ID: "s-solo", Repo: "D:/repo/a", RepoName: "a", Title: "独行对话", ProfileID: "claude-code"},
+		Messages: []app.SessionMessage{{ID: "m1", Sender: "user", Content: "你好"}},
+	})
+	sh := NewWorkbenchShell(st, Actions{})
+	tt := ui.NewTester(sh.Render, 1280, 800)
+	defer tt.Close()
+	tt.Frame()
+	if slices.Contains(tt.Texts(), "主河道") {
+		t.Fatalf("expected river map hidden when session has zero tributaries, got %v", tt.Texts())
+	}
+
+	st.ActiveSession.Set(&app.SessionView{
+		Session:     app.SessionRecord{ID: "s-solo", Repo: "D:/repo/a", RepoName: "a", Title: "独行对话", ProfileID: "claude-code"},
+		Messages:    []app.SessionMessage{{ID: "m1", Sender: "user", Content: "你好"}},
+		Tributaries: []app.TributarySummary{{ID: "t1", Title: "并行任务", WorkerProfile: "codex-cli", Status: "running"}},
+	})
+	tt.Frame()
+	if !slices.Contains(tt.Texts(), "主河道") || !tt.HasText("并行任务") {
+		t.Fatalf("expected river map shown once tributary exists, got %v", tt.Texts())
+	}
+	if u := tt.Untracked(); len(u) != 0 {
+		t.Fatalf("unexpected untracked reads: %v", u)
+	}
+	if w := tt.OwnedWrites(); len(w) != 0 {
+		t.Fatalf("unexpected owned writes: %v", w)
 	}
 }

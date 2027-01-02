@@ -63,7 +63,7 @@ func acceptanceShortLabel(t app.TributarySummary) string {
 func (sh *WorkbenchShell) renderRiverStreamMap(tributaries []app.TributarySummary, activeLane string) {
 	ui.Row().Style(
 		s.Width(s.Fill),
-		s.Padding(7, 16),
+		s.Padding(6, 16),
 		s.Gap(8),
 		s.Align(s.Center),
 		s.Background(Semantic.HeaderBg),

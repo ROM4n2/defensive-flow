@@ -160,7 +160,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 		}
 	}
 
-	ui.Box().Style(s.Width(s.Fill), s.Padding(8, 16, 12, 16)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 20, 14, 20)).Children(func() {
 		ui.Column().OnKey(func(k ui.KeyEvent) bool {
 			// 祖先级 Tab 兜底：避免真实窗口下 textarea 未接住 Tab 时直接移走焦点。
 			if k.Key != ui.KeyTab || k.Mods != 0 {
@@ -177,12 +177,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 				return true
 			}
 			return false
-		}).Style(
-			styleComposerDock,
-			s.Width(s.Fill),
-			s.Padding(10, 12),
-			s.Gap(8),
-		).Children(func() {
+		}).Style(styleComposerDock, s.Width(s.Fill), s.MaxWidth(820), s.Padding(12, 14), s.Gap(8)).Children(func() {
 			if isMain {
 				sh.renderBranchDrawerSlot(sessionID)
 			}

@@ -56,33 +56,14 @@ func (sh *WorkbenchShell) renderProjectHomeHeader(repo string) {
 					}
 				}
 			})
-			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 				sh.renderDFSStatusBadge()
 				sh.terminalDrawerToggleButton()
-				ui.ButtonBase().
-					Label("终端").
-					Tooltip("在外部终端打开仓库").
-					OnClick(func() {
-						if sh.actions.OnOpenTerminal != nil {
-							sh.actions.OnOpenTerminal(repo)
-						}
-					}).
-					Style(
-						s.Align(s.Center),
-						s.Gap(5),
-						s.Padding(4, 10),
-						s.Radius(6),
-						s.Background(s.Palette.Surface),
-						s.BorderWidth(1),
-						s.BorderColor(s.Palette.Border),
-						s.Hover(s.Background(s.Palette.SurfaceHover)),
-						s.Pressed(s.Background(s.Palette.SurfacePressed)),
-						s.Cursor(s.CursorPointer),
-					).
-					Children(func() {
-						ui.Icon(iconTerminal).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
-						ui.Text("终端").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
-					})
+				iconButton(iconTerminal, "终端", func() {
+					if sh.actions.OnOpenTerminal != nil {
+						sh.actions.OnOpenTerminal(repo)
+					}
+				}, s.TextColor(s.Palette.TextMuted)).Tooltip("在外部终端打开仓库")
 				sh.inspectorToggleButton()
 			})
 		})
@@ -108,19 +89,16 @@ func (sh *WorkbenchShell) renderEmptyWelcome() {
 			s.Padding(24),
 		).Children(func() {
 			ui.Column().Style(
-				styleCardRaised,
 				s.Width(s.Fill),
 				s.MaxWidth(520),
-				s.Padding(28, 32),
+				s.Padding(24, 24),
 				s.Align(s.Center),
-				s.Gap(14),
+				s.Gap(16),
 			).Children(func() {
 				ui.Box().Style(
 					s.Padding(12),
-					s.Radius(12),
+					s.Radius(14),
 					s.Background(Semantic.AccentSoft),
-					s.BorderWidth(1),
-					s.BorderColor(Semantic.AccentBorder),
 				).Children(func() {
 					ui.Icon(iconFolderOpen).Style(s.Width(24), s.Height(24), s.TextColor(Semantic.Accent))
 				})
