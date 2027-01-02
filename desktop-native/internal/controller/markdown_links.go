@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // DFSFileLinkScheme 用于 Markdown 渲染层将仓库内文件引用编码为可点击的内部链接。
@@ -138,4 +139,38 @@ func DecodeDFSFileLink(dest string) (relPath string, line int, ok bool) {
 		}
 	}
 	return clean, line, true
+}
+
+// ValidateSafeExternalURL 执行严格外链白名单校验：拒绝控制字符、反斜杠与非空 UserInfo；
+// 仅放行非空 host 的 https 链接，以及 host 严格等于 localhost / 127.0.0.1 / ::1 的 http 链接。
+func ValidateSafeExternalURL(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", false
+	}
+	for _, r := range trimmed {
+		if unicode.IsControl(r) || r == '\\' {
+			return "", false
+		}
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.User != nil {
+		return "", false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return "", false
+	}
+	switch scheme {
+	case "https":
+		return u.String(), true
+	case "http":
+		if host == "localhost" || host == "127.0.0.1" || host == "::1" {
+			return u.String(), true
+		}
+		return "", false
+	default:
+		return "", false
+	}
 }

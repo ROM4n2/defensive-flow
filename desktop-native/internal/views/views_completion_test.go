@@ -45,8 +45,8 @@ func TestComposerCompletionTabEnterCursorAndScroll(t *testing.T) {
 	}
 	tt.Type("/")
 	tt.Frame()
-	// 内置有 /branch, /verify, /clear, /term (4 项)，再按 4 次 Down 选中 /compact。
-	for range 4 {
+	// 内置有 /branch, /verify, /term, /clear, /btw (5 项)，再按 5 次 Down 选中 /compact。
+	for range 5 {
 		tt.Key(0, ui.KeyDown)
 	}
 	tt.Frame()
@@ -69,8 +69,8 @@ func TestComposerCompletionTabEnterCursorAndScroll(t *testing.T) {
 	}
 	tt.Type("/")
 	tt.Frame()
-	// 按 5 次 Down 选中 /init。
-	for range 5 {
+	// 按 6 次 Down 选中 /init。
+	for range 6 {
 		tt.Key(0, ui.KeyDown)
 	}
 	tt.Frame()
@@ -90,13 +90,13 @@ func TestComposerCompletionTabEnterCursorAndScroll(t *testing.T) {
 	st.CompletionDismissed.Set(false)
 	st.CompletionIdx.Set(0)
 	tt.Frame()
-	// 4 builtin + 13 agent = 17 items，按 16 次 Down 到最后一项。
-	for range 16 {
+	// 5 builtin + 13 agent = 18 items，按 17 次 Down 到最后一项。
+	for range 17 {
 		tt.Key(0, ui.KeyDown)
 		tt.Frame()
 	}
-	if got := st.CompletionIdx.Peek(); got != 16 {
-		t.Fatalf("expected CompletionIdx=16 at last item, got %d", got)
+	if got := st.CompletionIdx.Peek(); got != 17 {
+		t.Fatalf("expected CompletionIdx=17 at last item, got %d", got)
 	}
 	tt.Key(0, ui.KeyTab)
 	tt.Frame()

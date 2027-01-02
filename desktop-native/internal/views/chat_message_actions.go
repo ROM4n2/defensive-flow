@@ -6,12 +6,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (sh *WorkbenchShell) renderMessageActionBar(sessionID, laneID string, m app.SessionMessage, isUser bool, retryPrompt string) {
+func (sh *WorkbenchShell) renderMessageActionBar(sessionID, laneID string, m app.SessionMessage, isUser bool, retryPrompt string, onSideChat ...func(app.SessionMessage)) {
 	hasCopy := m.Content != "" && sh.actions.OnCopyText != nil
 	hasEdit := isUser && m.Content != ""
 	hasFork := laneID == "main" && sessionID != "" && m.ID != "" && sh.actions.OnForkSession != nil
 	hasRetry := !isUser && (m.Status == "error" || m.Status == "cancelled") && retryPrompt != "" && sh.actions.OnRetryMessage != nil
-	if !hasCopy && !hasEdit && !hasFork && !hasRetry {
+	hasSideChat := m.Content != "" && len(onSideChat) > 0 && onSideChat[0] != nil
+	if !hasCopy && !hasEdit && !hasFork && !hasRetry && !hasSideChat {
 		return
 	}
 
@@ -57,6 +58,20 @@ func (sh *WorkbenchShell) renderMessageActionBar(sessionID, laneID string, m app
 				Children(func() {
 					ui.Icon(iconGitBranch).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted))
 					ui.Text("分叉").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+				})
+		}
+		if hasSideChat {
+			askSide := onSideChat[0]
+			ui.ButtonBase().
+				Label("旁聊:"+m.ID).
+				Tooltip("引用此消息到右侧只读旁聊").
+				OnClick(func() {
+					askSide(m)
+				}).
+				Style(styleRowHover, s.Padding(2, 6), s.Gap(3), s.Align(s.Center), s.Radius(5), s.Cursor(s.CursorPointer)).
+				Children(func() {
+					ui.Icon(iconCommand).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted))
+					ui.Text("旁聊").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
 				})
 		}
 		if hasRetry {

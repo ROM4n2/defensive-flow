@@ -58,6 +58,7 @@ var (
 		{ID: "verify", Label: "/verify", Description: "在当前支流运行验证命令", Command: "/verify", Source: "builtin"},
 		{ID: "term", Label: "/term", Description: "在底部终端以可人工接管模式运行交互命令（例：/term gh auth status）", Command: "/term", InputHint: "<command>", Source: "builtin"},
 		{ID: "clear", Label: "/clear", Description: "清空当前输入框", Command: "/clear", Source: "builtin"},
+		{ID: "btw", Label: "/btw", Description: "在右侧只读旁聊中追问（不污染主会话）", Command: "/btw", InputHint: "<问题>", Source: "builtin"},
 	}
 )
 
@@ -147,9 +148,26 @@ func ResolveCompletionWithFiles(mode, draft string, tributaries []app.TributaryS
 	return &CompletionMenu{Kind: CompletionMention, Items: items}
 }
 
-// ApplySlashCompletion 处理斜杠补全选中项：无参内置命令返回 isBuiltin=true，带参 /term 与 Agent 原生命令替换末尾查询词。
+// ParseSideChatSlashCommand 识别 /btw 与别名 /side 指令，返回可选的旁聊问题文本。
+func ParseSideChatSlashCommand(input string) (question string, ok bool) {
+	trimmed := strings.TrimSpace(input)
+	for _, cmd := range []string{"/btw", "/side"} {
+		if trimmed == cmd {
+			return "", true
+		}
+		if strings.HasPrefix(trimmed, cmd) {
+			rest := trimmed[len(cmd):]
+			if rest != "" && (rest[0] == ' ' || rest[0] == '\t' || rest[0] == '\n' || rest[0] == '\r') {
+				return strings.TrimSpace(rest), true
+			}
+		}
+	}
+	return "", false
+}
+
+// ApplySlashCompletion 处理斜杠补全选中项：无参内置命令返回 isBuiltin=true，带参 /btw、/term 与 Agent 原生命令替换末尾查询词。
 func ApplySlashCompletion(draft string, item CompletionItem) (nextDraft string, isBuiltin bool) {
-	if item.ID != "term" && (item.Source == "builtin" || (item.Source == "" && item.Command != "")) {
+	if item.ID != "term" && item.ID != "btw" && item.ID != "side" && (item.Source == "builtin" || (item.Source == "" && item.Command != "")) {
 		return "", true
 	}
 	cmd := item.Command
