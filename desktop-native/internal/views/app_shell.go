@@ -9,8 +9,9 @@ import (
 
 // WorkbenchShell 组装 Wave M1 原生工作台顶层分栏、错误/状态条与窗口关闭确认弹窗。
 type WorkbenchShell struct {
-	state   *UIState
-	actions Actions
+	state        *UIState
+	actions      Actions
+	permExpanded *ui.Signal[map[string]bool]
 }
 
 // NewWorkbenchShell 创建顶层工作台视图壳。
@@ -18,7 +19,11 @@ func NewWorkbenchShell(state *UIState, actions Actions) *WorkbenchShell {
 	if state == nil {
 		state = NewUIState()
 	}
-	return &WorkbenchShell{state: state, actions: actions}
+	return &WorkbenchShell{
+		state:        state,
+		actions:      actions,
+		permExpanded: ui.NewSignalFunc(map[string]bool{}, nil),
+	}
 }
 
 // State 返回视图共享信号状态。

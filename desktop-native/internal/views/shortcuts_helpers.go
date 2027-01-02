@@ -52,10 +52,5 @@ func preferredAllowOptionID(p workflow.PermissionPrompt) string {
 			return opt.ID
 		}
 	}
-	for _, opt := range p.Options {
-		if opt.Kind != "reject_once" && opt.Kind != "reject_always" {
-			return opt.ID
-		}
-	}
 	return ""
 }
