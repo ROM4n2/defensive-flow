@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-func (sh *WorkbenchShell) renderDiffFilterBar(entries []diffEntry) {
+func (sh *WorkbenchShell) renderDiffFilterBar(entries []diffEntry, viewedCount int) {
 	insp := sh.state.Inspector
 	paths := make([]string, len(entries))
 	for i, e := range entries {
@@ -40,6 +40,22 @@ func (sh *WorkbenchShell) renderDiffFilterBar(entries []diffEntry) {
 				}, s.Padding(2), s.TextColor(s.Palette.TextMuted))
 			}
 		})
+		if len(entries) > 0 {
+			badgeBg, badgeFg := Semantic.SubtleBg, s.Palette.TextMuted
+			if viewedCount == len(entries) {
+				badgeBg, badgeFg = Semantic.SuccessSoft, Semantic.Success
+			}
+			ui.Badge(fmt.Sprintf("已审阅 %d / %d", viewedCount, len(entries))).Style(
+				s.Background(badgeBg), s.TextColor(badgeFg),
+				s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.NoShrink(true),
+			)
+		}
+		if viewedCount > 0 && sh.state.GitOps != nil {
+			ui.Button("清除已审阅").
+				Label("清除已审阅标记").
+				OnClick(func() { sh.state.GitOps.ViewedDiffHashes.Set(map[string]string{}) }).
+				Style(s.Padding(3, 8), s.FontSize(11), s.Radius(6))
+		}
 		ui.Button("全部展开").
 			Label("全部展开差异").
 			OnClick(func() { setAllClosed(false) }).
@@ -61,7 +77,17 @@ func (sh *WorkbenchShell) renderDiffFilteredList(
 	discarding string,
 ) {
 	query := strings.TrimSpace(sh.state.Inspector.DiffFilterQuery.Get())
-	sh.renderDiffFilterBar(entries)
+	viewedHashes := map[string]string{}
+	if sh.state.GitOps != nil {
+		viewedHashes = sh.state.GitOps.ViewedDiffHashes.Get()
+	}
+	viewedCount := 0
+	for _, ent := range entries {
+		if h := diffPatchHash(patchMap[ent.Path]); h != "" && viewedHashes[ent.Path] == h {
+			viewedCount++
+		}
+	}
+	sh.renderDiffFilterBar(entries, viewedCount)
 
 	var filtered []diffEntry
 	for _, ent := range entries {

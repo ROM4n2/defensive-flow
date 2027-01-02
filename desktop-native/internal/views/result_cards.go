@@ -83,6 +83,29 @@ func (sh *WorkbenchShell) renderWorkerResultCard(tribID string, card app.WorkerD
 				}).Style(s.Padding(3, 8), s.FontSize(11), s.Radius(6))
 			}
 			if card.CommitSHA != "" {
+				ui.Button("从此提交分叉").
+					Label("分叉提交:"+shortSHA).
+					Tooltip("基于此历史提交在隔离 Worktree 开启新支流（零破坏性回退）").
+					OnClick(func() {
+						sh.state.BranchBaseSHA.Set(card.CommitSHA)
+						if sh.state.BranchTitle.Peek() == "" {
+							sh.state.BranchTitle.Set("分叉 @ " + shortSHA)
+						}
+						sh.selectLane("main")
+						sh.state.ShowBranchDrawer.Set(true)
+					}).Style(styleSoftAccentBtn, s.Padding(3, 8), s.FontSize(11))
+				if tribID != "" && sh.actions.OnCompareCommits != nil {
+					if sv := sh.state.ActiveSession.Peek(); sv != nil {
+						if ts := findTributarySummary(sv.Tributaries, tribID); ts != nil && ts.LatestCommitSHA != "" && ts.LatestCommitSHA != card.CommitSHA {
+							latestSHA := ts.LatestCommitSHA
+							ui.Button("对比最新").
+								Label("对比最新:"+shortSHA).
+								OnClick(func() {
+									sh.actions.OnCompareCommits(card.CommitSHA, latestSHA)
+								}).Style(s.Padding(3, 8), s.FontSize(11), s.Radius(6))
+						}
+					}
+				}
 				ui.Button("复制合并命令").OnClick(func() {
 					if sh.actions.OnCopyText != nil {
 						sh.actions.OnCopyText("git merge --ff-only "+card.CommitSHA, "已复制本地合并命令（绝不自动合并）")

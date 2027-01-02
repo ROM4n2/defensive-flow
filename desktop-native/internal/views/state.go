@@ -25,8 +25,9 @@ type Actions struct {
 	OnSendMain        func(message, overrideProfile string)
 	OnCancelMain      func()
 	OnRunVerify       func()
-	OnStartTributary  func(title, brief, workerProfile string)
-	OnSelectLane      func(laneID string)
+	OnStartTributary        func(title, brief, workerProfile string)
+	OnStartTributaryFromSHA func(baseSHA, title, brief, workerProfile string)
+	OnSelectLane            func(laneID string)
 	OnSendTrib        func(tribID, message string)
 	OnCancelTrib      func(tribID string)
 	OnVerifyTrib      func(tribID string)
@@ -88,6 +89,7 @@ type UIState struct {
 	ShowBranchDrawer    *ui.Signal[bool]
 	BranchTitle         *ui.Signal[string]
 	BranchBrief         *ui.Signal[string]
+	BranchBaseSHA       *ui.Signal[string]
 	BranchLaunching     *ui.Signal[bool]
 	MainSending         *ui.Signal[map[string]bool]
 	OptimisticMain      *ui.Signal[map[string]string]
@@ -156,6 +158,7 @@ func NewUIState() *UIState {
 		ShowBranchDrawer:    ui.NewSignal(false),
 		BranchTitle:         ui.NewSignal(""),
 		BranchBrief:         ui.NewSignal(""),
+		BranchBaseSHA:       ui.NewSignal(""),
 		BranchLaunching:     ui.NewSignal(false),
 		MainSending:         ui.NewSignalFunc(map[string]bool{}, nil),
 		OptimisticMain:      ui.NewSignalFunc(map[string]string{}, nil),

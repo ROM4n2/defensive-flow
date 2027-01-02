@@ -22,6 +22,18 @@ func (w *runtimeWiring) gitOpsActions() views.GitOpsActions {
 				return w.ctrl.UnstageWorkingTreeFile(app.WorkingTreeFileActionRequest{Repo: repo, Path: path})
 			})
 		},
+		OnApplyDiffHunk: func(path, patch, mode string) {
+			w.applyDiffHunkAsync(path, patch, mode)
+		},
+		OnRefreshPR: func() {
+			w.refreshPRStatusAsync()
+		},
+		OnOpenPRURL: func(rawURL string) {
+			w.openSafePRURL(rawURL)
+		},
+		OnCopyPRDraft: func() {
+			w.copyPRDraftAsync()
+		},
 		OnStageAll: func() {
 			w.runWorkingTreeGitOp("全部暂存", func(repo string) (app.WorkingTreeDiffResult, error) {
 				return w.ctrl.StageAllWorkingTree(repo)

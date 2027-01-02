@@ -156,11 +156,11 @@ func (w *runtimeWiring) openEmbeddedTerminal(dir, label string) {
 			})
 		},
 		OnOpenLink: func(link string) bool {
-			rel, ok := resolveTerminalLinkRepoPath(link, targetDir, w.activeRepo())
+			rel, line, ok := resolveTerminalLinkRepoPathWithLine(link, targetDir, w.activeRepo())
 			if !ok {
 				return false
 			}
-			w.post(func() { w.openRepoFileFromGraph(rel) })
+			w.post(func() { w.openRepoFileAtLine(rel, line) })
 			return true
 		},
 		OnToggleDrawer: func() {

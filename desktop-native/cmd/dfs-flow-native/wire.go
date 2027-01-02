@@ -91,11 +91,16 @@ type runtimeWiring struct {
 	navRT                 navRuntime
 	sessionSearchRT       sessionSearchRuntime
 	saveFileFn            func(title, defaultName string) (string, error)
+	openExternalURLFn     func(safeURL string)
+	pendingLineMu         sync.Mutex
+	pendingLineKey        string
+	pendingLineNum        int
 	quota                 *quotaRuntime
 	sideChat              *SideChatWiringBundle
 }
 
 func (w *runtimeWiring) resetInspectorForRepo(repo string) {
+	w.resetReviewAndPRForRepo()
 	w.graphSeq.Add(1)
 	w.wtDiffSeq.Add(1)
 	w.compareDiffSeq.Add(1)
