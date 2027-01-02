@@ -21,6 +21,7 @@
 | 为什么不做 ORCA 式 Hook 交接、看板打地鼠或 Node-Graph | [03-multi-agent-workbenches.md](03-multi-agent-workbenches.md) | 侵入式 Hook/Skill 污染注意力；看板/多终端造成 $O(N)$ 打地鼠疲劳；Node-Graph 随规模退化 |
 | 核心模型：形态甲布局、主河道、并行支流、静默 Verifier、L0/L1/L2 分级汇流 | [04-river-flow-model.md](04-river-flow-model.md) | 三栏形态甲 + 河道地图条 + 潜入支流；非阻塞并行；后台静默验证；L2 同步上浮阻断与长期改进建议 |
 | 协调者只读隔离、AGY/OpenCode/Codex 能力实测、会话级 MCP 派工、Diff 审阅面板 | [05-containment-mcp-and-diff-review.md](05-containment-mcp-and-diff-review.md) | 实测 `opencode`/`agy`/`codex-cli`；五层纵深只读防线；`127.0.0.1:0` 会话级 HTTP MCP；Working-Tree-First Diff |
+| `dsh`/`Pi` 薄 Harness、插件化边界、Alma 扩展取舍与设置去极客化（2027-01-02） | [18-thin-harness-plugins-and-settings-ux.md](18-thin-harness-plugins-and-settings-ux.md) | **厚底盘 + 薄编排 + 窄插槽**：拒 JS 宿主与 26 开关墙；核查 `dsh` PM-0001/0002/0004 与 `LifecycleHook` 空转；沉淀设置 3 Tab 去极客化与 Agents 一行粘贴接入 P0/P1 蓝图 |
 
 ### 3. 原生桌面底座与高频工作台能力
 
@@ -54,7 +55,7 @@
 ## 已调研对象索引
 
 - **单 Agent 标杆（Tier B）**：Codex App & CLI、Claude Code Desktop、Google Antigravity、Zed Agent Panel、Cursor
-- **开源运行时与控制面（Tier A/B）**：`badlogic/pi-mono`（Pi）、`pingdotgg/t3code`（T3 Code）、`gastownhall/gascity`（MIT）、`coder/acp-go-sdk v0.20.0`（仓内 `go.mod`，Tier A）、`opencode 1.19.6 acp --pure`、`agy.exe 1.6.1 acp`、`codex-cli 0.179.0`、`agentclientprotocol/claude-agent-acp`、`agentclientprotocol/codex-acp`
+- **开源运行时与控制面（Tier A/B）**：`deepseek-ai/deepseek-harness`（`dsh`，Cordis 微内核，MIT）、`earendil-works/pi`（原 `badlogic/pi-mono`，MIT）、`anomalyco/opencode`（原 `sst/opencode`，MIT）、`charmbracelet/crush`（**FSL-1.1-MIT，禁拷贝源码**）、`aaif-goose/goose`（原 `block/goose`，Apache-2.0）、`pingdotgg/t3code`（T3 Code，MIT）、`gastownhall/gascity`（MIT）、`coder/acp-go-sdk v0.20.0`（仓内 `go.mod`，Tier A）、`opencode 1.19.6 acp --pure`、`agy.exe 1.6.1 acp`、`codex-cli 0.179.0`、`agentclientprotocol/claude-agent-acp`、`agentclientprotocol/codex-acp`
 - **多 Worktree 并行工作台（Tier B）**：ORCA、Vibe Kanban、Superset（Paradev）、Conductor
 - **前端/流式渲染参考（Tier A/B）**：Vercel `Streamdown`（MIT）、`assistant-ui`（MIT）、`@git-diff-view/react@0.1.8`（MIT，Wails 期参考已退场）
 - **Issue #21 演进路线 Go OSS 核查（Tier A，`2026-12-22`）**：`github.com/bmatcuk/doublestar/v4@v4.10.7`（MIT）、`github.com/gofrs/flock@v0.13.2`（BSD-3-Clause）、`github.com/charmbracelet/x/conpty@v0.2.0`（MIT，备选；MyGo `plugins/terminal` 已优先覆盖）
