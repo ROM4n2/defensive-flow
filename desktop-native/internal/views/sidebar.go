@@ -169,7 +169,7 @@ func (sh *WorkbenchShell) renderSidebar() {
 			})
 		})
 
-		// [slot] quota capsule
+		sh.renderQuotaCapsule(sh.state.Quota, sh.actions.QuotaActions)
 		// 底部设置入口与外观主题快捷切换。
 		ui.Row().Style(
 			s.Width(s.Fill),

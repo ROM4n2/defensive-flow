@@ -34,6 +34,9 @@ func (w *runtimeWiring) applySettingsCallback(ws app.WorkbenchSettings) {
 		}
 		return
 	}
+	if w.quota != nil {
+		w.quota.SyncSettings(ws)
+	}
 	w.st.SyncSettings(ws)
 	w.syncSidebarExternalSessions()
 	w.syncVoiceAvailability()
@@ -98,6 +101,9 @@ func (w *runtimeWiring) saveSettings(req app.UpdateSettingsRequest) {
 			if err != nil {
 				w.st.SyncThemeMode(persistedThemeMode(w.st))
 				return
+			}
+			if w.quota != nil {
+				w.quota.SyncSettings(ws)
 			}
 			w.st.SyncSettings(ws)
 			w.syncSidebarExternalSessions()

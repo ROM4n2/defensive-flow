@@ -74,6 +74,7 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 		}
 		admin.SettingsOpen.Set(false)
 		syncSettingsDraftFromPersisted(admin)
+		sh.state.Quota.ResetDraftFromPersisted(admin.Settings.Peek())
 	}
 
 	ui.Dialog(admin.SettingsOpen, func(panel ui.Element) {
@@ -175,6 +176,7 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 				sh.renderDiagLogSection()
 				sh.renderExternalMCPSettingsSection()
 				sh.renderSpeechSettingsSection()
+				sh.renderQuotaSettingsSection(sh.state.Quota)
 			})
 		})
 
@@ -200,7 +202,7 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 				}
 				speechCfg := admin.Speech.BuildConfig()
 				if sh.actions.OnSaveSettings != nil {
-					sh.actions.OnSaveSettings(app.UpdateSettingsRequest{
+					req := app.UpdateSettingsRequest{
 						BranchDispatchMode:       &dispatchMode,
 						ThemeMode:                &themeMode,
 						ExperimentalMainReadOnly: &mainRO,
@@ -208,7 +210,9 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 						SidebarExternalSessions:  &sidebarExternal,
 						ExternalMCPServers:       &extMCPs,
 						Speech:                   &speechCfg,
-					})
+					}
+					sh.state.Quota.ApplySettingsPatch(&req)
+					sh.actions.OnSaveSettings(req)
 				}
 			}).Style(stylePrimaryBtn, s.Padding(6, 16), s.FontSize(12))
 		})
@@ -222,6 +226,7 @@ func (sh *WorkbenchShell) renderSettingsModal() {
 		}
 		if (open && !prev) || (!open && prev) {
 			syncSettingsDraftFromPersisted(admin)
+			sh.state.Quota.ResetDraftFromPersisted(admin.Settings.Peek())
 		}
 	})
 }

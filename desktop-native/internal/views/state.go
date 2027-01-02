@@ -49,6 +49,9 @@ type Actions struct {
 	ComposerMediaActions
 	NavigationActions
 	GitOpsActions
+	QuotaActions
+	SideChatActions
+	OnAskSideChat func(app.SessionMessage)
 }
 
 // UIState 集中持有 Wave M1/M2 原生桌面视图的全部响应式信号与滚动/Markdown 状态。
@@ -102,19 +105,23 @@ type UIState struct {
 	proposalSigMu sync.Mutex
 	proposalSigs  map[string]*ui.Signal[string]
 
-	MDOptions  markdown.Options
-	ChatScroll *ui.ScrollState
-	Inspector  *InspectorState
-	Delivery   *DeliveryState
-	Admin      *AdminState
-	Controls    *ControlsState
-	ChatFlow    *ChatFlowState
-	DFS         *DFSState
-	ReviewQueue *ReviewQueueState
-	Terminal    *TerminalState
-	Media       *ComposerMediaState
-	Nav         *NavigationState
-	GitOps      *GitOpsState
+	MDOptions     markdown.Options
+	ChatMDOptions markdown.Options
+	ChatScroll    *ui.ScrollState
+	Inspector     *InspectorState
+	Delivery      *DeliveryState
+	Admin         *AdminState
+	Controls      *ControlsState
+	ChatFlow      *ChatFlowState
+	DFS           *DFSState
+	ReviewQueue   *ReviewQueueState
+	Terminal      *TerminalState
+	Media         *ComposerMediaState
+	Nav           *NavigationState
+	GitOps        *GitOpsState
+	Quota         *QuotaState
+	SideChat      *SideChatState
+	Artifacts     *ArtifactPreviewState
 }
 
 // NewUIState 创建初始化完备的 UIState 实例。
@@ -168,18 +175,22 @@ func NewUIState() *UIState {
 			Tributaries:    []workflow.TributarySnapshot{},
 			PendingActions: []workflow.PendingAction{},
 		}, nil),
-		ChatScroll: ui.NewScrollState(),
-		Inspector:  NewInspectorState(),
-		Delivery:   NewDeliveryState(),
-		Admin:      NewAdminState(),
-		Controls:    NewControlsState(),
-		ChatFlow:    NewChatFlowState(),
-		DFS:         NewDFSState(),
-		ReviewQueue: NewReviewQueueState(),
-		Terminal:    NewTerminalState(),
-		Media:       NewComposerMediaState(),
-		Nav:         NewNavigationState(),
-		GitOps:      NewGitOpsState(),
+		ChatMDOptions: markdown.Options{PreserveLineBreaks: true},
+		ChatScroll:    ui.NewScrollState(),
+		Inspector:     NewInspectorState(),
+		Delivery:      NewDeliveryState(),
+		Admin:         NewAdminState(),
+		Controls:      NewControlsState(),
+		ChatFlow:      NewChatFlowState(),
+		DFS:           NewDFSState(),
+		ReviewQueue:   NewReviewQueueState(),
+		Terminal:      NewTerminalState(),
+		Media:         NewComposerMediaState(),
+		Nav:           NewNavigationState(),
+		GitOps:        NewGitOpsState(),
+		Quota:         NewQuotaState(),
+		SideChat:      NewSideChatState(),
+		Artifacts:     NewArtifactPreviewState(),
 	}
 }
 
@@ -295,5 +306,8 @@ func (u *UIState) SyncSettings(ws app.WorkbenchSettings) {
 		favs := make([]string, len(ws.FavoriteModels))
 		copy(favs, ws.FavoriteModels)
 		u.Controls.FavoriteModels.Set(favs)
+	}
+	if u.Quota != nil {
+		u.Quota.SyncSettings(ws)
 	}
 }

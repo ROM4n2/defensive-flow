@@ -27,6 +27,7 @@ func workbenchShortcutsList() []shortcutEntry {
 		{Category: "对话与编辑", Label: "中止流式回复 / 关闭搜索条", KeyText: ui.ShortcutText(0, ui.KeyEscape)},
 		{Category: "布局与面板", Label: "切换左侧项目栏", KeyText: ui.ShortcutText(ui.Cmd, ui.KeyB)},
 		{Category: "布局与面板", Label: "切换右侧检查器", KeyText: ui.ShortcutText(ui.Cmd, ui.KeyBackslash)},
+		{Category: "布局与面板", Label: "切换只读旁聊（AltGr 键盘可用 /btw）", KeyText: ui.ShortcutText(ui.Cmd|ui.Alt, ui.KeyS)},
 		{Category: "布局与面板", Label: "切换底部内置终端", KeyText: ui.ShortcutText(ui.Cmd, ui.KeyBackquote)},
 		{Category: "布局与面板", Label: "放大 / 缩小 / 重置字号", KeyText: ui.ShortcutText(ui.Cmd, ui.KeyEqual) + " / " + ui.ShortcutText(ui.Cmd, ui.KeyMinus) + " / " + ui.ShortcutText(ui.Cmd, ui.Key0)},
 		{Category: "布局与面板", Label: "打开快捷键速查表", KeyText: ui.ShortcutText(ui.Cmd, ui.KeySlash)},

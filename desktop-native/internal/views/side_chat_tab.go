@@ -209,10 +209,10 @@ func renderSideChatMessage(sessionID string, st *SideChatState, m app.SideChatMe
 					s.BorderColor(Semantic.WarningBorder),
 				)
 			}
-			if !isUser && m.Content != "" && actions.OnCopyText != nil {
+			if !isUser && m.Content != "" && actions.OnCopySideText != nil {
 				ui.Button("复制").
 					Label("复制旁聊回复:"+m.ID).
-					OnClick(func() { actions.OnCopyText(m.Content, "已复制旁聊回复") }).
+					OnClick(func() { actions.OnCopySideText(m.Content, "已复制旁聊回复") }).
 					Style(s.Padding(2, 6), s.FontSize(10), s.Radius(5), styleRowHover)
 			}
 			if !isUser && m.Status == "completed" && strings.TrimSpace(m.Content) != "" && actions.OnBringBack != nil {

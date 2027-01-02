@@ -158,6 +158,8 @@ type Backend interface {
 	SpeechBackend
 	DFSToolchainBackend
 	InteractiveTerminalBackend
+	QuotaBackend
+	SideChatBackend
 }
 
 var _ Backend = (*app.Service)(nil)

@@ -91,6 +91,8 @@ type runtimeWiring struct {
 	navRT                 navRuntime
 	sessionSearchRT       sessionSearchRuntime
 	saveFileFn            func(title, defaultName string) (string, error)
+	quota                 *quotaRuntime
+	sideChat              *SideChatWiringBundle
 }
 
 func (w *runtimeWiring) resetInspectorForRepo(repo string) {
@@ -127,6 +129,7 @@ func newRuntimeWiring(st *views.UIState, guard *closeGuard, initialPost func(fun
 		w.postFn.Store(&fn)
 	}
 	w.initMarkdownOptions()
+	w.quota = newQuotaRuntime(w, st.Quota)
 	return w
 }
 
@@ -247,6 +250,9 @@ func (w *runtimeWiring) close() {
 		w.closeAllTerminals()
 		if w.notifier != nil {
 			w.notifier.CloseAll()
+		}
+		if w.sideChat != nil && w.sideChat.Controller != nil {
+			w.sideChat.Controller.Close()
 		}
 		if w.ctrl != nil {
 			w.ctrl.Close()

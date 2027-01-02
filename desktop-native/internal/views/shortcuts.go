@@ -58,6 +58,21 @@ func (sh *WorkbenchShell) registerGlobalShortcuts() {
 		insp.Collapsed.Set(next)
 	})
 
+	// Ctrl+Alt+S：切换右侧检查器的只读旁聊标签（非美式 Windows 键盘 AltGr 等同 Ctrl+Alt，可改用 /btw 或按钮入口）。
+	ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyS, func() {
+		if sh.hasBlockingModalOpen() {
+			return
+		}
+		insp := sh.state.Inspector
+		if !insp.Collapsed.Peek() && insp.TabID() == InspectorTabSideChat {
+			insp.Maximized.Set(false)
+			insp.Collapsed.Set(true)
+			return
+		}
+		insp.SetTabID(InspectorTabSideChat)
+		insp.Collapsed.Set(false)
+	})
+
 	// Ctrl+`：切换底部内置终端抽屉。
 	ui.Shortcut(ui.Cmd, ui.KeyBackquote, func() {
 		if sh.hasBlockingModalOpen() {
