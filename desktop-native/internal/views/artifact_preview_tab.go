@@ -100,7 +100,7 @@ func RenderArtifactPreviewTab(st *ArtifactPreviewState, onCopy func(text, label 
 					markdown.View(active.Content, &st.PreviewMDOptions)
 				})
 			case controller.ArtifactKindMermaid:
-				renderMermaidFallbackPreview(st, active)
+				renderMermaidArtifactPreview(st, active)
 			default:
 				renderCodeArtifactPreview(st, active)
 			}
@@ -108,32 +108,69 @@ func RenderArtifactPreviewTab(st *ArtifactPreviewState, onCopy func(text, label 
 	})
 }
 
-func renderMermaidFallbackPreview(st *ArtifactPreviewState, item controller.PreviewArtifact) {
+func renderMermaidArtifactPreview(st *ArtifactPreviewState, item controller.PreviewArtifact) {
+	mode := ui.NewSignal(0) // 0=图形, 1=源码
+	zoom := ui.NewSignal[float32](1.0)
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(6), s.Background(Semantic.SubtleBg), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
-			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				ui.Badge("图类型 · " + item.MermaidType).Style(
-					s.Background(Semantic.AccentSoft),
-					s.TextColor(Semantic.Accent),
-					s.BorderWidth(1),
-					s.BorderColor(Semantic.AccentBorder),
-				)
-				ui.Badge(fmt.Sprintf("节点(约) %d", item.MermaidNodes)).Style(
-					s.Background(Semantic.CardBg),
-					s.TextColor(s.Palette.Text),
-					s.BorderWidth(1),
-					s.BorderColor(s.Palette.Border),
-				)
-				ui.Badge(fmt.Sprintf("边(约) %d", item.MermaidEdges)).Style(
-					s.Background(Semantic.CardBg),
-					s.TextColor(s.Palette.Text),
-					s.BorderWidth(1),
-					s.BorderColor(s.Palette.Border),
-				)
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
+					ui.Badge("图类型 · " + item.MermaidType).Style(
+						s.Background(Semantic.AccentSoft),
+						s.TextColor(Semantic.Accent),
+						s.BorderWidth(1),
+						s.BorderColor(Semantic.AccentBorder),
+					)
+					ui.Badge(fmt.Sprintf("节点(约) %d", item.MermaidNodes)).Style(
+						s.Background(Semantic.CardBg),
+						s.TextColor(s.Palette.Text),
+						s.BorderWidth(1),
+						s.BorderColor(s.Palette.Border),
+					)
+					ui.Badge(fmt.Sprintf("边(约) %d", item.MermaidEdges)).Style(
+						s.Background(Semantic.CardBg),
+						s.TextColor(s.Palette.Text),
+						s.BorderWidth(1),
+						s.BorderColor(s.Palette.Border),
+					)
+				})
+				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					ui.Segmented(mode, "图形", "源码").Label("Mermaid 预览模式")
+					ui.Dynamic(func() {
+						if mode.Get() != 0 {
+							return
+						}
+						cur := zoom.Get()
+						ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+							ui.Button("-").Label("缩小 Mermaid 图").OnClick(func() {
+								zoom.Set(max(float32(0.5), zoom.Peek()-0.25))
+							}).Style(s.Padding(2, 6), s.FontSize(11), s.Radius(5))
+							ui.Button(fmt.Sprintf("%d%%", int(cur*100+0.5))).Label("重置 Mermaid 缩放").OnClick(func() {
+								zoom.Set(1.0)
+							}).Style(s.Padding(2, 6), s.FontSize(11), s.Radius(5))
+							ui.Button("+").Label("放大 Mermaid 图").OnClick(func() {
+								zoom.Set(min(float32(2.0), zoom.Peek()+0.25))
+							}).Style(s.Padding(2, 6), s.FontSize(11), s.Radius(5))
+						})
+					})
+				})
 			})
-			ui.Text("当前原生工作台未内置 Mermaid 图形渲染器，仅展示只读源码与结构统计。").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		})
-		editor.View(st.EditorFor(item)).Style(s.Grow(1), s.Width(s.Fill))
+		ui.Dynamic(func() {
+			if mode.Get() == 1 {
+				editor.View(st.EditorFor(item)).Style(s.Grow(1), s.Width(s.Fill))
+				return
+			}
+			scale := zoom.Get()
+			if ok, errMsg := RenderMermaidSVGCard(item.Content, scale); !ok {
+				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Background(Semantic.WarningSoft), s.BorderWidth(0, 0, 1, 0), s.BorderColor(Semantic.WarningBorder)).Children(func() {
+						ui.Text("Mermaid 渲染失败，已回退只读源码："+errMsg).Style(s.FontSize(11), s.TextColor(Semantic.WarningText))
+					})
+					editor.View(st.EditorFor(item)).Style(s.Grow(1), s.Width(s.Fill))
+				})
+			}
+		})
 	})
 }
 

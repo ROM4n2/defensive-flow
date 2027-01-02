@@ -34,7 +34,7 @@
 | Alma 对标 Wave D：Git 分支/Stash、Worktree 清理、跨会话搜索与压缩卡片（2026-12-31） | [14-workbench-git-worktree-search-benchmark.md](14-workbench-git-worktree-search-benchmark.md) | **0 新增依赖**：拒绝 `go-git`/`bleve`；借鉴 Alma 分支 find-or-create、Worktree 结构化拒绝码、可取消异步检索与内联压缩状态卡片 |
 | ACP 分叉/挂载、外部 MCP 透传与 Steer/暂存/缩放/大纲/AUMID 打磨（2026-12-31） | [15-acp-fork-mcp-steer-polish-benchmark.md](15-acp-fork-mcp-steer-polish-benchmark.md) | **0 新增依赖**：复用 `acp-go-sdk` `ListSessions`/`UnstableForkSession` 与基线 `stdio` MCP 透传、只读 `gh` 查重、`#27` 安全 `Steer`、草稿暂存、`TextScale` 缩放、自然日分隔/大纲及 Windows AUMID |
 | L2 外部近期会话发现与接力：同行实现与依赖调研（2027-01-01） | [16-external-session-discovery-benchmark.md](16-external-session-discovery-benchmark.md) | **0 新增依赖**：对标 `yetone/alma` 拒绝 `llmkit`/`tail-claude`/`modernc.org/sqlite`；规避 64KB 超长行中断、Windows `\\?\` 前缀、Claude `sessions-index.json` 失步与 ACP `session/load` 静默回退 |
-| 对标 Alma：UI 减法、终端停靠位、额度胶囊、BTW 只读旁聊与轻量产物预览（2027-01-02） | [17-alma-workbench-quota-btw-panel-polish.md](17-alma-workbench-quota-btw-panel-polish.md) | **0 新增依赖 / 0 补丁**：MyGo `terminal.View` 重挂保活 ConPTY/VT；`SegmentedBase` 折行防 320px 重叠；Codex 尾扫避 64KB/空窗口、`agy usage` 5.73s 写盘副作用须开关控制；BTW `<sid>:btw` 严守只读；`OnLink` 前置白名单拦截 `ui.SafeToOpen` |
+| 对标 Alma：UI 减法、终端停靠位、额度胶囊、BTW 只读旁聊与轻量产物预览（2027-01-02） | [17-alma-workbench-quota-btw-panel-polish.md](17-alma-workbench-quota-btw-panel-polish.md) | MyGo `terminal.View` 重挂保活 ConPTY/VT；`SegmentedBase` 折行防 320px 重叠；Codex 尾扫避 64KB/空窗口、`agy usage` 5.73s 写盘副作用须开关控制；BTW `<sid>:btw` 严守只读；`OnLink` 前置白名单拦截 `ui.SafeToOpen`；Mermaid 已由 [ADR-0017](../adr/0017-pure-go-mermaid-rendering.md) 准入 `xmengnet/go-mermaid` |
 
 ### 4. 工程演进路线与 OSS 复用核查
 

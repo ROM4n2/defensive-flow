@@ -21,7 +21,7 @@
 | `ui/markdown/view.go` `Options.Menu` | `ShareSelection == false` 时右键菜单直接收到精确选中 Markdown 字符串 | 无 `OnSelectionChange` 推送事件与划词悬浮条，采用右键菜单 + 消息动作按钮替代 |
 | `ui/markdown.Options.CodeBlock` / `Code` | 支持包裹 `DefaultCodeBlock(b)` 并在块头挂自定义按钮 | 钩子体只执行一次，流式场景必须在 `ui.Dynamic` 内读取 `b.Code()` / `b.Open()`；`ChatMDOptions` 须独立于预览用的 `MDOptions` 防止递归出现「在右侧预览 / 旁聊追问」 |
 | `ui/markdown.Options.OnLink` + `ui.SafeToOpen` | `OnLink` 返回 `true` 可完全拦截链接打开 | `ui.SafeToOpen` 默认放行任意明文 `http://` 与 `mailto:`，必须在应用层前置 `net/url.Parse` 严格白名单（仅 `https://` 与严格匹配 `localhost`/`127.0.0.1` 的 `http://`），被拒链接返回 `true` 阻断穿透 |
-| `ui/editor.View` + `ui/syntax` | 支持只读代码高亮、行号与复制 | 内置词法器无 Mermaid，全仓无 Mermaid 图形渲染器；降级为图类型徽标 + 节点/边行统计 + 只读源码 + 复制/引用 |
+| `ui/editor.View` + `ui/syntax` | 支持只读代码高亮、行号与复制 | 内置词法器无 Mermaid；已于后续 [ADR-0017](../adr/0017-pure-go-mermaid-rendering.md) 准入 `xmengnet/go-mermaid@v0.2.0`（仅 `desktop-native/go.mod`）经 `ui.ParseSVG` 实现原生矢量图渲染，失败/未闭合流式自动回退源码 |
 | `ui.Popover` / `ui.PopoverMenuButton` | 原生支持自动翻转、Escape/外点关闭、动态菜单项 `.Checked()` / `.Disabled()` | 用于精简 `chat_header.go`（收拢导出 MD 三项、外部终端、终端停靠位与 DFS 状态）以及后续额度详情 Popover |
 
 ## 2. UI 减法、检查器标签槽位与终端停靠位

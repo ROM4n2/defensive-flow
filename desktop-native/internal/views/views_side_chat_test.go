@@ -122,8 +122,11 @@ func TestArtifactPreviewTabMermaidCodeAndMarkdown(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
-	if !tt.HasText("图类型 · flowchart") || !tt.HasText("未内置 Mermaid 图形渲染器") {
-		t.Fatalf("expected honest mermaid fallback, got %v", tt.Texts())
+	if !tt.HasText("图类型 · flowchart") || !tt.HasText("图形") || !tt.HasText("源码") {
+		t.Fatalf("expected mermaid graph preview controls, got %v", tt.Texts())
+	}
+	if err := tt.Click("源码"); err != nil {
+		t.Fatalf("switch to source mode failed: %v", err)
 	}
 	if err := tt.Click("引用产物到旁聊"); err != nil {
 		t.Fatalf("click quote artifact failed: %v", err)
