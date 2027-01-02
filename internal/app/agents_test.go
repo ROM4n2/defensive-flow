@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ROM4n2/defensive-flow/internal/executor"
@@ -294,8 +295,7 @@ func TestDeleteCustomAgentWithFallbackAndTestConnection(t *testing.T) {
 	}
 
 	// 单条测试连接应调用受控 runner 且仅传 --version，返回已就绪状态与版本号。
-	runner.calls = 0
-	runner.lastArgs = nil
+	runner.reset()
 	entry, err := svc.TestAgentConnection(t.Context(), "custom-bind")
 	if err != nil {
 		t.Fatalf("TestAgentConnection failed: %v", err)
@@ -303,8 +303,9 @@ func TestDeleteCustomAgentWithFallbackAndTestConnection(t *testing.T) {
 	if !entry.Available || entry.Diagnostic == nil || entry.Diagnostic.State != ReadinessProbedReady || entry.Diagnostic.Version != "custom-acp 2.0.1" {
 		t.Fatalf("unexpected TestAgentConnection result: %+v", entry)
 	}
-	if runner.calls != 1 || !slices.Equal(runner.lastArgs, []string{"--version"}) {
-		t.Fatalf("expected exactly 1 bounded [--version] probe call, got calls=%d args=%v", runner.calls, runner.lastArgs)
+	calls, lastArgs := runner.snapshot()
+	if calls != 1 || !slices.Equal(lastArgs, []string{"--version"}) {
+		t.Fatalf("expected exactly 1 bounded [--version] probe call, got calls=%d args=%v", calls, lastArgs)
 	}
 
 	// 传入有效 fallbackID 后原子改绑并删除。
@@ -321,16 +322,33 @@ func TestDeleteCustomAgentWithFallbackAndTestConnection(t *testing.T) {
 }
 
 type fakeAgentTestRunner struct {
+	mu       sync.Mutex
 	calls    int
 	lastArgs []string
 	stdout   string
 }
 
+func (f *fakeAgentTestRunner) reset() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = 0
+	f.lastArgs = nil
+}
+
+func (f *fakeAgentTestRunner) snapshot() (int, []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls, slices.Clone(f.lastArgs)
+}
+
 func (f *fakeAgentTestRunner) Run(_ context.Context, spec proc.Spec) (proc.Result, error) {
+	f.mu.Lock()
 	f.calls++
 	f.lastArgs = slices.Clone(spec.Args)
+	out := f.stdout
+	f.mu.Unlock()
 	if spec.Stdout != nil {
-		_, _ = spec.Stdout.Write([]byte(f.stdout))
+		_, _ = spec.Stdout.Write([]byte(out))
 	}
 	return proc.Result{Exited: true, ExitCode: 0}, nil
 }
