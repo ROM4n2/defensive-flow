@@ -26,14 +26,18 @@ type ComposerMediaActions struct {
 	OnResumeQueue      func(laneKey string)
 	OnPasteClipboard   func(laneKey, pastedText string) bool
 	OnPickAttachments  func(laneKey string)
-	OnRemoveAttachment func(laneKey, attID string)
-	OnDropFiles        func(paths []string)
+	OnRemoveAttachment     func(laneKey, attID string)
+	OnRemoveSnippet        func(laneKey, snippetID string)
+	OnExpandSnippetToDraft func(laneKey, snippetID string)
+	OnDropFiles            func(paths []string)
 }
 
 // ComposerMediaState 持有按泳道隔离的待发队列、待发附件以及图片缩略图解码缓存。
 type ComposerMediaState struct {
 	QueueByLane       *ui.Signal[map[string]controller.LaneQueueState]
 	AttachmentsByLane *ui.Signal[map[string][]workflow.PromptAttachment]
+	SnippetsByLane    *ui.Signal[map[string][]controller.PastedSnippet]
+	ExpandedSnippetID *ui.Signal[string]
 	DraftStashOpen    *ui.Signal[bool]
 	DraftStashByLane  *ui.Signal[map[string][]controller.StashedDraft]
 
@@ -46,6 +50,8 @@ func NewComposerMediaState() *ComposerMediaState {
 	return &ComposerMediaState{
 		QueueByLane:       ui.NewSignalFunc(map[string]controller.LaneQueueState{}, nil),
 		AttachmentsByLane: ui.NewSignalFunc(map[string][]workflow.PromptAttachment{}, nil),
+		SnippetsByLane:    ui.NewSignalFunc(map[string][]controller.PastedSnippet{}, nil),
+		ExpandedSnippetID: ui.NewSignal(""),
 		DraftStashOpen:    ui.NewSignal(false),
 		DraftStashByLane:  ui.NewSignalFunc(map[string][]controller.StashedDraft{}, nil),
 		thumbs:            make(map[string]ui.ImageSource),
@@ -194,6 +200,62 @@ func (m *ComposerMediaState) PruneSession(sessionID string) {
 		m.AttachmentsByLane.Set(aNext)
 		m.pruneUnusedThumbs(dropped, nil)
 	}
+	sNext := maps.Clone(m.SnippetsByLane.Peek())
+	sChanged := false
+	for k := range sNext {
+		if strings.HasPrefix(k, prefix) {
+			delete(sNext, k)
+			sChanged = true
+		}
+	}
+	if sChanged {
+		m.SnippetsByLane.Set(sNext)
+	}
+}
+
+// SnippetsForLane 返回指定泳道折叠的粘贴文本片段列表（响应式读取）。
+func (m *ComposerMediaState) SnippetsForLane(laneKey string) []controller.PastedSnippet {
+	if m == nil {
+		return nil
+	}
+	return m.SnippetsByLane.Get()[laneKey]
+}
+
+// SnippetsForLanePeek 返回指定泳道折叠的粘贴文本片段列表（非响应式）。
+func (m *ComposerMediaState) SnippetsForLanePeek(laneKey string) []controller.PastedSnippet {
+	if m == nil {
+		return nil
+	}
+	return slices.Clone(m.SnippetsByLane.Peek()[laneKey])
+}
+
+// SetSnippetsForLane 替换指定泳道的粘贴文本片段列表。
+func (m *ComposerMediaState) SetSnippetsForLane(laneKey string, items []controller.PastedSnippet) {
+	if m == nil || laneKey == "" {
+		return
+	}
+	prev := m.SnippetsByLane.Peek()
+	next := make(map[string][]controller.PastedSnippet, len(prev)+1)
+	maps.Copy(next, prev)
+	if len(items) == 0 {
+		delete(next, laneKey)
+	} else {
+		next[laneKey] = slices.Clone(items)
+	}
+	m.SnippetsByLane.Set(next)
+}
+
+// ClearSnippetsForLane 清空并返回指定泳道挂接的全部粘贴文本片段。
+func (m *ComposerMediaState) ClearSnippetsForLane(laneKey string) []controller.PastedSnippet {
+	if m == nil {
+		return nil
+	}
+	taken := m.SnippetsForLanePeek(laneKey)
+	if len(taken) > 0 {
+		m.SetSnippetsForLane(laneKey, nil)
+		m.ExpandedSnippetID.Set("")
+	}
+	return taken
 }
 
 func (m *ComposerMediaState) imageThumb(att workflow.PromptAttachment) ui.ImageSource {

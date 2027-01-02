@@ -195,6 +195,14 @@ func (f *wireFakeBackend) SubscribePermissionPrompts(string) (<-chan []workflow.
 	close(ch)
 	return ch, func() {}
 }
+
+func (f *wireFakeBackend) ListAllPendingPermissions() []workflow.PermissionPrompt { return nil }
+
+func (f *wireFakeBackend) SubscribeAllPermissionPrompts() (<-chan []workflow.PermissionPrompt, func()) {
+	ch := make(chan []workflow.PermissionPrompt)
+	close(ch)
+	return ch, func() {}
+}
 func (f *wireFakeBackend) SpeechAvailability(string, string) workflow.SpeechStatus {
 	return workflow.SpeechStatus{}
 }

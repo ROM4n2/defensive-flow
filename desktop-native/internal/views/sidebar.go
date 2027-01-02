@@ -150,6 +150,8 @@ func (sh *WorkbenchShell) renderSidebar() {
 
 				ui.Divider()
 
+				sh.renderSidebarAttentionQueue()
+
 				// 项目分组标题与刷新按钮。
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
 					ui.Text("项目").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))

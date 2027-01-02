@@ -20,9 +20,10 @@ type ControlsActions struct {
 
 // ControlsState 持有当前活动会话/泳道的原生控制能力快照、待审批权限请求、语音听写与忙碌态。
 type ControlsState struct {
-	Snapshot           *ui.Signal[workflow.SessionControlsSnapshot]
-	PendingPermissions *ui.Signal[[]workflow.PermissionPrompt]
-	Loading            *ui.Signal[bool]
+	Snapshot              *ui.Signal[workflow.SessionControlsSnapshot]
+	PendingPermissions    *ui.Signal[[]workflow.PermissionPrompt]
+	PendingPermsBySession *ui.Signal[map[string][]workflow.PermissionPrompt]
+	Loading               *ui.Signal[bool]
 	Busy               *ui.Signal[bool]
 	Error              *ui.Signal[string]
 	ContextPopoverOpen *ui.Signal[bool]
@@ -43,9 +44,10 @@ type ControlsState struct {
 // NewControlsState 创建初始化完备的 ControlsState。
 func NewControlsState() *ControlsState {
 	return &ControlsState{
-		Snapshot:           ui.NewSignalFunc(workflow.SessionControlsSnapshot{}, nil),
-		PendingPermissions: ui.NewSignalFunc([]workflow.PermissionPrompt{}, nil),
-		Loading:            ui.NewSignal(false),
+		Snapshot:              ui.NewSignalFunc(workflow.SessionControlsSnapshot{}, nil),
+		PendingPermissions:    ui.NewSignalFunc([]workflow.PermissionPrompt{}, nil),
+		PendingPermsBySession: ui.NewSignalFunc(map[string][]workflow.PermissionPrompt{}, nil),
+		Loading:               ui.NewSignal(false),
 		Busy:               ui.NewSignal(false),
 		Error:              ui.NewSignal(""),
 		ContextPopoverOpen: ui.NewSignal(false),

@@ -33,6 +33,8 @@ func (w *runtimeWiring) dispatchPaletteCommand(commandID string) {
 				w.st.Nav.RenameDialogOpen.Set(true)
 			}
 		}
+	case "session.next_attention":
+		w.jumpNextAttention()
 	case "session.copy_last_reply":
 		text := views.LatestAssistantReplyText(w.st)
 		if text == "" {

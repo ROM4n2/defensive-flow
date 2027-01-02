@@ -151,7 +151,7 @@ func TestWireM3AdminAgentsSettingsDiagAndPanicPersistence(t *testing.T) {
 	// Settings open & save (no speech models fetch on open or diag refresh).
 	acts.OnOpenSettings()
 	waitUI(func() bool {
-		return st.Admin.SettingsOpen.Peek() && !st.Admin.DiagLoading.Peek() && len(st.Admin.Extensions.Peek().Commands) == 24
+		return st.Admin.SettingsOpen.Peek() && !st.Admin.DiagLoading.Peek() && len(st.Admin.Extensions.Peek().Commands) == 25
 	})
 	w.wg.Wait()
 	drain()

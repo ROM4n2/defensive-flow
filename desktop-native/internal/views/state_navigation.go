@@ -12,6 +12,8 @@ type NavigationActions struct {
 	OnNavForward            func()
 	OnCycleSession          func(delta int)
 	OnTogglePinSession      func(sessionID string, pinned bool)
+	OnToggleArchiveSession  func(sessionID string, archived bool)
+	OnJumpNextAttention     func()
 	OnRenameSession         func(sessionID, title string)
 	OnDropProjectDirs       func(paths []string)
 	OnExportSessionMarkdown func(sessionID, laneID, format string, saveToFile bool)

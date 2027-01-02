@@ -104,7 +104,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 	}
 
 	doSend := func() {
-		trimmed := strings.TrimSpace(draftSig.Peek())
+		trimmed, hasSnippets := sh.composeLaneDraftWithSnippets(laneKey, strings.TrimSpace(draftSig.Peek()))
 		atts := sh.state.Media.AttachmentsForLanePeek(laneKey)
 		if trimmed == "" && len(atts) == 0 {
 			return
@@ -117,7 +117,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 			}
 			return
 		}
-		if len(atts) == 0 {
+		if len(atts) == 0 && !hasSnippets {
 			switch trimmed {
 			case "/branch":
 				draftSig.Set("")
@@ -189,6 +189,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 			sh.renderComposerQueue(laneKey)
 			sh.renderQuoteChips(sessionID, activeLane)
 			sh.renderComposerAttachments(laneKey)
+			sh.renderComposerSnippets(laneKey)
 			sh.renderComposerCompletion(sessionID, mode, draftSig, applyCompletion)
 
 			// 输入框（严格检查 ta.Composing() 保护中文 IME 组合态）；支持粘贴截图/文件与展开大输入区。
@@ -269,7 +270,7 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 			})
 
 			doSteer := func() {
-				trimmed := strings.TrimSpace(draftSig.Peek())
+				trimmed, _ := sh.composeLaneDraftWithSnippets(laneKey, strings.TrimSpace(draftSig.Peek()))
 				atts := sh.state.Media.AttachmentsForLanePeek(laneKey)
 				if (trimmed == "" && len(atts) == 0) || sh.actions.OnSteerPrompt == nil {
 					return

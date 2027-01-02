@@ -52,6 +52,12 @@ func (w *runtimeWiring) composerMediaActions() views.ComposerMediaActions {
 		OnRemoveAttachment: func(laneKey, attID string) {
 			w.removeLaneAttachment(laneKey, attID)
 		},
+		OnRemoveSnippet: func(laneKey, snippetID string) {
+			w.removeLaneSnippet(laneKey, snippetID)
+		},
+		OnExpandSnippetToDraft: func(laneKey, snippetID string) {
+			w.expandLaneSnippetToDraft(laneKey, snippetID)
+		},
 		OnDropFiles: func(paths []string) {
 			w.handleWindowFileDrop(paths)
 		},
@@ -252,8 +258,11 @@ func (w *runtimeWiring) removeLaneAttachment(laneKey, attID string) {
 }
 
 func (w *runtimeWiring) handleClipboardPaste(laneKey, pastedText string) bool {
-	if laneKey == "" || strings.TrimSpace(pastedText) != "" {
+	if laneKey == "" {
 		return false
+	}
+	if collapsed, isText := w.tryCollapseClipboardTextPaste(laneKey, pastedText); isText {
+		return collapsed
 	}
 	if w.readClipboardImageFn != nil {
 		if raw := w.readClipboardImageFn(); len(raw) > 0 {

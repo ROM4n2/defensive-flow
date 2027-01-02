@@ -44,6 +44,12 @@ func (w *runtimeWiring) navigationActions() views.NavigationActions {
 		OnTogglePinSession: func(sessionID string, pinned bool) {
 			w.updateSessionMetaAsync(app.UpdateSessionMetaRequest{SessionID: sessionID, Pinned: &pinned})
 		},
+		OnToggleArchiveSession: func(sessionID string, archived bool) {
+			w.toggleArchiveSession(sessionID, archived)
+		},
+		OnJumpNextAttention: func() {
+			w.jumpNextAttention()
+		},
 		OnRenameSession: func(sessionID, title string) {
 			w.updateSessionMetaAsync(app.UpdateSessionMetaRequest{SessionID: sessionID, Title: &title})
 		},
@@ -84,6 +90,55 @@ func (w *runtimeWiring) navigationActions() views.NavigationActions {
 		OnAttachExternalSession: func(repo, profileID, remoteSessionID, title string) {
 			w.attachExternalSessionAsync(repo, profileID, remoteSessionID, title)
 		},
+	}
+}
+
+func (w *runtimeWiring) toggleArchiveSession(sessionID string, archived bool) {
+	if strings.TrimSpace(sessionID) == "" {
+		return
+	}
+	w.updateSessionMetaAsync(app.UpdateSessionMetaRequest{SessionID: sessionID, Archived: &archived})
+	if !archived {
+		w.st.StatusNotice.Set("已恢复对话至项目列表")
+		return
+	}
+	if cur := w.st.ActiveSession.Peek(); cur != nil && cur.Session.ID == sessionID {
+		repo := cur.Session.Repo
+		if _, cleared := w.clearTargetIfMatch(sessionID); cleared {
+			w.st.ActiveSession.Set(nil)
+			w.st.SelectedRepo.Set(repo)
+			w.resetPerSessionUI("main")
+		}
+	}
+	w.st.StatusNotice.Set("已归档对话（可在左侧已归档区随时恢复）")
+}
+
+func (w *runtimeWiring) jumpNextAttention() {
+	active := w.st.ActiveSession.Peek()
+	activeID := ""
+	if active != nil {
+		activeID = active.Session.ID
+	}
+	items := controller.CollectAttentionItems(
+		w.st.Sessions.Peek(),
+		active,
+		w.st.Snapshot.Peek(),
+		w.st.Controls.PendingPermsBySession.Peek(),
+		w.st.ChatFlow.BackgroundAttention.Peek(),
+	)
+	if len(items) == 0 {
+		w.st.StatusNotice.Set("当前没有待处理对话")
+		return
+	}
+	chosen := items[0]
+	for _, it := range items {
+		if it.SessionID != activeID {
+			chosen = it
+			break
+		}
+	}
+	if fn := w.actions().OnSelectSession; fn != nil {
+		fn(chosen.SessionID)
 	}
 }
 

@@ -85,6 +85,14 @@ func (sh *WorkbenchShell) registerGlobalShortcuts() {
 		sh.state.Terminal.Collapsed.Set(!sh.state.Terminal.Collapsed.Peek())
 	})
 
+	// Ctrl+Shift+A：跳转到下一条待处理对话。
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyA, func() {
+		if sh.hasBlockingModalOpen() || sh.actions.OnJumpNextAttention == nil {
+			return
+		}
+		sh.actions.OnJumpNextAttention()
+	})
+
 	// Ctrl+Shift+M：打开模型选择器。
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyM, func() {
 		if sh.hasBlockingModalOpen() {

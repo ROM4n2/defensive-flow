@@ -257,6 +257,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			}
 		})
 		loadOnce.Do(func() {
+			w.ctrl.StartGlobalPermissionSubscription()
 			w.loadAgentsInitialAsync()
 			w.quota.LoadInitialAsync()
 			w.runAsync(func() {

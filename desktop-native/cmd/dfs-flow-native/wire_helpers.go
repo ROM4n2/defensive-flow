@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
 	"github.com/ROM4n2/defensive-flow/internal/app"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
@@ -30,6 +31,9 @@ func (w *runtimeWiring) resetPerSessionUI(lane string) {
 
 func (w *runtimeWiring) sendMainAsync(sessionID, msg, override string) {
 	laneKey := sessionID + ":main"
+	if snips := w.st.Media.ClearSnippetsForLane(laneKey); len(snips) > 0 {
+		msg = controller.ComposePromptWithSnippets(msg, snips)
+	}
 	atts := w.st.Media.ClearAttachmentsForLane(laneKey)
 	w.sendMainWithAttachmentsAsync(sessionID, msg, override, atts)
 }
@@ -61,6 +65,9 @@ func (w *runtimeWiring) sendMainWithAttachmentsAsync(sessionID, msg, override st
 		w.post(func() {
 			w.st.SetMainSending(sessionID, false)
 			w.st.SetOptimisticMain(sessionID, "")
+			if !turnOK && sessionID != w.targetSession() {
+				w.st.SetBackgroundAttention(sessionID, "后台执行失败")
+			}
 			w.notifyTurnFinished(sessionID, "main", !turnOK, errText)
 			w.drainLaneQueue(sessionID, "main", turnOK, "")
 		})
