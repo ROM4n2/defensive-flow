@@ -60,6 +60,10 @@ func (s *gitSession) BranchRef() string  { return s.branchRef() }
 func (s *gitSession) branchRef() string  { return "refs/heads/dfs/wb-" + s.RunID }
 
 func (m *GitManager) gitBytes(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return m.gitBytesWithStdin(ctx, dir, nil, args...)
+}
+
+func (m *GitManager) gitBytesWithStdin(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
 	bin, err := proc.CachedLookPath("git")
 	if err != nil {
 		return nil, fmt.Errorf("git %s: %w", args[0], err)
@@ -69,13 +73,17 @@ func (m *GitManager) gitBytes(ctx context.Context, dir string, args ...string) (
 	// --no-optional-locks 防止只读 git status/diff 并发刷新 index.lock 时撞上 foreground git add/commit。
 	fullArgs = append(fullArgs, "--no-replace-objects", "--literal-pathspecs", "--no-optional-locks")
 	fullArgs = append(fullArgs, args...)
-	res, err := m.runner.Run(ctx, proc.Spec{
+	spec := proc.Spec{
 		Path:   bin,
 		Args:   fullArgs,
 		Dir:    dir,
 		Stdout: &stdout,
 		Stderr: &stderr,
-	})
+	}
+	if len(stdin) > 0 {
+		spec.Stdin = bytes.NewReader(stdin)
+	}
+	res, err := m.runner.Run(ctx, spec)
 	detail := strings.TrimSpace(stderr.String())
 	if len(detail) > 240 {
 		detail = detail[:240]

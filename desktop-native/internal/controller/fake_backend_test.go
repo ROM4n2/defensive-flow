@@ -290,6 +290,15 @@ func (f *fakeBackend) StageWorkingTreeFile(context.Context, app.WorkingTreeFileA
 func (f *fakeBackend) UnstageWorkingTreeFile(context.Context, app.WorkingTreeFileActionRequest) error {
 	return nil
 }
+func (f *fakeBackend) ApplyWorkingTreePatch(context.Context, app.WorkingTreePatchRequest) error {
+	return nil
+}
+func (f *fakeBackend) InspectRepoPRStatus(context.Context, string) (app.RepoPRStatus, error) {
+	return app.RepoPRStatus{}, nil
+}
+func (f *fakeBackend) BuildSanitizedPRDraft(context.Context, string) (string, error) {
+	return "", nil
+}
 func (f *fakeBackend) StageAllWorkingTree(context.Context, string) error   { return nil }
 func (f *fakeBackend) UnstageAllWorkingTree(context.Context, string) error { return nil }
 func (f *fakeBackend) CommitStagedChanges(context.Context, app.CommitWorkingTreeRequest) (app.CommitWorkingTreeResult, error) {

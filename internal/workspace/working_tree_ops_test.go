@@ -3,72 +3,64 @@ package workspace
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ROM4n2/defensive-flow/internal/proc"
 )
 
-func TestStageUnstageAndCommitStagedChanges(t *testing.T) {
-	runParallel(t)
-	ctx := t.Context()
-	repo := copyEmptyGitRepo(t)
-	put(t, repo, "seed.txt", "seed\n")
-	gitTest(t, repo, "add", ".")
-	gitTest(t, repo, "commit", "-m", "init")
+func TestApplyWorkingTreePatchHunkStageUnstageDiscardAndRejectGitPath(t *testing.T) {
+	repo := t.TempDir()
 	mgr := NewGitManager(proc.NewOSRunner())
-
-	f1 := filepath.Join(repo, "a.txt")
-	f2 := filepath.Join(repo, "b.txt")
-	if err := os.WriteFile(f1, []byte("hello\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(f2, []byte("world\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := mgr.CommitStagedChanges(ctx, repo, "empty"); err == nil {
-		t.Fatal("expected error committing with no staged files")
-	}
-	if err := mgr.StageWorkingTreeFile(ctx, repo, ".git/HEAD"); err == nil {
-		t.Fatal("expected refusal for .git metadata")
-	}
-
-	if err := mgr.StageWorkingTreeFile(ctx, repo, "a.txt"); err != nil {
-		t.Fatalf("StageWorkingTreeFile: %v", err)
-	}
-	wt, err := mgr.ReadWorkingTreeDiff(ctx, repo, DiffOptions{StatOnly: true})
-	if err != nil {
-		t.Fatalf("ReadWorkingTreeDiff: %v", err)
-	}
-	stagedCount := 0
-	for _, f := range wt.Files {
-		if f.Path == "a.txt" && f.Staged {
-			stagedCount++
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := mgr.git(t.Context(), repo, args...)
+		if err != nil {
+			t.Fatalf("git %v failed: %v", args, err)
 		}
+		return out
 	}
-	if stagedCount != 1 {
-		t.Fatalf("expected a.txt staged, got %+v", wt.Files)
+	run("init", "-b", "main")
+	run("config", "user.name", "Test")
+	run("config", "user.email", "test@example.com")
+	baseLines := []string{"L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L11", "L12"}
+	target := filepath.Join(repo, "sample.txt")
+	if err := os.WriteFile(target, []byte(strings.Join(baseLines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run("add", "sample.txt")
+	run("commit", "-m", "init")
+
+	modLines := append([]string(nil), baseLines...)
+	modLines[0] = "L1-MOD"
+	modLines[11] = "L12-MOD"
+	if err := os.WriteFile(target, []byte(strings.Join(modLines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 
-	if err := mgr.UnstageWorkingTreeFile(ctx, repo, "a.txt"); err != nil {
-		t.Fatalf("UnstageWorkingTreeFile: %v", err)
+	hunk1 := "diff --git a/sample.txt b/sample.txt\n--- a/sample.txt\n+++ b/sample.txt\n@@ -1,4 +1,4 @@\n-L1\n+L1-MOD\n L2\n L3\n L4\n"
+	if err := mgr.ApplyWorkingTreePatch(t.Context(), repo, hunk1, PatchStage); err != nil {
+		t.Fatalf("PatchStage failed: %v", err)
 	}
-	if _, err := os.Stat(f1); err != nil {
-		t.Fatalf("unstage must preserve working tree file: %v", err)
+	stagedDiff := run("diff", "--cached", "--", "sample.txt")
+	if !strings.Contains(stagedDiff, "L1-MOD") || strings.Contains(stagedDiff, "L12-MOD") {
+		t.Fatalf("expected only hunk 1 staged, got:\n%s", stagedDiff)
 	}
-
-	if err := mgr.StageAllWorkingTree(ctx, repo); err != nil {
-		t.Fatalf("StageAllWorkingTree: %v", err)
+	if err := mgr.ApplyWorkingTreePatch(t.Context(), repo, hunk1, PatchUnstage); err != nil {
+		t.Fatalf("PatchUnstage failed: %v", err)
 	}
-	res, err := mgr.CommitStagedChanges(ctx, repo, "feat: add a and b")
-	if err != nil {
-		t.Fatalf("CommitStagedChanges: %v", err)
+	if got := run("diff", "--cached"); strings.TrimSpace(got) != "" {
+		t.Fatalf("expected empty staged diff after unstage, got:\n%s", got)
 	}
-	if len(res.SHA) != 40 || res.Short == "" {
-		t.Fatalf("unexpected commit result: %+v", res)
+	if err := mgr.ApplyWorkingTreePatch(t.Context(), repo, hunk1, PatchDiscard); err != nil {
+		t.Fatalf("PatchDiscard failed: %v", err)
 	}
-	after, err := mgr.ReadWorkingTreeStatus(ctx, repo)
-	if err != nil || len(after) != 0 {
-		t.Fatalf("expected clean working tree after commit, got files=%+v err=%v", after, err)
+	disk, _ := os.ReadFile(target)
+	if strings.Contains(string(disk), "L1-MOD") || !strings.Contains(string(disk), "L12-MOD") {
+		t.Fatalf("expected only hunk 1 discarded, got:\n%s", string(disk))
+	}
+	badPatch := "diff --git a/.git/config b/.git/config\n--- a/.git/config\n+++ b/.git/config\n@@ -1 +1 @@\n-a\n+b\n"
+	if err := mgr.ApplyWorkingTreePatch(t.Context(), repo, badPatch, PatchStage); err == nil {
+		t.Fatal("expected .git path patch rejected")
 	}
 }

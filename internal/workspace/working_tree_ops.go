@@ -129,3 +129,80 @@ func (m *GitManager) CommitStagedChanges(ctx context.Context, repo, message stri
 		Message: msg,
 	}, nil
 }
+
+// WorkingTreePatchMode 表示 Hunk 级补丁应用模式。
+type WorkingTreePatchMode string
+
+const (
+	PatchStage   WorkingTreePatchMode = "stage"
+	PatchUnstage WorkingTreePatchMode = "unstage"
+	PatchDiscard WorkingTreePatchMode = "discard"
+)
+
+const maxWorkingTreePatchBytes = 512 * 1024
+
+func validatePatchTargetPaths(patch string) error {
+	checked := 0
+	for _, rawLine := range strings.Split(strings.ReplaceAll(patch, "\r\n", "\n"), "\n") {
+		var p string
+		switch {
+		case strings.HasPrefix(rawLine, "--- "):
+			p = strings.TrimSpace(strings.TrimPrefix(rawLine, "--- "))
+		case strings.HasPrefix(rawLine, "+++ "):
+			p = strings.TrimSpace(strings.TrimPrefix(rawLine, "+++ "))
+		case strings.HasPrefix(rawLine, "diff --git "):
+			fields := strings.Fields(rawLine)
+			if len(fields) >= 4 {
+				p = fields[3]
+			}
+		default:
+			continue
+		}
+		if p == "" || p == "/dev/null" {
+			continue
+		}
+		p = strings.TrimPrefix(strings.TrimPrefix(p, "a/"), "b/")
+		if _, err := validateWorkingTreeTargetPath(p); err != nil {
+			return err
+		}
+		checked++
+	}
+	if checked == 0 {
+		return fmt.Errorf("patch missing valid file header")
+	}
+	return nil
+}
+
+// ApplyWorkingTreePatch 对主工作区执行单块（Hunk）级暂存、取消暂存或回滚（严格拒绝 .git 越界路径）。
+func (m *GitManager) ApplyWorkingTreePatch(ctx context.Context, repo, patch string, mode WorkingTreePatchMode) error {
+	norm := strings.ReplaceAll(patch, "\r\n", "\n")
+	if strings.TrimSpace(norm) == "" {
+		return fmt.Errorf("patch cannot be empty")
+	}
+	if len(norm) > maxWorkingTreePatchBytes {
+		return fmt.Errorf("patch exceeds %d bytes limit", maxWorkingTreePatchBytes)
+	}
+	if err := validatePatchTargetPaths(norm); err != nil {
+		return err
+	}
+	if !strings.HasSuffix(norm, "\n") {
+		norm += "\n"
+	}
+	var args []string
+	switch mode {
+	case PatchStage:
+		args = []string{"apply", "--cached", "--whitespace=nowarn", "-"}
+	case PatchUnstage:
+		args = []string{"apply", "--cached", "--reverse", "--whitespace=nowarn", "-"}
+	case PatchDiscard:
+		args = []string{"apply", "--reverse", "--whitespace=nowarn", "-"}
+	default:
+		return fmt.Errorf("unsupported patch mode: %q", mode)
+	}
+	top, err := m.resolveRepoTop(ctx, repo)
+	if err != nil {
+		return err
+	}
+	_, err = m.gitBytesWithStdin(ctx, top, []byte(norm), args...)
+	return err
+}
