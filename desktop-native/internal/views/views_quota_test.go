@@ -86,7 +86,7 @@ func TestQuotaCapsulePopoverAndSettingsRender(t *testing.T) {
 	if !tt.HasText("Codex 45%") {
 		t.Fatalf("expected capsule to show lowest available window Codex 45%%, got %v", tt.Texts())
 	}
-	if !tt.HasText("在侧栏底部显示订阅额度") || !tt.HasText("启用 Antigravity agy usage 额度探针（默认关闭，会写 CLI 缓存/日志）") {
+	if !tt.HasText("在侧栏底部显示订阅额度") || !tt.HasText("Antigravity 用量命令行查询") || !tt.HasText("默认关闭，开启后执行 agy usage 会写入其自身缓存与日志。") {
 		t.Fatalf("expected quota settings checkboxes rendered, got %v", tt.Texts())
 	}
 

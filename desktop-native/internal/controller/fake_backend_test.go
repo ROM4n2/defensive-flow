@@ -176,6 +176,20 @@ func (f *fakeBackend) DeleteCustomAgent(ctx context.Context, id string) (app.Age
 	return app.AgentsCatalogResult{}, nil
 }
 
+func (f *fakeBackend) DeleteCustomAgentWithFallback(ctx context.Context, id, fallbackID string) (app.AgentsCatalogResult, error) {
+	if f.delAgentFallbackFn != nil {
+		return f.delAgentFallbackFn(ctx, id, fallbackID)
+	}
+	return app.AgentsCatalogResult{}, nil
+}
+
+func (f *fakeBackend) TestAgentConnection(ctx context.Context, profileID string) (app.AgentEntry, error) {
+	if f.testAgentFn != nil {
+		return f.testAgentFn(ctx, profileID)
+	}
+	return app.AgentEntry{}, nil
+}
+
 func (f *fakeBackend) UpdateDefaultRoles(ctx context.Context, roles workflow.RoleBindings) (app.AgentsCatalogResult, error) {
 	if f.rolesFn != nil {
 		return f.rolesFn(ctx, roles)

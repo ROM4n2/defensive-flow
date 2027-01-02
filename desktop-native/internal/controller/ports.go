@@ -98,6 +98,8 @@ type AdminBackend interface {
 	RefreshAgents(ctx context.Context) (app.AgentsCatalogResult, error)
 	SaveCustomAgent(ctx context.Context, prof app.AgentProfile) (app.AgentsCatalogResult, error)
 	DeleteCustomAgent(ctx context.Context, id string) (app.AgentsCatalogResult, error)
+	DeleteCustomAgentWithFallback(ctx context.Context, id, fallbackID string) (app.AgentsCatalogResult, error)
+	TestAgentConnection(ctx context.Context, profileID string) (app.AgentEntry, error)
 	UpdateDefaultRoles(ctx context.Context, roles workflow.RoleBindings) (app.AgentsCatalogResult, error)
 	UpdateSettings(req app.UpdateSettingsRequest) (app.WorkbenchSettings, error)
 	RecordDiagEvent(entry app.DiagLogEntry)

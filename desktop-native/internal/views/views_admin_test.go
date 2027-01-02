@@ -21,25 +21,18 @@ func sampleAdminCatalog() app.AgentsCatalogResult {
 		Agents: []app.AgentEntry{
 			{
 				Profile:   app.AgentProfile{ID: "codex-cli", Label: "Codex CLI", Protocol: "cli", Driver: "codex", Command: "codex", Roles: []workflow.Role{workflow.RoleBuilder}},
-				Builtin:   true,
-				Available: true,
+				Builtin:   true, Available: true,
 				Diagnostic: &app.AgentDiagnostic{
-					State:        app.ReadinessProbedReady,
-					Version:      "codex-cli 0.42.0",
-					Protocol:     "cli",
-					ConfigSource: app.AgentConfigSourceBuiltin,
+					State: app.ReadinessProbedReady, Version: "codex-cli 0.42.0", Protocol: "cli", ConfigSource: app.AgentConfigSourceBuiltin,
 					Capabilities: app.AgentCapabilities{Version: app.CapabilitySupported, Resume: app.CapabilityUnknown, EphemeralMCP: app.CapabilityUnknown, StrictGuard: app.CapabilityUnsupported, Auth: app.CapabilityUnknown},
 					Metrics:      app.ProbeMetrics{DurationMs: 12, ProcessCount: 1, CacheHit: false},
 				},
 			},
 			{
 				Profile:   app.AgentProfile{ID: "agy-acp", Label: "Antigravity ACP", Protocol: "acp", Driver: "acp", Command: "agy", Args: []string{"acp"}, Roles: []workflow.Role{workflow.RolePlanner}},
-				Builtin:   true,
-				Available: true,
+				Builtin:   true, Available: true,
 				Diagnostic: &app.AgentDiagnostic{
-					State:            app.ReadinessFoundUnverified,
-					Protocol:         "acp",
-					ConfigSource:     app.AgentConfigSourceBuiltin,
+					State: app.ReadinessFoundUnverified, Protocol: "acp", ConfigSource: app.AgentConfigSourceBuiltin,
 					Capabilities:     app.AgentCapabilities{Version: app.CapabilityUnknown, Resume: app.CapabilityUnknown, EphemeralMCP: app.CapabilityUnknown, StrictGuard: app.CapabilitySupported, Auth: app.CapabilityUnknown},
 					ActionableReason: "ACP 守护进程探测期不自动启动",
 					Metrics:          app.ProbeMetrics{DurationMs: 0, ProcessCount: 0, CacheHit: true},
@@ -47,42 +40,29 @@ func sampleAdminCatalog() app.AgentsCatalogResult {
 			},
 			{
 				Profile:   app.AgentProfile{ID: "claude-cli", Label: "Claude CLI", Protocol: "cli", Driver: "claude", Command: "claude", Roles: []workflow.Role{workflow.RolePlanner, workflow.RoleReviewer}},
-				Builtin:   true,
-				Available: false,
+				Builtin:   true, Available: false,
 				Diagnostic: &app.AgentDiagnostic{
-					State:            app.ReadinessNotInstalled,
-					Protocol:         "cli",
-					ConfigSource:     app.AgentConfigSourceBuiltin,
+					State: app.ReadinessNotInstalled, Protocol: "cli", ConfigSource: app.AgentConfigSourceBuiltin,
 					Capabilities:     app.AgentCapabilities{Version: app.CapabilityUnknown, Resume: app.CapabilityUnknown, EphemeralMCP: app.CapabilityUnknown, StrictGuard: app.CapabilityUnsupported, Auth: app.CapabilityUnknown},
-					ActionableReason: "未找到可执行文件",
-					NextStep:         "请安装 Claude Code CLI",
+					ActionableReason: "未找到可执行文件", NextStep: "请安装 Claude Code CLI",
 				},
 			},
 			{
 				Profile:   app.AgentProfile{ID: "bad-ver", Label: "Bad Version CLI", Protocol: "cli", Driver: "codex", Command: "badcodex", Roles: []workflow.Role{workflow.RoleBuilder}},
-				Builtin:   true,
-				Available: true,
+				Builtin:   true, Available: true,
 				Diagnostic: &app.AgentDiagnostic{
-					State:            app.ReadinessIncompatible,
-					Protocol:         "cli",
-					ConfigSource:     app.AgentConfigSourceBuiltin,
+					State: app.ReadinessIncompatible, Protocol: "cli", ConfigSource: app.AgentConfigSourceBuiltin,
 					Capabilities:     app.AgentCapabilities{Version: app.CapabilityUnsupported, Resume: app.CapabilityUnknown, EphemeralMCP: app.CapabilityUnknown, StrictGuard: app.CapabilityUnsupported, Auth: app.CapabilityUnknown},
-					ActionableReason: "版本输出不兼容",
-					NextStep:         "请升级 CLI",
+					ActionableReason: "版本输出不兼容", NextStep: "请升级 CLI",
 				},
 			},
 			{
 				Profile:   app.AgentProfile{ID: "my-custom", Label: "My Custom Agent", Protocol: "cli", Driver: "cli-template", Command: "myagent", Args: []string{"--token", "super-secret-arg-999", "--header", "Authorization: Bearer bearer-secret-1234", "--env", "OPENAI_API_KEY=sk-proj-1234567890abcdef1234"}, Env: map[string]string{"API_KEY": "super-secret-env-888"}, Roles: []workflow.Role{workflow.RolePlanner, workflow.RoleBuilder}},
-				Builtin:   false,
-				Available: true,
+				Builtin:   false, Available: true,
 				Diagnostic: &app.AgentDiagnostic{
-					State:            app.ReadinessProbeError,
-					Protocol:         "cli",
-					ConfigSource:     app.AgentConfigSourceFlowManaged,
-					ConfigPath:       "D:/cfg/agents.json",
+					State: app.ReadinessProbeError, Protocol: "cli", ConfigSource: app.AgentConfigSourceFlowManaged, ConfigPath: "D:/cfg/agents.json",
 					Capabilities:     app.AgentCapabilities{Version: app.CapabilityUnknown, Resume: app.CapabilityUnknown, EphemeralMCP: app.CapabilityUnknown, StrictGuard: app.CapabilityUnsupported, Auth: app.CapabilityUnknown},
-					ActionableReason: "探测失败",
-					NextStep:         "检查执行权限",
+					ActionableReason: "探测失败", NextStep: "检查执行权限",
 				},
 			},
 		},
@@ -113,10 +93,19 @@ func TestM3AgentsViewFiveStatesRedactionAndCRUD(t *testing.T) {
 	tt.Advance(16 * time.Millisecond)
 	tt.Frame()
 
-	for _, want := range []string{"已就绪", "已发现未验证", "未安装", "不兼容", "探测错误", "codex-cli 0.42.0", "缓存命中", "只读"} {
+	for _, want := range []string{"已就绪", "已安装 · 首次使用验证", "未安装", "不兼容", "探测错误", "codex-cli 0.42.0"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected AgentsView text %q, got %v", want, tt.Texts())
 		}
+	}
+	for _, id := range []string{"codex-cli", "agy-acp", "my-custom"} {
+		if err := tt.Click("技术详情:" + id); err != nil {
+			t.Fatalf("click tech details %s failed: %v", id, err)
+		}
+	}
+	tt.Frame()
+	if !tt.HasText("缓存命中") {
+		t.Fatalf("expected cache hit inside expanded tech details, got %v", tt.Texts())
 	}
 	allText := strings.Join(tt.Texts(), "\n")
 	for _, secret := range []string{"super-secret-arg-999", "super-secret-env-888", "bearer-secret-1234", "sk-proj-1234567890abcdef1234"} {
@@ -132,6 +121,10 @@ func TestM3AgentsViewFiveStatesRedactionAndCRUD(t *testing.T) {
 		t.Fatal("expected OnRefreshAgents called")
 	}
 
+	if err := tt.Click("▸ 高级：按角色分别指定"); err != nil {
+		t.Fatalf("click expand role split failed: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("保存默认绑定"); err != nil {
 		t.Fatalf("click save roles failed: %v", err)
 	}
@@ -139,13 +132,21 @@ func TestM3AgentsViewFiveStatesRedactionAndCRUD(t *testing.T) {
 		t.Fatalf("unexpected saved roles: %+v", savedRoles)
 	}
 
-	// Custom agent creation.
+	// Custom agent creation via collapsed form + advanced options.
+	if err := tt.Click("＋ 添加自定义 Agent"); err != nil {
+		t.Fatalf("click open custom form failed: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("▸ 高级选项"); err != nil {
+		t.Fatalf("click expand form advanced failed: %v", err)
+	}
+	tt.Frame()
 	st.Admin.FormID.Set("codebuddy-acp")
 	st.Admin.FormLabel.Set("CodeBuddy")
 	st.Admin.FormCommand.Set("codebuddy")
 	st.Admin.FormArgs.Set(`acp --mode "fast"`)
 	tt.Frame()
-	if err := tt.Click("添加并保存"); err != nil {
+	if err := tt.Click("保存 Agent"); err != nil {
 		t.Fatalf("click add custom agent failed: %v", err)
 	}
 	if savedCustom.ID != "codebuddy-acp" || len(savedCustom.Args) != 3 || savedCustom.Args[2] != "fast" {
@@ -197,14 +198,13 @@ func TestM3SettingsModalDispatchExtensionsDiagLogAndEscape(t *testing.T) {
 
 	var savedMode string
 	var copiedTail string
-	var exported, refreshed, pickedDir bool
+	var exported, refreshed bool
 	sh := NewWorkbenchShell(st, Actions{
 		AdminActions: AdminActions{
-			OnSaveSettings:    func(req app.UpdateSettingsRequest) { if req.BranchDispatchMode != nil { savedMode = *req.BranchDispatchMode } },
-			OnCopyDiagLog:     func(raw string) { copiedTail = raw },
-			OnExportDiagLog:   func() { exported = true },
-			OnRefreshDiagLog:  func() { refreshed = true },
-			OnPickSettingsDir: func() { pickedDir = true },
+			OnSaveSettings:   func(req app.UpdateSettingsRequest) { if req.BranchDispatchMode != nil { savedMode = *req.BranchDispatchMode } },
+			OnCopyDiagLog:    func(raw string) { copiedTail = raw },
+			OnExportDiagLog:  func() { exported = true },
+			OnRefreshDiagLog: func() { refreshed = true },
 		},
 	})
 	tt := ui.NewTester(sh.Render, 1280, 1500)
@@ -213,15 +213,29 @@ func TestM3SettingsModalDispatchExtensionsDiagLogAndEscape(t *testing.T) {
 	tt.Advance(16 * time.Millisecond)
 	tt.Frame()
 
-	for _, want := range []string{"工作台设置", "工作台核心", "改动 Diff", "打开设置与诊断日志", "错误 1 条", "ui.panic_boundary", "render_error"} {
+	if !tt.HasText("设置") {
+		t.Fatalf("expected SettingsModal title 设置, got %v", tt.Texts())
+	}
+	if err := tt.Click("实验室与诊断"); err != nil {
+		t.Fatalf("click diagnostics tab failed: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("错误 1 条") {
+		t.Fatalf("expected error summary, got %v", tt.Texts())
+	}
+	if err := tt.Click("▸ 查看原始日志"); err != nil {
+		t.Fatalf("expand raw logs failed: %v", err)
+	}
+	if err := tt.Click("▸ 开发者信息"); err != nil {
+		t.Fatalf("expand dev info failed: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{"工作台核心", "改动 Diff", "打开设置与诊断日志", "错误 1 条", "ui.panic_boundary", "render_error"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected SettingsModal text %q, got %v", want, tt.Texts())
 		}
 	}
 
-	if err := tt.Click("选择目录"); err != nil {
-		t.Fatalf("click pick dir failed: %v", err)
-	}
 	if err := tt.Click("复制最近日志"); err != nil {
 		t.Fatalf("click copy diag failed: %v", err)
 	}
@@ -231,8 +245,8 @@ func TestM3SettingsModalDispatchExtensionsDiagLogAndEscape(t *testing.T) {
 	if err := tt.Click("刷新诊断日志"); err != nil {
 		t.Fatalf("click refresh diag failed: %v", err)
 	}
-	if !pickedDir || copiedTail != `{"op":"ui.panic"}` || !exported || !refreshed {
-		t.Fatalf("missing diag/dir callbacks: picked=%v copied=%q exported=%v refreshed=%v", pickedDir, copiedTail, exported, refreshed)
+	if copiedTail != `{"op":"ui.panic"}` || !exported || !refreshed {
+		t.Fatalf("missing diag callbacks: copied=%q exported=%v refreshed=%v", copiedTail, exported, refreshed)
 	}
 
 	// Switch dispatch mode to confirm and save.
@@ -281,6 +295,7 @@ func TestAgentsViewCollapseUninstalledAndAutoDetectedBadge(t *testing.T) {
 	st.Admin.ActiveView.Set("agents")
 	cat := sampleAdminCatalog()
 	cat.AutoDetectedRoles = true
+	cat.AutoDetectedACP = true
 	st.Admin.SyncAgentsCatalog(cat)
 
 	sh := NewWorkbenchShell(st, Actions{})
@@ -288,24 +303,24 @@ func TestAgentsViewCollapseUninstalledAndAutoDetectedBadge(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
-	if !tt.HasText("已按本机可用 ACP 自动匹配") {
-		t.Fatalf("expected auto-detected badge, got %v", tt.Texts())
+	if !tt.HasText("已自动选择推荐 ACP") {
+		t.Fatalf("expected auto-detected ACP badge, got %v", tt.Texts())
 	}
-	if tt.HasText("Claude CLI") {
+	if tt.HasText("Claude") {
 		t.Fatalf("expected uninstalled agent card collapsed by default, got %v", tt.Texts())
 	}
 	if err := tt.Click("未安装（1） · 展开查看"); err != nil {
 		t.Fatalf("click expand uninstalled failed: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText("Claude CLI") {
+	if !tt.HasText("Claude") {
 		t.Fatalf("expected uninstalled agent card shown after expand, got %v", tt.Texts())
 	}
 	if err := tt.Click("未安装（1） · 收起"); err != nil {
 		t.Fatalf("click collapse uninstalled failed: %v", err)
 	}
 	tt.Frame()
-	if tt.HasText("Claude CLI") {
+	if tt.HasText("Claude") {
 		t.Fatalf("expected uninstalled agent card hidden after collapse, got %v", tt.Texts())
 	}
 

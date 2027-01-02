@@ -109,19 +109,61 @@ func TestWireM3AdminAgentsSettingsDiagAndPanicPersistence(t *testing.T) {
 		return true
 	})
 
-	// Settings open, save, dir picker.
+	// Bound custom agent delete with fallback + single-agent test connection.
+	acts.OnSaveCustomAgent(app.AgentProfile{
+		ID: "bound-local-acp", Label: "Bound Local ACP", Protocol: "acp", Driver: "acp",
+		Command: "bound-missing-bin-xyz", Args: []string{"acp"},
+		Roles: []workflow.Role{workflow.RolePlanner, workflow.RoleBuilder, workflow.RoleReviewer},
+	})
+	waitUI(func() bool {
+		cat := st.Admin.AgentsCatalog.Peek()
+		if cat == nil || st.Admin.AgentsBusy.Peek() {
+			return false
+		}
+		for _, a := range cat.Agents {
+			if a.Profile.ID == "bound-local-acp" {
+				return true
+			}
+		}
+		return false
+	})
+	acts.OnTestAgent("bound-local-acp")
+	waitUI(func() bool { return !st.Admin.AgentsBusy.Peek() })
+	acts.OnSaveDefaultRoles(workflow.RoleBindings{Planner: "bound-local-acp", Builder: "codex-cli", Reviewer: "claude-cli"})
+	waitUI(func() bool {
+		cat := st.Admin.AgentsCatalog.Peek()
+		return cat != nil && !st.Admin.AgentsBusy.Peek() && cat.DefaultRoles.Planner == "bound-local-acp"
+	})
+	acts.OnDeleteCustomAgentWithFallback("bound-local-acp", "agy-acp")
+	waitUI(func() bool {
+		cat := st.Admin.AgentsCatalog.Peek()
+		if cat == nil || st.Admin.AgentsBusy.Peek() || cat.DefaultRoles.Planner != "agy-acp" {
+			return false
+		}
+		for _, a := range cat.Agents {
+			if a.Profile.ID == "bound-local-acp" {
+				return false
+			}
+		}
+		return true
+	})
+
+	// Settings open & save (no speech models fetch on open or diag refresh).
 	acts.OnOpenSettings()
 	waitUI(func() bool {
 		return st.Admin.SettingsOpen.Peek() && !st.Admin.DiagLoading.Peek() && len(st.Admin.Extensions.Peek().Commands) == 24
 	})
+	w.wg.Wait()
+	drain()
+	if len(st.Admin.Speech.Models.Peek()) != 0 {
+		t.Fatalf("OnOpenSettings must not eagerly fetch speech models, got %d", len(st.Admin.Speech.Models.Peek()))
+	}
 	confirm := app.BranchDispatchConfirm
 	acts.OnSaveSettings(app.UpdateSettingsRequest{BranchDispatchMode: &confirm})
 	waitUI(func() bool {
 		ws := st.Admin.Settings.Peek()
 		return ws != nil && ws.BranchDispatchMode == app.BranchDispatchConfirm && !st.Admin.SettingsOpen.Peek()
 	})
-	acts.OnPickSettingsDir()
-	waitUI(func() bool { return st.Admin.SettingsCustomDir.Peek() == "D:/picked/dir" })
 
 	// Panic boundary writes redacted diag log, then read/copy/export diag log.
 	acts.OnRenderPanic("boom [REDACTED]", "stack trace line 1")
@@ -134,6 +176,11 @@ func TestWireM3AdminAgentsSettingsDiagAndPanicPersistence(t *testing.T) {
 		log := st.Admin.DiagLog.Peek()
 		return log != nil && len(log.Entries) > 0 && !st.Admin.DiagLoading.Peek()
 	})
+	w.wg.Wait()
+	drain()
+	if len(st.Admin.Speech.Models.Peek()) != 0 {
+		t.Fatalf("OnRefreshDiagLog must not fetch speech models, got %d", len(st.Admin.Speech.Models.Peek()))
+	}
 	acts.OnCopyDiagLog(st.Admin.DiagLog.Peek().RawTail)
 	copiedMu.Lock()
 	gotCopied := copiedText
@@ -163,7 +210,7 @@ func TestWireM3AdminAgentsSettingsDiagAndPanicPersistence(t *testing.T) {
 	acts.OnRunPaletteCommand("diag.export")
 	acts.OnRunPaletteCommand("project.add")
 	waitUI(func() bool {
-		return !st.Admin.AgentsBusy.Peek() && !st.Admin.DiagLoading.Peek() && pickedCount.Load() == 2
+		return !st.Admin.AgentsBusy.Peek() && !st.Admin.DiagLoading.Peek() && pickedCount.Load() == 1
 	})
 	st.SelectedRepo.Set(t.TempDir())
 	acts.OnRunPaletteCommand("session.new")

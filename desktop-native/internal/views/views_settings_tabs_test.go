@@ -51,13 +51,12 @@ func TestSettingsTabsGeneralAndNoLegacyControls(t *testing.T) {
 	st.Admin.Extensions.Set(sampleExtCatalog())
 	st.Admin.SettingsOpen.Set(true)
 
-	var pickedDir, refreshedDiag, refreshedModels bool
+	var refreshedDiag, refreshedModels bool
 	var savedReq *app.UpdateSettingsRequest
 	sh := NewWorkbenchShell(st, Actions{
 		AdminActions: AdminActions{
-			OnPickSettingsDir: func() { pickedDir = true },
-			OnRefreshDiagLog:  func() { refreshedDiag = true },
-			OnSaveSettings:    func(req app.UpdateSettingsRequest) { cp := req; savedReq = &cp },
+			OnRefreshDiagLog: func() { refreshedDiag = true },
+			OnSaveSettings:   func(req app.UpdateSettingsRequest) { cp := req; savedReq = &cp },
 			SpeechSettingsActions: SpeechSettingsActions{
 				OnRefreshSpeechModels: func() { refreshedModels = true },
 			},
@@ -77,8 +76,8 @@ func TestSettingsTabsGeneralAndNoLegacyControls(t *testing.T) {
 		"Crisp Studio Light", "Slate Studio Dark",
 		"本地目录选择", "core.workbench", "对标 Alma", "零凭据只读", "JSONL", "auth.json",
 	)
-	if pickedDir || refreshedDiag || refreshedModels {
-		t.Fatalf("unexpected side effects on general tab: picked=%v diag=%v models=%v", pickedDir, refreshedDiag, refreshedModels)
+	if refreshedDiag || refreshedModels {
+		t.Fatalf("unexpected side effects on general tab: diag=%v models=%v", refreshedDiag, refreshedModels)
 	}
 
 	st.Admin.SettingsThemeMode.Set(2)

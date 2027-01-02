@@ -14,12 +14,13 @@ type AdminActions struct {
 	OnBackToWorkbench   func()
 	OnRefreshAgents     func()
 	OnSaveDefaultRoles  func(workflow.RoleBindings)
-	OnSaveCustomAgent   func(app.AgentProfile)
-	OnDeleteCustomAgent func(id string)
-	OnOpenSettings      func()
-	OnSaveSettings      func(app.UpdateSettingsRequest)
-	OnPickSettingsDir   func()
-	OnRefreshDiagLog    func()
+	OnSaveCustomAgent             func(app.AgentProfile)
+	OnDeleteCustomAgent           func(id string)
+	OnDeleteCustomAgentWithFallback func(id, fallbackID string)
+	OnTestAgent                   func(profileID string)
+	OnOpenSettings                func()
+	OnSaveSettings                func(app.UpdateSettingsRequest)
+	OnRefreshDiagLog              func()
 	OnCopyDiagLog       func(rawTail string)
 	OnExportDiagLog     func()
 	OnOpenPalette       func()
@@ -67,8 +68,7 @@ type AdminState struct {
 	MCPFormError           *ui.Signal[string]
 	SettingsSaving         *ui.Signal[bool]
 	Speech                 *SpeechSettingsState
-	SettingsCustomDir    *ui.Signal[string]
-	Extensions           *ui.Signal[app.ExtensionCatalog]
+	Extensions             *ui.Signal[app.ExtensionCatalog]
 	DiagLog              *ui.Signal[*app.DiagLogView]
 	DiagLoading          *ui.Signal[bool]
 	DiagNotice           *ui.Signal[string]
@@ -122,8 +122,7 @@ func NewAdminState() *AdminState {
 		MCPFormError:           ui.NewSignal(""),
 		SettingsSaving:         ui.NewSignal(false),
 		Speech:                 NewSpeechSettingsState(),
-		SettingsCustomDir:    ui.NewSignal(""),
-		Extensions:           ui.NewSignalFunc(app.ExtensionCatalog{}, nil),
+		Extensions:             ui.NewSignalFunc(app.ExtensionCatalog{}, nil),
 		DiagLog:              ui.NewSignalFunc[*app.DiagLogView](nil, nil),
 		DiagLoading:          ui.NewSignal(false),
 		DiagNotice:           ui.NewSignal(""),

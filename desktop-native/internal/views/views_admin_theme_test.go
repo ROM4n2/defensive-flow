@@ -41,8 +41,8 @@ func TestM5AgentsViewDualThemeCardsAndForm(t *testing.T) {
 			tt.Frame()
 
 			for _, want := range []string{
-				"Agents 管理与就绪诊断", "默认角色绑定", "本机已发现 Agent（4）", "未安装（1）",
-				"已就绪", "已发现未验证", "未安装", "不兼容", "探测错误", "添加自定义 Agent",
+				"Agents", "默认助手", "已就绪（4）", "未安装（1）",
+				"已就绪", "已安装 · 首次使用验证", "未安装", "不兼容", "探测错误", "＋ 添加自定义 Agent",
 			} {
 				if !tt.HasText(want) {
 					t.Fatalf("theme=%s missing text %q in %v", themeMode, want, tt.Texts())
@@ -57,10 +57,18 @@ func TestM5AgentsViewDualThemeCardsAndForm(t *testing.T) {
 				t.Fatal("expected LeftCollapsed=false after clicking 展开左侧栏")
 			}
 
+			if err := tt.Click("＋ 添加自定义 Agent"); err != nil {
+				t.Fatalf("click open custom form failed: %v", err)
+			}
+			tt.Frame()
+			if err := tt.Click("▸ 高级选项"); err != nil {
+				t.Fatalf("click expand form advanced failed: %v", err)
+			}
+			tt.Frame()
 			st.Admin.FormID.Set("m5-agent")
 			st.Admin.FormCommand.Set("m5cmd")
 			tt.Frame()
-			if err := tt.Click("添加并保存"); err != nil {
+			if err := tt.Click("保存 Agent"); err != nil {
 				t.Fatalf("click submit agent failed: %v", err)
 			}
 			if saved.ID != "m5-agent" || saved.Command != "m5cmd" {
@@ -94,7 +102,7 @@ func TestM5SettingsModalThemeSegmentedDualSaveAndReset(t *testing.T) {
 			tt.Advance(16 * time.Millisecond)
 			tt.Frame()
 
-			for _, want := range []string{"工作台设置", "外观主题", "跟随系统", "浅色", "深色"} {
+			for _, want := range []string{"设置", "外观主题", "跟随系统", "浅色", "深色"} {
 				if !tt.HasText(want) {
 					t.Fatalf("theme=%s missing settings text %q", themeMode, want)
 				}

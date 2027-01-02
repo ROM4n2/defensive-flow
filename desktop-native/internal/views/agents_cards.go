@@ -95,9 +95,9 @@ func (sh *WorkbenchShell) renderAgentEntryCard(entry app.AgentEntry, isFallback 
 						sh.saveAllRolesTo(entry.Profile.ID)
 					}).Style(styleSoftAccentBtn, s.Padding(3, 8), s.FontSize(11))
 				}
-				if fn := getTestAgentHandler(); fn != nil {
+				if sh.actions.OnTestAgent != nil {
 					ui.Button("测试连接").Label("测试连接:"+entry.Profile.ID).Disabled(admin.AgentsBusy).OnClick(func() {
-						fn(entry.Profile.ID)
+						sh.actions.OnTestAgent(entry.Profile.ID)
 					}).Style(s.Padding(3, 8), s.FontSize(11), s.Radius(6), s.Background(Semantic.CardBg), s.TextColor(s.Palette.Text))
 				}
 				if !entry.Builtin {
@@ -105,6 +105,14 @@ func (sh *WorkbenchShell) renderAgentEntryCard(entry app.AgentEntry, isFallback 
 						sh.loadAgentIntoForm(entry.Profile, panel)
 					}).Style(s.Padding(3, 8), s.FontSize(11), s.Radius(6), s.Background(Semantic.CardBg), s.TextColor(s.Palette.Text))
 					ui.Button("删除").Label("删除Agent:"+entry.Profile.ID).Disabled(admin.AgentsBusy).OnClick(func() {
+						cat := admin.AgentsCatalog.Peek()
+						bound := boundRolesForAgent(cat, entry.Profile.ID)
+						_, fbIDs := fallbackAgentCandidates(cat, entry.Profile.ID, bound)
+						if len(fbIDs) > 0 {
+							panel.deleteFallbackID.Set(fbIDs[0])
+						} else {
+							panel.deleteFallbackID.Set("")
+						}
 						admin.PendingDeleteAgentID.Set(entry.Profile.ID)
 						admin.DeleteConfirmOpen.Set(true)
 					}).Style(styleSoftDangerBtn, s.Padding(3, 8), s.FontSize(11))

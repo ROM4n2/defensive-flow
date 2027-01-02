@@ -96,12 +96,44 @@ func (w *runtimeWiring) openAgentsAsync() {
 	w.loadAgentsInitialAsync()
 }
 
+func (w *runtimeWiring) applyTestedAgentIfLatest(seq uint64, entry app.AgentEntry) {
+	w.post(func() {
+		if w.agentsSeq.Load() != seq {
+			return
+		}
+		cur := w.st.Admin.AgentsCatalog.Peek()
+		if cur == nil {
+			return
+		}
+		cp := *cur
+		cp.Agents = append([]app.AgentEntry(nil), cur.Agents...)
+		replaced := false
+		for i := range cp.Agents {
+			if cp.Agents[i].Profile.ID == entry.Profile.ID {
+				cp.Agents[i] = entry
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			return
+		}
+		avail := make([]app.AgentAvailability, 0, len(cp.Agents))
+		for _, a := range cp.Agents {
+			avail = append(avail, app.AgentAvailability{
+				Profile: a.Profile, Available: a.Available, ResolvedPath: a.ResolvedPath, Error: a.Error, Diagnostic: a.Diagnostic,
+			})
+		}
+		w.st.Admin.SyncAgentsCatalog(cp)
+		w.st.Agents.Set(avail)
+	})
+}
+
 func (w *runtimeWiring) openSettingsAsync() {
 	admin := w.st.Admin
 	admin.SettingsOpen.Set(true)
 	admin.DiagNotice.Set("")
 	admin.DiagError.Set("")
-	w.refreshSpeechModelsAsync()
 	seq := w.beginDiagOp()
 	w.runAsync(func() {
 		defer w.endDiagOp()
@@ -126,7 +158,6 @@ func (w *runtimeWiring) openSettingsAsync() {
 func (w *runtimeWiring) refreshDiagLogAsync() {
 	admin := w.st.Admin
 	admin.DiagError.Set("")
-	w.refreshSpeechModelsAsync()
 	seq := w.beginDiagOp()
 	w.runAsync(func() {
 		defer w.endDiagOp()
@@ -205,20 +236,26 @@ func (w *runtimeWiring) adminActions() views.AdminActions {
 				}
 			})
 		},
-		OnOpenSettings: w.openSettingsAsync,
-		OnSaveSettings: w.saveSettings,
-		OnPickSettingsDir: func() {
-			if w.pickDirFn == nil {
-				return
-			}
+		OnDeleteCustomAgentWithFallback: func(id, fallbackID string) {
+			seq := w.beginAgentsOp()
 			w.runAsync(func() {
-				picked, err := w.pickDirFn("选择本地目录")
-				if err != nil || strings.TrimSpace(picked) == "" {
-					return
+				defer w.endAgentsOp()
+				if cat, err := w.ctrl.DeleteCustomAgentWithFallback(id, fallbackID); err == nil {
+					w.applyAgentsCatalogIfLatest(seq, cat)
 				}
-				w.post(func() { admin.SettingsCustomDir.Set(strings.TrimSpace(picked)) })
 			})
 		},
+		OnTestAgent: func(profileID string) {
+			seq := w.beginAgentsOp()
+			w.runAsync(func() {
+				defer w.endAgentsOp()
+				if entry, err := w.ctrl.TestAgentConnection(profileID); err == nil {
+					w.applyTestedAgentIfLatest(seq, entry)
+				}
+			})
+		},
+		OnOpenSettings: w.openSettingsAsync,
+		OnSaveSettings: w.saveSettings,
 		OnRefreshDiagLog: w.refreshDiagLogAsync,
 		OnCopyDiagLog: func(rawTail string) {
 			admin.DiagNotice.Set("")

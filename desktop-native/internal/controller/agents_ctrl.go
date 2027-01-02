@@ -68,7 +68,20 @@ func (c *WorkbenchController) SaveCustomAgent(prof app.AgentProfile) (app.Agents
 
 // DeleteCustomAgent 删除指定的自定义 Agent 配置。
 func (c *WorkbenchController) DeleteCustomAgent(id string) (app.AgentsCatalogResult, error) {
-	res, err := c.svc.DeleteCustomAgent(c.ctx, id)
+	return c.DeleteCustomAgentWithFallback(id, "")
+}
+
+// DeleteCustomAgentWithFallback 删除自定义 Agent；如目标正被默认角色引用则先改绑至 fallbackID。
+func (c *WorkbenchController) DeleteCustomAgentWithFallback(id, fallbackID string) (app.AgentsCatalogResult, error) {
+	var (
+		res app.AgentsCatalogResult
+		err error
+	)
+	if strings.TrimSpace(fallbackID) == "" {
+		res, err = c.svc.DeleteCustomAgent(c.ctx, id)
+	} else {
+		res, err = c.svc.DeleteCustomAgentWithFallback(c.ctx, id, fallbackID)
+	}
 	if err != nil {
 		ae := toAppError("input", err)
 		c.emitErr(ae)
@@ -77,6 +90,33 @@ func (c *WorkbenchController) DeleteCustomAgent(id string) (app.AgentsCatalogRes
 	c.emitAgentsCatalog(res)
 	c.emitNotice("已删除自定义 Agent：" + strings.TrimSpace(id))
 	return res, nil
+}
+
+// TestAgentConnection 仅在用户主动点击时对单条 Agent 执行有界只读连接检查。
+func (c *WorkbenchController) TestAgentConnection(profileID string) (app.AgentEntry, error) {
+	entry, err := c.svc.TestAgentConnection(c.ctx, profileID)
+	if err != nil {
+		ae := toAppError("input", err)
+		c.emitErr(ae)
+		return app.AgentEntry{}, ae
+	}
+	if entry.Diagnostic != nil {
+		switch entry.Diagnostic.State {
+		case app.ReadinessProbedReady:
+			msg := "连接检查通过：" + entry.Profile.ID
+			if entry.Diagnostic.Version != "" {
+				msg += "（" + entry.Diagnostic.Version + "）"
+			}
+			c.emitNotice(msg)
+		case app.ReadinessNotInstalled:
+			c.emitNotice("未检测到可执行文件：" + entry.Profile.ID)
+		default:
+			if entry.Diagnostic.ActionableReason != "" {
+				c.emitNotice("检查提示：" + entry.Diagnostic.ActionableReason)
+			}
+		}
+	}
+	return entry, nil
 }
 
 // UpdateDefaultRoles 校验并保存默认角色绑定。
