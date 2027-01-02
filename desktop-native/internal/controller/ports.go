@@ -47,6 +47,9 @@ type InspectorBackend interface {
 	DiscardWorkingTreeFile(ctx context.Context, req app.DiscardWorkingTreeFileRequest) error
 	StageWorkingTreeFile(ctx context.Context, req app.WorkingTreeFileActionRequest) error
 	UnstageWorkingTreeFile(ctx context.Context, req app.WorkingTreeFileActionRequest) error
+	ApplyWorkingTreePatch(ctx context.Context, req app.WorkingTreePatchRequest) error
+	InspectRepoPRStatus(ctx context.Context, repo string) (app.RepoPRStatus, error)
+	BuildSanitizedPRDraft(ctx context.Context, repo string) (string, error)
 	StageAllWorkingTree(ctx context.Context, repo string) error
 	UnstageAllWorkingTree(ctx context.Context, repo string) error
 	CommitStagedChanges(ctx context.Context, req app.CommitWorkingTreeRequest) (app.CommitWorkingTreeResult, error)

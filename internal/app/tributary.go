@@ -130,6 +130,7 @@ type StartTributaryRequest struct {
 	SessionID      string                           `json:"session_id"`
 	Brief          string                           `json:"brief"`
 	Title          string                           `json:"title,omitempty"`
+	BaseSHA        string                           `json:"base_sha,omitempty"`
 	WorkerProfile  string                           `json:"worker_profile,omitempty"`
 	VerifyCommand  []string                         `json:"verify_command,omitempty"`
 	SkipAutoVerify bool                             `json:"skip_auto_verify,omitempty"`

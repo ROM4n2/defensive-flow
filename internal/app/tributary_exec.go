@@ -49,6 +49,16 @@ func (s *Service) StartTributary(ctx context.Context, req StartTributaryRequest)
 	if err != nil {
 		return StartTributaryResult{}, appErr("git", "源仓库不可用", err.Error(), mainRec.Repo, false)
 	}
+	baseSHA := repoInfo.HeadSHA
+	if reqBase := strings.TrimSpace(req.BaseSHA); reqBase != "" {
+		if !isHexSHA40(reqBase) {
+			return StartTributaryResult{}, appErr("input", "分叉起始提交 SHA 格式无效（需 40 位小写十六进制）", reqBase, mainRec.Repo, false)
+		}
+		if _, dErr := s.workspaces.ReadCommitDetail(ctx, mainRec.Repo, reqBase, 1); dErr != nil {
+			return StartTributaryResult{}, appErr("git", "指定的分叉起始提交不存在", dErr.Error(), reqBase, false)
+		}
+		baseSHA = reqBase
+	}
 
 	tribID := newTributaryID()
 	tribDir := filepath.Join(sessionDir, tributariesDirName, tribID)
@@ -57,7 +67,7 @@ func (s *Service) StartTributary(ctx context.Context, req StartTributaryRequest)
 		return StartTributaryResult{}, appErr("git", "创建支流 Worktree 目录失败", err.Error(), wtOutDir, false)
 	}
 	task := workflow.Task{
-		BaseSHA:    repoInfo.HeadSHA,
+		BaseSHA:    baseSHA,
 		Brief:      clipTitleRunes(brief, 120),
 		Acceptance: "silent-background",
 	}
@@ -84,7 +94,7 @@ func (s *Service) StartTributary(ctx context.Context, req StartTributaryRequest)
 		Status:         "running",
 		WorktreePath:   wsSess.BuilderDir(),
 		WorktreeBranch: wsSess.BranchRef(),
-		BaseSHA:        repoInfo.HeadSHA,
+		BaseSHA:        baseSHA,
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
@@ -124,7 +134,7 @@ func (s *Service) StartTributary(ctx context.Context, req StartTributaryRequest)
 	}
 
 	assistantMsg, card, verifyCard, finishPlan, outErr := s.executeTributaryTurn(
-		ctx, mainRec, &trib, tribDir, wsSess, repoInfo.HeadSHA,
+		ctx, mainRec, &trib, tribDir, wsSess, baseSHA,
 		prof, buildTributaryWorkerPrompt(brief), req.VerifyCommand, req.SkipAutoVerify, req.OnDelta, nil,
 	)
 

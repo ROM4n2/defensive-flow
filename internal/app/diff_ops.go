@@ -97,6 +97,34 @@ func (s *Service) CommitStagedChanges(ctx context.Context, req CommitWorkingTree
 	return res, nil
 }
 
+// WorkingTreePatchRequest 描述对主工作区执行单块（Hunk）暂存、取消暂存或回滚的请求。
+type WorkingTreePatchRequest struct {
+	Repo  string `json:"repo"`
+	Path  string `json:"path"`
+	Patch string `json:"patch"`
+	Mode  string `json:"mode"` // "stage" | "unstage" | "discard"
+}
+
+// ApplyWorkingTreePatch 对主工作区单个文件补丁块执行暂存、取消暂存或回滚。
+func (s *Service) ApplyWorkingTreePatch(ctx context.Context, req WorkingTreePatchRequest) error {
+	repo, _, err := validateWorkingTreeFileReq(WorkingTreeFileActionRequest{Repo: req.Repo, Path: req.Path})
+	if err != nil {
+		return err
+	}
+	mode := workspace.WorkingTreePatchMode(strings.TrimSpace(req.Mode))
+	switch mode {
+	case workspace.PatchStage, workspace.PatchUnstage, workspace.PatchDiscard:
+	default:
+		return appErr("input", "不支持的补丁操作模式", req.Mode, req.Path, false)
+	}
+	opCtx, cancel := context.WithTimeout(ctx, s.diffTimeoutOrDefault())
+	defer cancel()
+	if err := s.workspaces.ApplyWorkingTreePatch(opCtx, repo, req.Patch, mode); err != nil {
+		return appErr("git", "应用代码补丁块失败", err.Error(), req.Path, false)
+	}
+	return nil
+}
+
 func validateWorkingTreeFileReq(req WorkingTreeFileActionRequest) (string, string, error) {
 	repo := strings.TrimSpace(req.Repo)
 	if repo == "" {

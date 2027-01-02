@@ -154,6 +154,7 @@ type Manager interface {
 	DiscardWorkingTreeFile(ctx context.Context, repo, relPath string) error
 	StageWorkingTreeFile(ctx context.Context, repo, relPath string) error
 	UnstageWorkingTreeFile(ctx context.Context, repo, relPath string) error
+	ApplyWorkingTreePatch(ctx context.Context, repo, patch string, mode WorkingTreePatchMode) error
 	StageAllWorkingTree(ctx context.Context, repo string) error
 	UnstageAllWorkingTree(ctx context.Context, repo string) error
 	CommitStagedChanges(ctx context.Context, repo, message string) (CommitResult, error)

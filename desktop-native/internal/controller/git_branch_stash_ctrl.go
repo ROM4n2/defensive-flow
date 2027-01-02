@@ -129,3 +129,35 @@ func (c *WorkbenchController) PruneRepoWorktrees(repo string) (app.PruneRepoWork
 	}
 	return pruned, list, nil
 }
+
+// ApplyWorkingTreePatch 对主工作区执行单块（Hunk）暂存、取消暂存或回滚。
+func (c *WorkbenchController) ApplyWorkingTreePatch(req app.WorkingTreePatchRequest) error {
+	if err := c.svc.ApplyWorkingTreePatch(c.ctx, req); err != nil {
+		ae := toAppError("git", err)
+		c.emitErr(ae)
+		return ae
+	}
+	return nil
+}
+
+// InspectRepoPRStatus 读取当前分支的只读 PR 与 CI 汇总。
+func (c *WorkbenchController) InspectRepoPRStatus(repo string) (app.RepoPRStatus, error) {
+	res, err := c.svc.InspectRepoPRStatus(c.ctx, repo)
+	if err != nil {
+		ae := toAppError("git", err)
+		c.emitErr(ae)
+		return app.RepoPRStatus{}, ae
+	}
+	return res, nil
+}
+
+// BuildSanitizedPRDraft 生成当前分支的脱敏 PR 标题与提交摘要草稿。
+func (c *WorkbenchController) BuildSanitizedPRDraft(repo string) (string, error) {
+	draft, err := c.svc.BuildSanitizedPRDraft(c.ctx, repo)
+	if err != nil {
+		ae := toAppError("git", err)
+		c.emitErr(ae)
+		return "", ae
+	}
+	return draft, nil
+}
