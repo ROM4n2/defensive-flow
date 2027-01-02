@@ -23,11 +23,20 @@ import (
 	"github.com/ROM4n2/defensive-flow/internal/workspace"
 )
 
-const coordinatorMCPServerName = "dfs-flow"
+const (
+	coordinatorMCPServerName = "dfs-flow"
+
+	maxMCPProposalBriefBytes    = 16 * 1024
+	maxMCPProposalsPerTurn      = 16
+	defaultListTributariesLimit = 20
+	maxListTributariesLimit     = 100
+	maxListTributariesBytes     = 32 * 1024
+	conciseTributarySummaryMax  = 160
+)
 
 type dispatchTributaryInput struct {
 	Title         string `json:"title" jsonschema:"简短支流标题（建议 4-24 字）"`
-	Brief         string `json:"brief" jsonschema:"完整、自包含、可直接执行的任务说明"`
+	Brief         string `json:"brief" jsonschema:"完整、自包含、可直接执行的任务说明（最大 16 KiB）"`
 	WorkerProfile string `json:"worker_profile,omitempty" jsonschema:"可选指定 Worker Profile ID"`
 }
 
@@ -38,10 +47,17 @@ type dispatchTributaryOutput struct {
 	DispatchMode string `json:"dispatch_mode"`
 }
 
-type listTributariesInput struct{}
+type listTributariesInput struct {
+	ResponseFormat string `json:"response_format,omitempty" jsonschema:"输出详细程度：concise（默认，精简字段）或 detailed（完整摘要字段）"`
+	Limit          int    `json:"limit,omitempty" jsonschema:"可选最大返回条数（默认 20，最大 100）"`
+}
 
 type listTributariesOutput struct {
-	Tributaries []TributarySummary `json:"tributaries"`
+	ResponseFormat string             `json:"response_format"`
+	Total          int                `json:"total"`
+	Truncated      bool               `json:"truncated,omitempty"`
+	Omitted        int                `json:"omitted,omitempty"`
+	Tributaries    []TributarySummary `json:"tributaries"`
 }
 
 // coordinatorMCPEndpoint 是基于官方 modelcontextprotocol/go-sdk 的每会话临时 Streamable HTTP MCP 端点。
@@ -90,7 +106,7 @@ func (e *coordinatorMCPEndpoint) beginTurn() {
 	e.mu.Unlock()
 }
 
-func (e *coordinatorMCPEndpoint) addProposal(p BranchProposal) bool {
+func (e *coordinatorMCPEndpoint) addProposal(p BranchProposal) (bool, error) {
 	key := proposalDedupeKey(p.Title, p.Brief)
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -98,11 +114,14 @@ func (e *coordinatorMCPEndpoint) addProposal(p BranchProposal) bool {
 		e.seenKeys = make(map[string]bool)
 	}
 	if e.seenKeys[key] {
-		return false
+		return false, nil
+	}
+	if len(e.proposals) >= maxMCPProposalsPerTurn {
+		return false, fmt.Errorf("proposal limit reached for this turn (max %d); consolidate remaining tasks or wait for the next turn", maxMCPProposalsPerTurn)
 	}
 	e.seenKeys[key] = true
 	e.proposals = append(e.proposals, p)
-	return true
+	return true, nil
 }
 
 func (e *coordinatorMCPEndpoint) drainProposals() []BranchProposal {
@@ -173,6 +192,7 @@ func (s *Service) ensureCoordinatorMCP(sessionID string) (*coordinatorMCPEndpoin
 		Version: "0.1.0",
 	}, nil)
 
+	// 工具注册顺序固定为 dispatch_tributary -> list_tributaries，保证 Prompt Caching 前缀稳定性。
 	mcp.AddTool(mcpSrv, &mcp.Tool{
 		Name:        "dispatch_tributary",
 		Description: "向 dfs-flow 控制面提交一条并行支流派工提案（对当前主工作区完全只读，不修改主工作区任何文件；后续由宿主按用户的 auto/confirm 策略在隔离 Worktree 中执行）。当用户要求拆分并行任务或确认方案时请直接调用。",
@@ -185,7 +205,10 @@ func (s *Service) ensureCoordinatorMCP(sessionID string) (*coordinatorMCPEndpoin
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in dispatchTributaryInput) (*mcp.CallToolResult, dispatchTributaryOutput, error) {
 		brief := strings.TrimSpace(in.Brief)
 		if brief == "" {
-			return nil, dispatchTributaryOutput{}, errors.New("brief is required")
+			return nil, dispatchTributaryOutput{}, errors.New(`brief is required and cannot be empty; valid example: {"title":"补齐单测","brief":"为 internal/foo 增加表驱动测试并运行 go test ./internal/foo","worker_profile":"codex-cli"}`)
+		}
+		if len(brief) > maxMCPProposalBriefBytes {
+			return nil, dispatchTributaryOutput{}, fmt.Errorf(`brief exceeds limit (%d bytes > %d bytes); split into focused single-slice proposals. valid example: {"title":"拆分任务","brief":"仅处理模块 A 的单测"}`, len(brief), maxMCPProposalBriefBytes)
 		}
 		title := strings.TrimSpace(in.Title)
 		if title == "" {
@@ -198,7 +221,9 @@ func (s *Service) ensureCoordinatorMCP(sessionID string) (*coordinatorMCPEndpoin
 			Brief:         brief,
 			Status:        ProposalStatusProposed,
 		}
-		ep.addProposal(prop)
+		if _, addErr := ep.addProposal(prop); addErr != nil {
+			return nil, dispatchTributaryOutput{}, addErr
+		}
 		mode := BranchDispatchAuto
 		if settings, serr := s.GetSettings(); serr == nil && settings.BranchDispatchMode != "" {
 			mode = settings.BranchDispatchMode
@@ -209,7 +234,10 @@ func (s *Service) ensureCoordinatorMCP(sessionID string) (*coordinatorMCPEndpoin
 			Title:        prop.Title,
 			DispatchMode: mode,
 		}
-		return &mcp.CallToolResult{}, out, nil
+		raw, _ := json.Marshal(out)
+		return &mcp.CallToolResult{
+			Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}},
+		}, out, nil
 	})
 
 	mcp.AddTool(mcpSrv, &mcp.Tool{
@@ -221,15 +249,27 @@ func (s *Service) ensureCoordinatorMCP(sessionID string) (*coordinatorMCPEndpoin
 			DestructiveHint: boolPtr(false),
 			OpenWorldHint:   boolPtr(false),
 		},
-	}, func(_ context.Context, _ *mcp.CallToolRequest, _ listTributariesInput) (*mcp.CallToolResult, listTributariesOutput, error) {
-		items := s.listTributarySummaries(ep.sessionID)
-		if items == nil {
-			items = []TributarySummary{}
+	}, func(_ context.Context, _ *mcp.CallToolRequest, in listTributariesInput) (*mcp.CallToolResult, listTributariesOutput, error) {
+		format := strings.ToLower(strings.TrimSpace(in.ResponseFormat))
+		if format == "" {
+			format = "concise"
 		}
-		raw, _ := json.Marshal(listTributariesOutput{Tributaries: items})
+		if format != "concise" && format != "detailed" {
+			return nil, listTributariesOutput{}, fmt.Errorf(`invalid response_format %q; expected "concise" or "detailed". valid example: {"response_format":"concise","limit":20}`, in.ResponseFormat)
+		}
+		limit := in.Limit
+		if limit <= 0 {
+			limit = defaultListTributariesLimit
+		}
+		if limit > maxListTributariesLimit {
+			limit = maxListTributariesLimit
+		}
+		allItems := s.listTributarySummaries(ep.sessionID)
+		out := buildBoundedListTributariesOutput(allItems, format, limit, maxListTributariesBytes)
+		raw, _ := json.Marshal(out)
 		return &mcp.CallToolResult{
 			Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}},
-		}, listTributariesOutput{Tributaries: items}, nil
+		}, out, nil
 	})
 
 	handler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
@@ -272,6 +312,54 @@ func (s *Service) closeAllCoordinatorMCPs(ctx context.Context) {
 		_ = v.(*coordinatorMCPEndpoint).close(ctx)
 		return true
 	})
+}
+
+func formatTributarySummaryForMCP(item TributarySummary, format string) TributarySummary {
+	if format == "concise" {
+		return TributarySummary{
+			ID:                item.ID,
+			SessionID:         item.SessionID,
+			Title:             item.Title,
+			WorkerProfile:     item.WorkerProfile,
+			Status:            item.Status,
+			ConfluenceTier:    item.ConfluenceTier,
+			Summary:           truncateUTF8(RedactSensitiveText(item.Summary), conciseTributarySummaryMax),
+			LatestCommitSHA:   item.LatestCommitSHA,
+			ChangedFilesCount: item.ChangedFilesCount,
+			NoEdit:            item.NoEdit,
+			VerifyRan:         item.VerifyRan,
+			VerifyPassed:      item.VerifyPassed,
+			Absorbed:          item.Absorbed,
+			UpdatedAt:         item.UpdatedAt,
+		}
+	}
+	item.Summary = truncateUTF8(RedactSensitiveText(item.Summary), 400)
+	item.SystemicSuggestion = truncateUTF8(RedactSensitiveText(item.SystemicSuggestion), 500)
+	return item
+}
+
+func buildBoundedListTributariesOutput(allItems []TributarySummary, format string, limit, maxBytes int) listTributariesOutput {
+	total := len(allItems)
+	capN := min(total, limit)
+	out := listTributariesOutput{
+		ResponseFormat: format,
+		Total:          total,
+		Tributaries:    make([]TributarySummary, 0, capN),
+	}
+	for i := range capN {
+		candidate := formatTributarySummaryForMCP(allItems[i], format)
+		out.Tributaries = append(out.Tributaries, candidate)
+		omitted := total - len(out.Tributaries)
+		out.Omitted = omitted
+		out.Truncated = omitted > 0
+		if raw, err := json.Marshal(out); err != nil || len(raw) > maxBytes {
+			out.Tributaries = out.Tributaries[:len(out.Tributaries)-1]
+			break
+		}
+	}
+	out.Omitted = total - len(out.Tributaries)
+	out.Truncated = out.Omitted > 0
+	return out
 }
 
 func mergeBranchProposals(primary, fallback []BranchProposal) []BranchProposal {

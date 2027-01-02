@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -182,7 +183,7 @@ func (s *Service) SendSideChatMessage(ctx context.Context, req SendSideChatMessa
 	var history []SessionMessage
 	var histErr error
 	if recErr == nil {
-		history, histErr = loadSessionMessages(sessionDir)
+		history, histErr = s.loadSessionMessages(sessionDir)
 	}
 	mu.Unlock()
 	if recErr != nil {
@@ -226,6 +227,7 @@ func (s *Service) SendSideChatMessage(ctx context.Context, req SendSideChatMessa
 		thinkingBuf   strings.Builder
 		textBuf       strings.Builder
 		tools         []SessionToolEvent
+		toolsOmitted  int
 		thinkingStart time.Time
 		thinkingMs    int64
 	)
@@ -271,7 +273,7 @@ func (s *Service) SendSideChatMessage(ctx context.Context, req SendSideChatMessa
 			textBuf.WriteString(chunk)
 			emitDelta("text_delta", chunk, ev.Title, ev.Summary, "", ev.Path, ev.Status)
 		case executor.StreamToolCall, executor.StreamToolResult, executor.StreamCommandOutput, executor.StreamFileChange, executor.StreamPermissionDenied:
-			tools = append(tools, SessionToolEvent{
+			tools = appendBoundedToolEvent(tools, &toolsOmitted, SessionToolEvent{
 				Kind:    string(ev.Kind),
 				Title:   ev.Title,
 				Summary: ev.Summary,
@@ -310,11 +312,18 @@ func (s *Service) SendSideChatMessage(ctx context.Context, req SendSideChatMessa
 	errText := ""
 	var outErr error
 	if invErr != nil {
-		if ctx.Err() != nil {
+		switch {
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			status = "error"
+			errText = "本轮旁聊执行超时"
+			code := classifyStepErr(ctx, invErr, "timeout")
+			outErr = appErr(code, errText, invErr.Error(), "", true)
+			emitDelta("error", "", errText, errText, "", "", "error")
+		case errors.Is(ctx.Err(), context.Canceled):
 			status = "cancelled"
 			errText = "本轮旁聊已取消"
 			emitDelta("done", "", "", "已取消", "", "", "cancelled")
-		} else {
+		default:
 			status = "error"
 			errText = invErr.Error()
 			code := classifyStepErr(ctx, invErr, "executor")
@@ -329,13 +338,13 @@ func (s *Service) SendSideChatMessage(ctx context.Context, req SendSideChatMessa
 		ID:                   assistantID,
 		Sender:               "assistant",
 		ProfileID:            prof.ID,
-		Content:              finalText,
-		Thinking:             thinkingBuf.String(),
+		Content:              truncateHeadTailUTF8(finalText, maxSessionMessageContentBytes),
+		Thinking:             truncateHeadTailUTF8(thinkingBuf.String(), maxSessionMessageThinkingBytes),
 		ThinkingMs:           thinkingMs,
 		Tools:                tools,
 		UnexpectedDirtyFiles: unexpectedDirty,
 		Status:               status,
-		Error:                errText,
+		Error:                truncateHeadTailUTF8(errText, maxSessionErrorBytes),
 		CreatedAt:            s.now(),
 	}
 

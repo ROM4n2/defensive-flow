@@ -137,6 +137,9 @@ func (s *Service) StartTributary(ctx context.Context, req StartTributaryRequest)
 		ctx, mainRec, &trib, tribDir, wsSess, baseSHA,
 		prof, buildTributaryWorkerPrompt(brief), req.VerifyCommand, req.SkipAutoVerify, req.OnDelta, nil,
 	)
+	if finishPlan.skipped {
+		return s.finalizeStartTributarySkipped(mainRec, trib, tribDir, tribMu, userMsg, outErr)
+	}
 
 	tribMu.Lock()
 	_ = appendSessionMessage(tribDir, assistantMsg)
@@ -150,7 +153,7 @@ func (s *Service) StartTributary(ctx context.Context, req StartTributaryRequest)
 			CreatedAt:    s.now(),
 		})
 	}
-	allTribMsgs, loadErr := loadSessionMessages(tribDir)
+	allTribMsgs, loadErr := s.loadSessionMessages(tribDir)
 	if loadErr != nil {
 		allTribMsgs = []SessionMessage{userMsg, assistantMsg}
 	}
@@ -229,7 +232,7 @@ func (s *Service) InspectTributary(sessionID, tribID string) (TributaryView, err
 		tribMu.Unlock()
 		return TributaryView{}, err
 	}
-	msgs, err := loadSessionMessages(tribDir)
+	msgs, err := s.loadSessionMessages(tribDir)
 	tribMu.Unlock()
 	if err != nil {
 		return TributaryView{}, err
@@ -330,6 +333,9 @@ func (s *Service) SendTributaryMessage(ctx context.Context, req SendTributaryMes
 		ctx, mainRec, &trib, tribDir, wsSess, parentSHA,
 		prof, msg, req.VerifyCommand, req.SkipAutoVerify, req.OnDelta, req.Attachments,
 	)
+	if finishPlan.skipped {
+		return s.finalizeSendTributarySkipped(req, trib, tribDir, tribMu, userMsg, outErr)
+	}
 
 	tribMu.Lock()
 	current, loadRecErr := loadTributaryRecord(tribDir)
@@ -349,7 +355,7 @@ func (s *Service) SendTributaryMessage(ctx context.Context, req SendTributaryMes
 			CreatedAt:    s.now(),
 		})
 	}
-	allMsgs, loadErr := loadSessionMessages(tribDir)
+	allMsgs, loadErr := s.loadSessionMessages(tribDir)
 	if loadErr != nil {
 		allMsgs = []SessionMessage{userMsg, assistantMsg}
 	}

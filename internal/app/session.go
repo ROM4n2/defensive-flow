@@ -271,7 +271,7 @@ func (s *Service) InspectSession(sessionID string) (SessionView, error) {
 	if err != nil {
 		return SessionView{}, err
 	}
-	msgs, err := loadSessionMessages(sessionDir)
+	msgs, err := s.loadSessionMessages(sessionDir)
 	if err != nil {
 		return SessionView{}, err
 	}

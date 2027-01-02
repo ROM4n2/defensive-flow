@@ -54,7 +54,7 @@ func (s *Service) runTributaryVerifyCommand(ctx context.Context, repo, commitSHA
 	}
 	output := outBuf.String()
 	if len(output) > maxVerifyOutputBytes {
-		output = output[:maxVerifyOutputBytes] + "\n…（已截断）"
+		output = truncateUTF8(output, maxVerifyOutputBytes) + "\n…（已截断）"
 	}
 	if checkoutErr != nil {
 		card.Passed = false
