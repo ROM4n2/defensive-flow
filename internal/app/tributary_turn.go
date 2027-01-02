@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ROM4n2/defensive-flow/internal/executor"
@@ -16,6 +17,7 @@ type attemptFinishPlan struct {
 	candidateSHA    string
 	candidateSource workflow.CandidateSource
 	status          workflow.AttemptStatus
+	skipped         bool
 }
 
 func (s *Service) executeTributaryTurn(
@@ -37,6 +39,7 @@ func (s *Service) executeTributaryTurn(
 		thinkingBuf   strings.Builder
 		textBuf       strings.Builder
 		tools         []SessionToolEvent
+		toolsOmitted  int
 		thinkingStart time.Time
 		thinkingMs    int64
 	)
@@ -80,7 +83,7 @@ func (s *Service) executeTributaryTurn(
 			textBuf.WriteString(chunk)
 			emitDelta("text_delta", chunk, ev.Title, ev.Summary, "", ev.Path, ev.Status)
 		case executor.StreamToolCall, executor.StreamToolResult, executor.StreamCommandOutput, executor.StreamFileChange, executor.StreamPermissionDenied:
-			tools = append(tools, SessionToolEvent{
+			tools = appendBoundedToolEvent(tools, &toolsOmitted, SessionToolEvent{
 				Kind:    string(ev.Kind),
 				Title:   ev.Title,
 				Summary: ev.Summary,
@@ -94,7 +97,12 @@ func (s *Service) executeTributaryTurn(
 
 	cp, guardCfg, allowedScope, cpErr := s.beginTributaryTurnGuarded(ctx, tribDir, mainRec, trib, wsSess, parentSHA)
 	if cpErr != nil {
-		return SessionMessage{}, WorkerDispatchCard{}, nil, attemptFinishPlan{}, cpErr
+		trib.Status = "error"
+		trib.TierReason = truncateUTF8(cpErr.Error(), 200)
+		if cp.AttemptID != "" {
+			s.finishTributaryAttempt(ctx, tribDir, &cp, "", "", workflow.AttemptStatusFailed)
+		}
+		return SessionMessage{}, WorkerDispatchCard{}, nil, attemptFinishPlan{skipped: true}, cpErr
 	}
 	s.publishSessionDelta(mainRec.ID, trib.ID, workflow.StateDeltaTributaryChanged)
 
@@ -136,13 +144,22 @@ func (s *Service) executeTributaryTurn(
 	finalAttemptStatus := workflow.AttemptStatusCompleted
 	var finalCandSrc workflow.CandidateSource
 	if invErr != nil {
-		if ctx.Err() != nil {
+		switch {
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			status = "error"
+			errText = "支流任务执行超时"
+			card.Error = errText
+			trib.Status = "error"
+			finalAttemptStatus = workflow.AttemptStatusFailed
+			outErr = s.mapTributaryExecErr(ctx, invErr)
+			emitDelta("error", "", errText, errText, "", "", "error")
+		case errors.Is(ctx.Err(), context.Canceled):
 			status = "cancelled"
 			errText = "支流任务已取消"
 			trib.Status = "cancelled"
 			finalAttemptStatus = workflow.AttemptStatusCancelled
 			emitDelta("done", "", "", "已取消", "", "", "cancelled")
-		} else {
+		default:
 			status = "error"
 			errText = invErr.Error()
 			card.Error = errText
@@ -224,7 +241,7 @@ func (s *Service) executeTributaryTurn(
 		status:          finalAttemptStatus,
 	}
 	refreshTributaryAcceptance(tribDir, trib)
-	msg := SessionMessage{
+	msg := boundSessionMessageForStorage(SessionMessage{
 		ID:           assistantID,
 		Sender:       "assistant",
 		Kind:         "worker_dispatch",
@@ -237,7 +254,75 @@ func (s *Service) executeTributaryTurn(
 		Status:       status,
 		Error:        errText,
 		CreatedAt:    s.now(),
-	}
+	})
 	s.emitHook(ctx, HookPayload{Event: HookTributaryCompleted, SessionID: mainRec.ID, TributaryID: trib.ID, Repo: mainRec.Repo, CommitSHA: card.CommitSHA, Meta: map[string]string{"status": status, "tier": trib.ConfluenceTier}})
 	return msg, card, verifyCard, finishPlan, outErr
+}
+
+func (s *Service) finalizeStartTributarySkipped(
+	mainRec SessionRecord,
+	trib TributaryRecord,
+	tribDir string,
+	tribMu *sync.Mutex,
+	userMsg SessionMessage,
+	outErr error,
+) (StartTributaryResult, error) {
+	tribMu.Lock()
+	allTribMsgs, loadErr := s.loadSessionMessages(tribDir)
+	if loadErr != nil {
+		allTribMsgs = []SessionMessage{userMsg}
+	}
+	trib.MessageCount = len(allTribMsgs)
+	trib.Status = "error"
+	trib.UpdatedAt = s.now()
+	if saveErr := saveTributaryRecord(tribDir, trib); saveErr != nil {
+		s.RecordDiagEvent(DiagLogEntry{
+			Source: "tributary", Level: "warn", Op: "rollback_start_status",
+			OK: false, Code: "evidence", Message: "前置守卫失败后回写支流状态失败", Detail: saveErr.Error(),
+		})
+	}
+	tribMu.Unlock()
+	s.publishSessionDelta(mainRec.ID, trib.ID, workflow.StateDeltaTributaryChanged)
+	mainView, _ := s.InspectSession(mainRec.ID)
+	view := TributaryView{
+		Tributary:     trib,
+		Messages:      allTribMsgs,
+		RuntimeStatus: s.sessions.Status(tributaryRuntimeKey(mainRec.ID, trib.ID)),
+	}
+	return StartTributaryResult{View: view, MainView: mainView}, outErr
+}
+
+func (s *Service) finalizeSendTributarySkipped(
+	req SendTributaryMessageRequest,
+	trib TributaryRecord,
+	tribDir string,
+	tribMu *sync.Mutex,
+	userMsg SessionMessage,
+	outErr error,
+) (SendTributaryMessageResult, error) {
+	tribMu.Lock()
+	if current, loadRecErr := loadTributaryRecord(tribDir); loadRecErr == nil {
+		trib.Absorbed = current.Absorbed
+	}
+	allMsgs, loadErr := s.loadSessionMessages(tribDir)
+	if loadErr != nil {
+		allMsgs = []SessionMessage{userMsg}
+	}
+	trib.MessageCount = len(allMsgs)
+	trib.Status = "error"
+	trib.UpdatedAt = s.now()
+	if saveErr := saveTributaryRecord(tribDir, trib); saveErr != nil {
+		s.RecordDiagEvent(DiagLogEntry{
+			Source: "tributary", Level: "warn", Op: "rollback_send_status",
+			OK: false, Code: "evidence", Message: "前置守卫失败后回写支流状态失败", Detail: saveErr.Error(),
+		})
+	}
+	tribMu.Unlock()
+	s.publishSessionDelta(req.SessionID, req.TributaryID, workflow.StateDeltaTributaryChanged)
+	view := TributaryView{
+		Tributary:     trib,
+		Messages:      allMsgs,
+		RuntimeStatus: s.sessions.Status(tributaryRuntimeKey(req.SessionID, req.TributaryID)),
+	}
+	return SendTributaryMessageResult{View: view, User: userMsg}, outErr
 }

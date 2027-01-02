@@ -107,7 +107,7 @@ func (s *Service) sendMainCompactTurn(
 
 	mu.Lock()
 	_ = appendSessionMessage(sessionDir, assistantMsg)
-	latestMsgs, loadErr := loadSessionMessages(sessionDir)
+	latestMsgs, loadErr := s.loadSessionMessages(sessionDir)
 	if loadErr != nil {
 		latestMsgs = []SessionMessage{userMsg, assistantMsg}
 	}
@@ -155,7 +155,7 @@ func (s *Service) sendTributaryCompactTurn(
 	if tErr != nil {
 		return SendTributaryMessageResult{}, tErr
 	}
-	if trib.Status == "running" {
+	if trib.Status == "running" || s.sessions.Status(rtKey).State == executor.SessionBusy {
 		return SendTributaryMessageResult{}, appErr("input", "当前支流正在执行", "", "", true)
 	}
 	if dErr := s.checkDispatchAllowed(tribDir); dErr != nil {
@@ -217,7 +217,7 @@ func (s *Service) sendTributaryCompactTurn(
 	if loadRecErr == nil {
 		trib = current
 	}
-	allMsgs, loadErr := loadSessionMessages(tribDir)
+	allMsgs, loadErr := s.loadSessionMessages(tribDir)
 	if loadErr != nil {
 		allMsgs = []SessionMessage{userMsg, assistantMsg}
 	}

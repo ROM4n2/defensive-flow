@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -66,7 +67,7 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 	if isCompactCommand(msg) {
 		return s.sendMainCompactTurn(ctx, sessionDir, rec, msg, attSums, req)
 	}
-	history, err := loadSessionMessages(sessionDir)
+	history, err := s.loadSessionMessages(sessionDir)
 	if err != nil {
 		return SendSessionMessageResult{}, err
 	}
@@ -92,6 +93,17 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 				mcpEP = ep
 				mcpEP.beginTurn()
 				mcpServers = append(mcpServers, ep.endpoint())
+			} else {
+				s.RecordDiagEvent(DiagLogEntry{
+					Source:  "mcp",
+					Level:   "warn",
+					Op:      "ensure_coordinator_mcp",
+					OK:      false,
+					Code:    "mcp_unavailable",
+					Message: "启动协调者临时 MCP 端点失败，已降级为代码块提案模式",
+					Detail:  mErr.Error(),
+					Meta:    map[string]string{"session_id": rec.ID},
+				})
 			}
 		}
 		mcpServers = append(mcpServers, s.resolveSessionExternalMCPs(rec.Repo)...)
@@ -124,6 +136,7 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 		thinkingBuf   strings.Builder
 		textBuf       strings.Builder
 		tools         []SessionToolEvent
+		toolsOmitted  int
 		thinkingStart time.Time
 		thinkingMs    int64
 	)
@@ -169,7 +182,7 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 			textBuf.WriteString(chunk)
 			emitDelta("text_delta", chunk, ev.Title, ev.Summary, "", ev.Path, ev.Status)
 		case executor.StreamToolCall, executor.StreamToolResult, executor.StreamCommandOutput, executor.StreamFileChange, executor.StreamPermissionDenied:
-			tools = append(tools, SessionToolEvent{
+			tools = appendBoundedToolEvent(tools, &toolsOmitted, SessionToolEvent{
 				Kind:    string(ev.Kind),
 				Title:   ev.Title,
 				Summary: ev.Summary,
@@ -218,11 +231,18 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 	errText := ""
 	var outErr error
 	if invErr != nil {
-		if ctx.Err() != nil {
+		switch {
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			status = "error"
+			errText = "协调者执行超时"
+			code := classifyStepErr(ctx, invErr, "timeout")
+			outErr = appErr(code, errText, invErr.Error(), "", true)
+			emitDelta("error", "", errText, errText, "", "", "error")
+		case errors.Is(ctx.Err(), context.Canceled):
 			status = "cancelled"
 			errText = "本轮已取消"
 			emitDelta("done", "", "", "已取消", "", "", "cancelled")
-		} else {
+		default:
 			status = "error"
 			errText = invErr.Error()
 			code := classifyStepErr(ctx, invErr, "executor")
@@ -242,7 +262,7 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 	if cleanText == "" && len(proposals) > 0 {
 		cleanText = "已生成并行支流派发方案。"
 	}
-	assistantMsg := SessionMessage{
+	assistantMsg := boundSessionMessageForStorage(SessionMessage{
 		ID:                   assistantID,
 		Sender:               "assistant",
 		ProfileID:            prof.ID,
@@ -255,11 +275,11 @@ func (s *Service) SendSessionMessage(ctx context.Context, req SendSessionMessage
 		Status:               status,
 		Error:                errText,
 		CreatedAt:            s.now(),
-	}
+	})
 	// 即使本轮被取消，也使用同步文件写入保存已收到的部分内容；持锁重新读取最新消息避免与并发支流汇流竞争。
 	mu.Lock()
 	_ = appendSessionMessage(sessionDir, assistantMsg)
-	latestMsgs, loadErr := loadSessionMessages(sessionDir)
+	latestMsgs, loadErr := s.loadSessionMessages(sessionDir)
 	if loadErr != nil {
 		latestMsgs = append(history, userMsg, assistantMsg)
 	}

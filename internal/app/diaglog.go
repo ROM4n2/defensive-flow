@@ -144,7 +144,7 @@ func sanitizeDiagText(s string, maxBytes int) string {
 	if len(s) <= maxBytes {
 		return s
 	}
-	return s[:maxBytes]
+	return truncateUTF8(s, maxBytes)
 }
 
 func sanitizeDiagEntry(entry DiagLogEntry) DiagLogEntry {

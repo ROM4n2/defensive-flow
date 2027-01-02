@@ -1,7 +1,9 @@
 package app
 
 import (
+	"errors"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -30,7 +32,22 @@ func (s *Service) resolveSessionExternalMCPs(repo string) []executor.MCPServerEn
 		return nil
 	}
 	idx, err := s.indexStore.Load()
-	if err != nil || len(idx.ExternalMCPServers) == 0 {
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			s.RecordDiagEvent(DiagLogEntry{
+				Source:  "mcp",
+				Level:   "warn",
+				Op:      "resolve_external_mcps",
+				OK:      false,
+				Code:    "evidence",
+				Message: "读取外部 MCP 配置失败，已跳过外部透传",
+				Detail:  err.Error(),
+				Meta:    map[string]string{"repo": repo},
+			})
+		}
+		return nil
+	}
+	if len(idx.ExternalMCPServers) == 0 {
 		return nil
 	}
 	repoKey := normalizeCatalogPath(repo)
