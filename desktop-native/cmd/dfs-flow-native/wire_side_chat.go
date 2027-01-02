@@ -32,11 +32,16 @@ func (w *runtimeWiring) NewSideChatWiringBundle(
 	artSt := views.NewArtifactPreviewState()
 	sideCtrl := controller.NewSideChatController(backend, w.post)
 
+	copyFn := func(text string) {
+		if w.copyTextFn != nil {
+			w.copyTextFn(text)
+		}
+	}
 	// 旁聊与产物预览均复用纯净 MDOptions（叠加安全外链校验，不含递归「预览/追问旁聊」）。
 	pureOpts := buildMarkdownOptions(markdown.Options{}, ChatMarkdownHooks{
 		ActiveRepo:      w.activeRepo,
 		OpenRepoFile:    w.openRepoFileFromGraph,
-		CopyText:        w.copyTextFn,
+		CopyText:        copyFn,
 		SetNotice:       func(msg string) { w.st.StatusNotice.Set(msg) },
 		OpenExternalURL: openExternalURL,
 	})
@@ -45,7 +50,7 @@ func (w *runtimeWiring) NewSideChatWiringBundle(
 
 	actions := views.SideChatActions{
 		OnOpenSideTab: onOpenSideTab,
-		OnCopyText: func(text, label string) {
+		OnCopySideText: func(text, label string) {
 			if w.copyTextFn != nil {
 				w.copyTextFn(text)
 			}
@@ -80,7 +85,7 @@ func (w *runtimeWiring) NewSideChatWiringBundle(
 	chatMD := BuildChatMDOptions(pureOpts, ChatMarkdownHooks{
 		ActiveRepo:      w.activeRepo,
 		OpenRepoFile:    w.openRepoFileFromGraph,
-		CopyText:        w.copyTextFn,
+		CopyText:        copyFn,
 		SetNotice:       func(msg string) { w.st.StatusNotice.Set(msg) },
 		OpenExternalURL: openExternalURL,
 		OnAskSideChat: func(selection string) {
@@ -118,6 +123,62 @@ func (w *runtimeWiring) NewSideChatWiringBundle(
 		ChatMDOptions: chatMD,
 		Actions:       actions,
 	}
+}
+
+func (w *runtimeWiring) openSideChatTab() {
+	insp := w.st.Inspector
+	insp.SetTabID(views.InspectorTabSideChat)
+	insp.Collapsed.Set(false)
+}
+
+func (w *runtimeWiring) openPreviewTab() {
+	insp := w.st.Inspector
+	insp.TabsState().SetPreviewVisible(insp, true)
+	insp.SetTabID(views.InspectorTabPreview)
+	insp.Collapsed.Set(false)
+}
+
+// initSideChatWiring 初始化只读旁聊、产物预览状态与派生 ChatMDOptions，并保持 w.st.MDOptions 纯净。
+func (w *runtimeWiring) initSideChatWiring(backend controller.SideChatBackend, openExternalURL func(safeURL string)) {
+	bundle := w.NewSideChatWiringBundle(backend, w.openSideChatTab, w.openPreviewTab, openExternalURL)
+	w.sideChat = bundle
+	w.st.SideChat = bundle.SideState
+	w.st.Artifacts = bundle.ArtifactState
+	w.st.MDOptions = bundle.SideState.SideMDOptions
+	w.st.ChatMDOptions = bundle.ChatMDOptions
+}
+
+func (w *runtimeWiring) sideChatActions() views.SideChatActions {
+	if w.sideChat == nil {
+		return views.SideChatActions{OnOpenSideTab: w.openSideChatTab}
+	}
+	return w.sideChat.Actions
+}
+
+func (w *runtimeWiring) askMessageToSideChat(m app.SessionMessage) {
+	if w.st == nil || w.st.SideChat == nil || strings.TrimSpace(m.Content) == "" {
+		return
+	}
+	sid := w.activeSessionID()
+	if sid == "" {
+		w.st.StatusNotice.Set("请先选择或创建会话")
+		return
+	}
+	label := "消息引用"
+	if m.Sender == "user" {
+		label = "你的提问"
+	} else if p := strings.TrimSpace(m.ProfileID); p != "" {
+		label = p
+	}
+	snippet, truncated := controller.TruncateQuoteSnippet(m.Content)
+	w.st.SideChat.AddQuote(sid, controller.EvidenceQuote{
+		ID:        "msg:" + m.ID,
+		Source:    controller.QuoteSourceSideChat,
+		Label:     label,
+		Snippet:   snippet,
+		Truncated: truncated,
+	})
+	w.openSideChatTab()
 }
 
 func (w *runtimeWiring) activeSessionID() string {

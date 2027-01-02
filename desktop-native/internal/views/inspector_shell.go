@@ -3,6 +3,7 @@ package views
 import (
 	"fmt"
 
+	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -134,16 +135,28 @@ func (sh *WorkbenchShell) renderRightInspector() {
 			case InspectorTabFiles:
 				sh.renderFilesTab()
 			case InspectorTabSideChat:
-				// [slot] side_chat tab
-				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Padding(20), s.Gap(6)).Children(func() {
-					ui.Text("旁聊").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
-					ui.Text("只读旁聊面板将在后续模块接入（不影响主河道上下文）").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.DynamicOn(func() string {
+					if sv := sh.state.ActiveSession.Get(); sv != nil {
+						return sv.Session.ID
+					}
+					return ""
+				}, func(sid string) {
+					RenderSideChatTab(sid, sh.state.SideChat, sh.actions.SideChatActions)
 				})
 			case InspectorTabPreview:
-				// [slot] preview tab
-				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Padding(20), s.Gap(6)).Children(func() {
-					ui.Text("预览").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
-					ui.Text("轻量化产物预览面板将在后续模块接入").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				RenderArtifactPreviewTab(sh.state.Artifacts, sh.actions.OnCopyText, func(q controller.EvidenceQuote) {
+					sid := ""
+					if sv := sh.state.ActiveSession.Peek(); sv != nil {
+						sid = sv.Session.ID
+					}
+					if sid == "" {
+						sh.state.StatusNotice.Set("请先选择或创建会话")
+						return
+					}
+					if sh.state.SideChat != nil {
+						sh.state.SideChat.AddQuote(sid, q)
+					}
+					insp.SetTabID(InspectorTabSideChat)
 				})
 			case InspectorTabTerminal:
 				sh.renderTerminalDrawer()

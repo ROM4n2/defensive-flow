@@ -313,5 +313,8 @@ func (w *runtimeWiring) actions() views.Actions {
 		ComposerMediaActions: w.composerMediaActions(),
 		NavigationActions:    w.navigationActions(),
 		GitOpsActions:        w.gitOpsActions(),
+		QuotaActions:         w.quota.Actions(),
+		SideChatActions:      w.sideChatActions(),
+		OnAskSideChat:        w.askMessageToSideChat,
 	}
 }

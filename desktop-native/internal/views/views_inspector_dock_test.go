@@ -121,16 +121,16 @@ func TestInspectorTabsStableMappingAndNarrowWrap(t *testing.T) {
 	if st.Inspector.TabID() != InspectorTabSideChat || st.Inspector.ActiveTab.Peek() != -1 {
 		t.Fatalf("expected side_chat active with legacy=-1, tab=%q legacy=%d", st.Inspector.TabID(), st.Inspector.ActiveTab.Peek())
 	}
-	if !tt.HasText("只读旁聊面板将在后续模块接入") {
-		t.Fatalf("expected side_chat placeholder, got %v", tt.Texts())
+	if !tt.HasText("只读旁聊") || !tt.HasText("随时在旁聊中追问") {
+		t.Fatalf("expected wired side_chat tab content, got %v", tt.Texts())
 	}
 
 	ts := st.Inspector.TabsState()
 	ts.SetPreviewVisible(st.Inspector, true)
 	st.Inspector.SetTabID(InspectorTabPreview)
 	tt.Frame()
-	if !tt.HasText("预览") || !tt.HasText("轻量化产物预览面板将在后续模块接入") {
-		t.Fatalf("expected preview tab and placeholder, got %v", tt.Texts())
+	if !tt.HasText("预览") || !tt.HasText("暂无预览产物") {
+		t.Fatalf("expected preview tab and empty state, got %v", tt.Texts())
 	}
 
 	// 隐藏 preview 时应回退到有效的非终端标签。

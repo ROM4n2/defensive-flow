@@ -131,6 +131,12 @@ func (sh *WorkbenchShell) renderComposer(sessionID, activeLane string) {
 				draftSig.Set("")
 				return
 			}
+			if sh.state.SideChat != nil {
+				if handled, next := sh.state.SideChat.HandleSlashCommand(sessionID, trimmed, sh.actions.SideChatActions); handled {
+					draftSig.Set(next)
+					return
+				}
+			}
 			if strings.HasPrefix(trimmed, "/term ") && sh.actions.OnStartInteractiveCommand != nil {
 				cmdStr := strings.TrimSpace(strings.TrimPrefix(trimmed, "/term "))
 				if cmdStr != "" {

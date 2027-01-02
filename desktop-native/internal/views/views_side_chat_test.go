@@ -42,7 +42,7 @@ func TestSideChatTabIsolationBringBackAndSlashHelper(t *testing.T) {
 			broughtMsg = msg
 			mainUI.DraftMain.Set(controller.ApplyBringBackToMainDraft(mainUI.DraftMain.Peek(), msg))
 		},
-		OnCopyText: func(string, string) {},
+		OnCopySideText: func(string, string) {},
 	}
 
 	// /btw 带参拦截助手：不污染 DraftMain / CompletionIdx。

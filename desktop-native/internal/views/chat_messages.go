@@ -62,7 +62,7 @@ func (sh *WorkbenchShell) renderHistoryMessage(sessionID, laneID string, m app.S
 					s.BorderColor(Semantic.DangerBorder),
 				)
 			}
-			sh.renderMessageActionBar(sessionID, laneID, m, isUser, retryPrompt)
+			sh.renderMessageActionBar(sessionID, laneID, m, isUser, retryPrompt, sh.actions.OnAskSideChat)
 		})
 		ui.Column().Style(
 			s.MaxWidth(maxW),
@@ -87,7 +87,7 @@ func (sh *WorkbenchShell) renderHistoryMessage(sessionID, laneID string, m app.S
 				func() bool { return m.Content != "" },
 			)
 			if m.Content != "" {
-				markdown.View(m.Content, &sh.state.MDOptions)
+				markdown.View(m.Content, &sh.state.ChatMDOptions)
 			} else if m.Error != "" {
 				ui.Text(m.Error).Style(s.FontSize(12), s.TextColor(Semantic.Danger))
 			}
@@ -204,7 +204,7 @@ func (sh *WorkbenchShell) renderLiveTurnOverlays(sessionID, laneKey string) {
 				markdown.Stream(
 					func() string { return getStream().Text },
 					func() bool { return false },
-					&sh.state.MDOptions,
+					&sh.state.ChatMDOptions,
 				)
 			})
 		})

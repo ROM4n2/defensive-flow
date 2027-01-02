@@ -19,7 +19,7 @@ type SideChatActions struct {
 	OnResetSide   func(sessionID string)
 	OnBringBack   func(msg app.SideChatMessage)
 	OnOpenSideTab func()
-	OnCopyText    func(text, label string)
+	OnCopySideText func(text, label string)
 }
 
 // SideChatState 持有完全独立于主河道/支流的 BTW 只读旁聊信号（绝不共享 DraftMain/DraftTrib/CompletionIdx）。

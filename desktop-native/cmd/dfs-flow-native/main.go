@@ -164,6 +164,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		w := newRuntimeWiring(st, &closeGuard{}, func(fn func()) {})
+		w.initSideChatWiring(svc, nil)
 		w.setTargetSession("sess-selftest")
 		w.ctrl = controller.NewWorkbenchController(svc, w.callbacks(nil))
 		defer w.close()
@@ -184,6 +185,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var winRef atomic.Pointer[mygo.Window]
 	guard := &closeGuard{}
 	w := newRuntimeWiring(st, guard, nil)
+	w.initSideChatWiring(svc, func(safeURL string) {
+		if ctx := ui.Current(); ctx != nil {
+			ctx.OpenURL(safeURL)
+		}
+	})
 	w.copyTextFn = mygo.Clipboard.WriteText
 	w.readClipboardImageFn = mygo.Clipboard.ReadImage
 	w.readClipboardFilesFn = mygo.Clipboard.ReadFiles
@@ -252,6 +258,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		})
 		loadOnce.Do(func() {
 			w.loadAgentsInitialAsync()
+			w.quota.LoadInitialAsync()
 			w.runAsync(func() {
 				_, _ = w.ctrl.RefreshProjects("")
 				_, _ = w.ctrl.RefreshSessions("")
@@ -290,6 +297,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			w.post(func() {
 				w.refreshTaskbarIndicator()
 				w.refreshActiveRepoOnFocus()
+				w.quota.MaybeRefreshOnFocus(time.Now())
 			})
 		})
 		win.OnClose(func(e *mygo.CloseEvent) {

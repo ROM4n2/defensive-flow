@@ -59,18 +59,26 @@ func TestReadLocalQuotasWithClonesAndNormalizesError(t *testing.T) {
 	}
 }
 
-func TestWorkbenchControllerReadLocalQuotasWithoutPortUpdate(t *testing.T) {
+func TestWorkbenchControllerReadLocalQuotasThroughBackend(t *testing.T) {
 	var errCount int
 	ctrl := NewWorkbenchController(&fakeBackend{}, ControllerCallbacks{
 		OnError: func(*app.AppError) { errCount++ },
 	})
 	defer ctrl.Close()
 
-	// 未并入 ports.go 前应安静返回归一化错误，且不弹窗触发 OnError。
-	if _, err := ctrl.ReadLocalQuotas(app.ReadLocalQuotasRequest{}); err == nil {
-		t.Fatal("expected error when backend does not implement QuotaBackend")
+	// QuotaBackend 已并入 Backend，通过控制器读取应成功且不触发弹窗 OnError。
+	if _, err := ctrl.ReadLocalQuotas(app.ReadLocalQuotasRequest{}); err != nil {
+		t.Fatalf("expected ReadLocalQuotas via Backend to succeed, got %v", err)
 	}
 	if errCount != 0 {
-		t.Fatalf("expected quota failure not to emit modal OnError, got %d", errCount)
+		t.Fatalf("expected quota call not to emit modal OnError, got %d", errCount)
+	}
+
+	ctrl.Close()
+	if _, err := ctrl.ReadLocalQuotas(app.ReadLocalQuotasRequest{}); err == nil {
+		t.Fatal("expected canceled error after controller closed")
+	}
+	if errCount != 0 {
+		t.Fatalf("expected closed quota failure not to emit modal OnError, got %d", errCount)
 	}
 }
