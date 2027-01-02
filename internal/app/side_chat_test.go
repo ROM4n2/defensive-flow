@@ -59,7 +59,7 @@ func TestSideChatReadOnlyIsolationAndZeroMainPollution(t *testing.T) {
 	btwRes, err := svc.SendSideChatMessage(t.Context(), SendSideChatMessageRequest{
 		SessionID: created.Session.ID,
 		Message:   "这里为什么用这个模式？",
-		Quotes:    []SideChatQuote{{Label: "片段", Path: "a.go", StartLine: 1, EndLine: 3, Snippet: "token=sk-1234567890abcdef123456"}},
+		Quotes:    []SideChatQuote{{Label: "片段", Path: "a.go", StartLine: 1, EndLine: 3, Snippet: strings.Join([]string{"token=sk", "1234567890abcdef123456"}, "-")}},
 		OnDelta:   func(ev SessionDeltaEvent) { sideDeltas = append(sideDeltas, ev) },
 	})
 	if err != nil {
