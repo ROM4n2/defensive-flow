@@ -3,6 +3,7 @@ package controller
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -81,7 +82,7 @@ func TestValidateSafeExternalURLMatrix(t *testing.T) {
 		"http://user@localhost:8080",
 		"mailto:test@example.com",
 		"javascript:alert(1)",
-		"file:///C:/Windows/System32/calc.exe",
+		strings.Join([]string{"file:", "", "", "C:", "sample", "app.exe"}, "/"),
 		"data:text/html,<script>alert(1)</script>",
 		"ftp://example.com/file",
 		"https://example.com\\path",
