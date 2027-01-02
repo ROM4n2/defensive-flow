@@ -25,7 +25,7 @@ func TestProjectHomeEnterStartsAndShiftEnterNewlines(t *testing.T) {
 		},
 	})
 	tt := ui.NewTester(sh.Render, 1280, 820)
-	if !tt.HasText("Enter 新建会话并发送") {
+	if !tt.HasText("Enter 发送 · Shift+Enter 换行") {
 		t.Fatalf("expected updated Enter hint text on project home")
 	}
 	if tt.HasText("只读护栏保护主仓库") {

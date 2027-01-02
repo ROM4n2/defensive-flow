@@ -1,6 +1,7 @@
 package views
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -47,12 +48,14 @@ func TestM5SidebarPolishLightAndDark(t *testing.T) {
 			})
 
 			var newSessRepo, removedRepo, deletedSessID string
-			var themeToggles, settingsOpened int
+			var themeToggles, settingsOpened, addedProj, openedPalette int
 			sh := NewWorkbenchShell(st, Actions{
+				OnAddProject:    func() { addedProj++ },
 				OnNewSession:    func(repo, _ string) { newSessRepo = repo },
 				OnRemoveProject: func(repo string) { removedRepo = repo },
 				OnDeleteSession: func(id string) { deletedSessID = id },
 				AdminActions: AdminActions{
+					OnOpenPalette:  func() { openedPalette++ },
 					OnOpenSettings: func() { settingsOpened++ },
 					OnToggleTheme: func() {
 						themeToggles++
@@ -67,11 +70,28 @@ func TestM5SidebarPolishLightAndDark(t *testing.T) {
 			tt.Advance(16 * time.Millisecond)
 			tt.Frame()
 
-			for _, want := range []string{"flow", "dfs-flow", "添加项目", "命令面板", "Ctrl+K", "Agents (1)", "重构控制器", "设置"} {
+			for _, want := range []string{"dfs-flow", "Agents (1)", "重构控制器", "设置"} {
 				if !tt.HasText(want) {
 					t.Fatalf("[%s] missing sidebar text %q in %v", mode, want, tt.Texts())
 				}
 			}
+			for _, redundant := range []string{"flow", "Ctrl+K"} {
+				if slices.Contains(tt.Texts(), redundant) {
+					t.Fatalf("[%s] expected redundant sidebar label %q removed", mode, redundant)
+				}
+			}
+			if err := tt.Click("添加项目"); err != nil {
+				t.Fatalf("[%s] click add project icon failed: %v", mode, err)
+			}
+			if err := tt.Click("命令面板"); err != nil {
+				t.Fatalf("[%s] click palette icon failed: %v", mode, err)
+			}
+			tt.Frame()
+			if addedProj != 1 || openedPalette != 1 || !st.Admin.PaletteOpen.Peek() {
+				t.Fatalf("[%s] expected icon callbacks invoked: add=%d palette=%d open=%v", mode, addedProj, openedPalette, st.Admin.PaletteOpen.Peek())
+			}
+			st.Admin.PaletteOpen.Set(false)
+			tt.Frame()
 
 			// Hover and click project group hover actions & session delete action.
 			_ = tt.Hover("alpha")

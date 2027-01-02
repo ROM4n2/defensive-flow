@@ -94,14 +94,16 @@ func renderQuotaCapsule(qs *QuotaState, actions QuotaActions) {
 		loading := qs.Loading.Get()
 		entries, anyStale := summarizeQuotaCapsule(ov)
 
-		bg := s.Palette.Surface
-		border := s.Palette.Border
+		bg := Semantic.SubtleBg
+		borderW := float32(0)
+		border := s.Color{}
 		if anyStale {
 			bg = Semantic.WarningSoft
+			borderW = 1
 			border = Semantic.WarningBorder
 		}
 
-		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 10, 6, 10)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 8, 6, 8)).Children(func() {
 			anchor := ui.ButtonBase().
 				Label("本地订阅额度").
 				Tooltip("点击查看本地只读订阅额度明细与刷新").
@@ -112,9 +114,9 @@ func renderQuotaCapsule(qs *QuotaState, actions QuotaActions) {
 					s.Width(s.Fill),
 					s.Padding(5, 8),
 					s.Gap(6),
-					s.Radius(6),
+					s.Radius(8),
 					s.Background(bg),
-					s.BorderWidth(1),
+					s.BorderWidth(borderW),
 					s.BorderColor(border),
 					s.Justify(s.SpaceBetween),
 					s.Align(s.Center),

@@ -29,6 +29,10 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 				return
 			}
 			activeLane := normalizeLane(sh.state.ActiveLane.Get())
+			// 仅在存在并行支流或处于支流视图时显示河道条，避免 0 支流主河道出现双顶栏压顶。
+			if len(sv.Tributaries) == 0 && activeLane == "main" {
+				return
+			}
 			sh.renderRiverStreamMap(sv.Tributaries, activeLane)
 		})
 
@@ -64,8 +68,9 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 		})
 
 		ui.ScrollView().TrackScroll(sh.state.ChatScroll).Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(18, 24), s.Gap(14)).Children(func() {
-				ui.Dynamic(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(20, 24), s.Align(s.Center)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.MaxWidth(820), s.Gap(20)).Children(func() {
+					ui.Dynamic(func() {
 					sv := sh.state.ActiveSession.Get()
 					if sv == nil || sv.Session.ID != sessionID {
 						return
@@ -141,10 +146,11 @@ func (sh *WorkbenchShell) renderChatPane(sessionID string) {
 					}
 				})
 
-				ui.DynamicOn(func() string {
-					return sessionID + ":" + normalizeLane(sh.state.ActiveLane.Get())
-				}, func(laneKey string) {
-					sh.renderLiveTurnOverlays(sessionID, laneKey)
+					ui.DynamicOn(func() string {
+						return sessionID + ":" + normalizeLane(sh.state.ActiveLane.Get())
+					}, func(laneKey string) {
+						sh.renderLiveTurnOverlays(sessionID, laneKey)
+					})
 				})
 			})
 		})

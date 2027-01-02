@@ -42,16 +42,17 @@ var (
 	}
 
 	shadowCardRaised = s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, 0.08)}, s.BoxShadow{Y: 6, Blur: 18, Color: s.RGBA(0, 0, 0, 0.06)})
-	shadowComposer   = s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Color: s.RGBA(0, 0, 0, 0.08)}, s.BoxShadow{Y: 8, Blur: 22, Color: s.RGBA(0, 0, 0, 0.06)})
+	shadowComposer   = s.Shadow(s.BoxShadow{Y: 2, Blur: 6, Color: s.RGBA(0, 0, 0, 0.05)}, s.BoxShadow{Y: 6, Blur: 18, Color: s.RGBA(0, 0, 0, 0.04)})
 	shadowModal      = s.Shadow(s.BoxShadow{Y: 4, Blur: 12, Color: s.RGBA(0, 0, 0, 0.14)}, s.BoxShadow{Y: 14, Blur: 36, Color: s.RGBA(0, 0, 0, 0.18)})
 
 	stylePanelHeader   = s.Of(s.Background(Semantic.HeaderBg), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
 	styleSidebarShell  = s.Of(s.Background(Semantic.SidebarBg), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
 	styleCard          = s.Of(s.Background(Semantic.CardBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(10))
 	styleCardRaised    = s.Of(styleCard, shadowCardRaised)
-	styleComposerDock  = s.Of(s.Background(Semantic.CardBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(12), shadowComposer)
+	styleComposerDock  = s.Of(s.Background(Semantic.CardBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(16), shadowComposer)
 	styleModalPanel    = s.Of(s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(12), shadowModal)
 	styleRowHover      = s.Of(s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover)))
+	styleGhostBtn      = s.Of(s.Radius(6), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)))
 	styleGroupActions  = s.Of(s.Opacity(0), s.GroupHover(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1)))
 	stylePrimaryBtn    = s.Of(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText), s.Radius(6), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.AccentHover)), s.Pressed(s.Background(s.Palette.AccentPressed)))
 	styleSoftAccentBtn = s.Of(s.Background(Semantic.AccentSoft), s.TextColor(Semantic.Accent), s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder), s.Radius(6), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)))
@@ -59,33 +60,33 @@ var (
 	styleKeycap        = s.Of(s.Padding(1, 6), s.Radius(4), s.FontSize(10), s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 )
 
-// CrispLightTheme 返回定制浅色工作台主题（Crisp Studio Light）。
+// CrispLightTheme 返回定制浅色工作台主题（Calm Studio Light）。
 func CrispLightTheme() *ui.Theme {
 	t := ui.LightTheme()
 	t.Dark = false
-	t.Background, t.Surface = s.Hex("#F8FAFC"), s.Hex("#FFFFFF")
-	t.SurfaceHover, t.SurfacePressed = s.Hex("#F1F5F9"), s.Hex("#E2E8F0")
-	t.Border, t.BorderStrong = s.Hex("#E2E8F0"), s.Hex("#CBD5E1")
-	t.Text, t.TextMuted = s.Hex("#0F172A"), s.Hex("#64748B")
+	t.Background, t.Surface = s.Hex("#FFFFFF"), s.Hex("#FFFFFF")
+	t.SurfaceHover, t.SurfacePressed = s.Hex("#F4F4F2"), s.Hex("#EAEAE5")
+	t.Border, t.BorderStrong = s.Hex("#E8E8E4"), s.Hex("#D4D4CE")
+	t.Text, t.TextMuted = s.Hex("#18181B"), s.Hex("#71717A")
 	t.Accent, t.AccentHover, t.AccentPressed = s.Hex("#0F766E"), s.Hex("#0D9488"), s.Hex("#115E59")
-	t.AccentText, t.InactiveAccent = s.Hex("#FFFFFF"), s.Hex("#64748B")
+	t.AccentText, t.InactiveAccent = s.Hex("#FFFFFF"), s.Hex("#71717A")
 	t.Success, t.Warning, t.Danger = s.Hex("#15803D"), s.Hex("#B45309"), s.Hex("#DC2626")
-	t.Selection, t.Focus = s.RGBA(15, 118, 110, 0.18), s.RGBA(15, 118, 110, 0.45)
+	t.Selection, t.Focus = s.RGBA(15, 118, 110, 0.16), s.RGBA(15, 118, 110, 0.42)
 	return t
 }
 
-// SlateDarkTheme 返回定制深色工作台主题（Slate Studio Dark）。
+// SlateDarkTheme 返回定制深色工作台主题（Calm Studio Dark）。
 func SlateDarkTheme() *ui.Theme {
 	t := ui.DarkTheme()
 	t.Dark = true
-	t.Background, t.Surface = s.Hex("#0F1117"), s.Hex("#181B22")
-	t.SurfaceHover, t.SurfacePressed = s.Hex("#222631"), s.Hex("#2C313F")
-	t.Border, t.BorderStrong = s.Hex("#2A2F3D"), s.Hex("#3B4254")
-	t.Text, t.TextMuted = s.Hex("#F1F5F9"), s.Hex("#94A3B8")
+	t.Background, t.Surface = s.Hex("#131417"), s.Hex("#191B20")
+	t.SurfaceHover, t.SurfacePressed = s.Hex("#22252D"), s.Hex("#2B2F3A")
+	t.Border, t.BorderStrong = s.Hex("#262932"), s.Hex("#343846")
+	t.Text, t.TextMuted = s.Hex("#F4F4F5"), s.Hex("#8E95A4")
 	t.Accent, t.AccentHover, t.AccentPressed = s.Hex("#2DD4BF"), s.Hex("#5EEAD4"), s.Hex("#14B8A6")
 	t.AccentText, t.InactiveAccent = s.Hex("#042F2E"), s.Hex("#64748B")
 	t.Success, t.Warning, t.Danger = s.Hex("#4ADE80"), s.Hex("#FBBF24"), s.Hex("#F87171")
-	t.Selection, t.Focus = s.RGBA(45, 212, 191, 0.24), s.RGBA(45, 212, 191, 0.55)
+	t.Selection, t.Focus = s.RGBA(45, 212, 191, 0.22), s.RGBA(45, 212, 191, 0.50)
 	return t
 }
 
@@ -155,21 +156,21 @@ func BuildTheme(mode string, systemDark bool, prefs ui.Preferences) *ui.Theme {
 func semanticPalette(dark bool) SemanticPalette {
 	if dark {
 		return SemanticPalette{
-			Accent: s.Hex("#2DD4BF"), AccentSoft: s.RGBA(45, 212, 191, 0.15), AccentBorder: s.RGBA(45, 212, 191, 0.32),
-			Success: s.Hex("#4ADE80"), SuccessSoft: s.RGBA(74, 222, 128, 0.15),
-			Warning: s.Hex("#FBBF24"), WarningText: s.Hex("#FBBF24"), WarningSoft: s.RGBA(251, 191, 36, 0.16), WarningBorder: s.RGBA(251, 191, 36, 0.34),
-			Danger: s.Hex("#F87171"), DangerSoft: s.RGBA(248, 113, 113, 0.16), DangerBorder: s.RGBA(248, 113, 113, 0.34),
-			SidebarBg: s.Hex("#13161D"), CardBg: s.Hex("#181B22"), SubtleBg: s.Hex("#1E222B"), HeaderBg: s.Hex("#151820"),
-			UserBubbleBg: s.RGBA(45, 212, 191, 0.14), ActiveBar: s.Hex("#2DD4BF"),
+			Accent: s.Hex("#2DD4BF"), AccentSoft: s.RGBA(45, 212, 191, 0.14), AccentBorder: s.RGBA(45, 212, 191, 0.28),
+			Success: s.Hex("#4ADE80"), SuccessSoft: s.RGBA(74, 222, 128, 0.14),
+			Warning: s.Hex("#FBBF24"), WarningText: s.Hex("#FBBF24"), WarningSoft: s.RGBA(251, 191, 36, 0.14), WarningBorder: s.RGBA(251, 191, 36, 0.30),
+			Danger: s.Hex("#F87171"), DangerSoft: s.RGBA(248, 113, 113, 0.14), DangerBorder: s.RGBA(248, 113, 113, 0.30),
+			SidebarBg: s.Hex("#0E0F12"), CardBg: s.Hex("#191B20"), SubtleBg: s.Hex("#1F2229"), HeaderBg: s.Hex("#131417"),
+			UserBubbleBg: s.Hex("#1E2427"), ActiveBar: s.Hex("#2DD4BF"),
 		}
 	}
 	return SemanticPalette{
-		Accent: s.Hex("#0F766E"), AccentSoft: s.RGBA(15, 118, 110, 0.11), AccentBorder: s.RGBA(15, 118, 110, 0.28),
-		Success: s.Hex("#15803D"), SuccessSoft: s.RGBA(21, 128, 61, 0.11),
-		Warning: s.Hex("#D97706"), WarningText: s.Hex("#B45309"), WarningSoft: s.RGBA(217, 119, 6, 0.13), WarningBorder: s.RGBA(217, 119, 6, 0.30),
-		Danger: s.Hex("#DC2626"), DangerSoft: s.RGBA(220, 38, 38, 0.11), DangerBorder: s.RGBA(220, 38, 38, 0.28),
-		SidebarBg: s.Hex("#F1F5F9"), CardBg: s.Hex("#FFFFFF"), SubtleBg: s.Hex("#F8FAFC"), HeaderBg: s.Hex("#FFFFFF"),
-		UserBubbleBg: s.RGBA(15, 118, 110, 0.10), ActiveBar: s.Hex("#0F766E"),
+		Accent: s.Hex("#0F766E"), AccentSoft: s.RGBA(15, 118, 110, 0.10), AccentBorder: s.RGBA(15, 118, 110, 0.24),
+		Success: s.Hex("#15803D"), SuccessSoft: s.RGBA(21, 128, 61, 0.10),
+		Warning: s.Hex("#D97706"), WarningText: s.Hex("#B45309"), WarningSoft: s.RGBA(217, 119, 6, 0.11), WarningBorder: s.RGBA(217, 119, 6, 0.26),
+		Danger: s.Hex("#DC2626"), DangerSoft: s.RGBA(220, 38, 38, 0.10), DangerBorder: s.RGBA(220, 38, 38, 0.24),
+		SidebarBg: s.Hex("#F7F7F5"), CardBg: s.Hex("#FFFFFF"), SubtleBg: s.Hex("#F4F4F2"), HeaderBg: s.Hex("#FFFFFF"),
+		UserBubbleBg: s.Hex("#F1F5F4"), ActiveBar: s.Hex("#0F766E"),
 	}
 }
 
