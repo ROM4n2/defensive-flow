@@ -39,11 +39,12 @@ func (w *runtimeWiring) NewSideChatWiringBundle(
 	}
 	// 旁聊与产物预览均复用纯净 MDOptions（叠加安全外链校验，不含递归「预览/追问旁聊」）。
 	pureOpts := buildMarkdownOptions(markdown.Options{}, ChatMarkdownHooks{
-		ActiveRepo:      w.activeRepo,
-		OpenRepoFile:    w.openRepoFileFromGraph,
-		CopyText:        copyFn,
-		SetNotice:       func(msg string) { w.st.StatusNotice.Set(msg) },
-		OpenExternalURL: openExternalURL,
+		ActiveRepo:       w.activeRepo,
+		OpenRepoFile:     w.openRepoFileFromGraph,
+		OpenRepoFileLine: w.openRepoFileAtLine,
+		CopyText:         copyFn,
+		SetNotice:        func(msg string) { w.st.StatusNotice.Set(msg) },
+		OpenExternalURL:  openExternalURL,
 	})
 	sideSt.SideMDOptions = pureOpts
 	artSt.PreviewMDOptions = pureOpts
@@ -83,11 +84,12 @@ func (w *runtimeWiring) NewSideChatWiringBundle(
 	}
 
 	chatMD := BuildChatMDOptions(pureOpts, ChatMarkdownHooks{
-		ActiveRepo:      w.activeRepo,
-		OpenRepoFile:    w.openRepoFileFromGraph,
-		CopyText:        copyFn,
-		SetNotice:       func(msg string) { w.st.StatusNotice.Set(msg) },
-		OpenExternalURL: openExternalURL,
+		ActiveRepo:       w.activeRepo,
+		OpenRepoFile:     w.openRepoFileFromGraph,
+		OpenRepoFileLine: w.openRepoFileAtLine,
+		CopyText:         copyFn,
+		SetNotice:        func(msg string) { w.st.StatusNotice.Set(msg) },
+		OpenExternalURL:  openExternalURL,
 		OnAskSideChat: func(selection string) {
 			sid := w.activeSessionID()
 			if sid == "" {

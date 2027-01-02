@@ -34,7 +34,28 @@ func (sh *WorkbenchShell) renderBranchDrawer(sessionID string) {
 				)
 			})
 			iconButton(iconClose, "关闭新支流抽屉", func() {
+				sh.state.BranchBaseSHA.Set("")
 				sh.state.ShowBranchDrawer.Set(false)
+			})
+		})
+		ui.Dynamic(func() {
+			baseSHA := strings.TrimSpace(sh.state.BranchBaseSHA.Get())
+			if baseSHA == "" {
+				return
+			}
+			short := baseSHA
+			if len(short) > 8 {
+				short = short[:8]
+			}
+			ui.Row().Style(
+				s.Width(s.Fill), s.Padding(4, 8), s.Gap(6), s.Align(s.Center), s.Justify(s.SpaceBetween),
+				s.Radius(6), s.Background(Semantic.AccentSoft), s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder),
+			).Children(func() {
+				ui.Text("基于提交 "+short+" 分叉（零破坏性回退）").Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(Semantic.Accent))
+				ui.Button("改回当前 HEAD").
+					Label("清除分叉基点").
+					OnClick(func() { sh.state.BranchBaseSHA.Set("") }).
+					Style(s.Padding(1, 6), s.FontSize(10), s.Radius(4))
 			})
 		})
 		ui.TextInput(sh.state.BranchTitle).
@@ -83,9 +104,15 @@ func (sh *WorkbenchShell) renderBranchDrawer(sessionID string) {
 					}
 					title := strings.TrimSpace(sh.state.BranchTitle.Peek())
 					worker := sh.state.WorkerProfile.Peek()
+					baseSHA := strings.TrimSpace(sh.state.BranchBaseSHA.Peek())
 					sh.state.BranchTitle.Set("")
 					sh.state.BranchBrief.Set("")
+					sh.state.BranchBaseSHA.Set("")
 					sh.state.ShowBranchDrawer.Set(false)
+					if baseSHA != "" && sh.actions.OnStartTributaryFromSHA != nil {
+						sh.actions.OnStartTributaryFromSHA(baseSHA, title, brief, worker)
+						return
+					}
 					if sh.actions.OnStartTributary != nil {
 						sh.actions.OnStartTributary(title, brief, worker)
 					}

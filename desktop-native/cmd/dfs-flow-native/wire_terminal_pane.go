@@ -134,6 +134,11 @@ func resolveTerminalLinkRepoPath(link, termDir, repoRoot string) (string, bool) 
 	return rel, ok
 }
 
+// resolveTerminalLinkRepoPathWithLine 解析终端点击的仓库内文件路径与行号（1-based，无行号时为 0）。
+func resolveTerminalLinkRepoPathWithLine(link, termDir, repoRoot string) (string, int, bool) {
+	return controller.ResolveRepoFileLink(link, termDir, repoRoot)
+}
+
 func (w *runtimeWiring) revealTerminalPane(focus bool) {
 	term := w.st.Terminal
 	term.Collapsed.Set(false)

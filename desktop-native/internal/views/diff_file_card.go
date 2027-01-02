@@ -116,6 +116,11 @@ func (sh *WorkbenchShell) renderDiffFileCard(
 	}
 	cacheKey := fmt.Sprintf("%s:%d:%s", modeTag, layout, ent.Path)
 	hasPatch := len(fp.Hunks) > 0 && !ent.Binary && !fp.Binary
+	pHash := diffPatchHash(fp)
+	isViewed := false
+	if pHash != "" && sh.state.GitOps != nil {
+		isViewed = sh.state.GitOps.ViewedDiffHashes.Get()[ent.Path] == pHash
+	}
 
 	chevron := iconChevronDown
 	if isClosed {
@@ -164,6 +169,19 @@ func (sh *WorkbenchShell) renderDiffFileCard(
 				})
 			})
 			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				if pHash != "" && sh.state.GitOps != nil {
+					vLbl := "标为已审阅"
+					vStyle := []s.Attr{s.Padding(2, 7), s.FontSize(11), s.Radius(6)}
+					if isViewed {
+						vLbl = "已审阅"
+						vStyle = append(vStyle, s.Background(Semantic.SuccessSoft), s.TextColor(Semantic.Success), s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder))
+					}
+					ui.Button(vLbl).
+						Label("已审阅:"+ent.Path).
+						Tooltip("标记为已审阅并自动折叠；补丁变化后自动失效").
+						OnClick(func() { sh.toggleDiffFileViewed(ent.Path, pHash, isViewed) }).
+						Style(vStyle...)
+				}
 				if hasPatch {
 					ui.Button("加批注").
 						Label("批注:"+ent.Path).
@@ -285,6 +303,13 @@ func (sh *WorkbenchShell) renderDiffFileCard(
 					sh.actions.OnQuoteEvidence(buildDiffQuote(ent.Path, candidateSHA, fp, r, true))
 				}
 			})
+			var onApply func(path, patch, mode string)
+			busy := false
+			if sh.state.GitOps != nil {
+				onApply = sh.actions.OnApplyDiffHunk
+				busy = sh.state.GitOps.GitOpBusy.Peek()
+			}
+			configureDiffHunkActions(ds, ent, isWorking, fp, busy, onApply)
 			editor.DiffView(ds).Style(s.Width(s.Fill), s.Height(patchEstimatedHeight(fp)))
 		})
 	})

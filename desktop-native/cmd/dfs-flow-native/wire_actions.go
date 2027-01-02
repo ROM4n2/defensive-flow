@@ -175,30 +175,10 @@ func (w *runtimeWiring) actions() views.Actions {
 			w.st.StatusNotice.Set("请先潜入具体支流后再执行 /verify 验证命令")
 		},
 		OnStartTributary: func(title, brief, worker string) {
-			cur := w.st.ActiveSession.Peek()
-			if cur == nil {
-				return
-			}
-			sid := cur.Session.ID
-			w.st.BranchLaunching.Set(true)
-			w.runAsync(func() {
-				defer w.post(func() { w.st.BranchLaunching.Set(false) })
-				_, err := w.ctrl.StartTributary(app.StartTributaryRequest{
-					SessionID: sid, Title: title, Brief: brief, WorkerProfile: worker,
-				})
-				if err != nil {
-					w.post(func() {
-						if w.targetSession() != sid {
-							return
-						}
-						w.st.BranchTitle.Set(title)
-						w.st.BranchBrief.Set(brief)
-						w.st.ShowBranchDrawer.Set(true)
-					})
-					return
-				}
-				_, _ = w.ctrl.RefreshSessions("")
-			})
+			w.startTributaryFromBase("", title, brief, worker)
+		},
+		OnStartTributaryFromSHA: func(baseSHA, title, brief, worker string) {
+			w.startTributaryFromBase(baseSHA, title, brief, worker)
 		},
 		OnSelectLane: func(laneID string) {
 			cur := w.st.ActiveSession.Peek()

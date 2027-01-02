@@ -12,29 +12,35 @@ import (
 
 // ChatMarkdownHooks 封装聊天区派生 ChatMDOptions 所需的回调（保留 MDOptions 纯净供右侧预览使用）。
 type ChatMarkdownHooks struct {
-	ActiveRepo      func() string
-	OpenRepoFile    func(rel string)
-	CopyText        func(text string)
-	SetNotice       func(msg string)
-	OpenExternalURL func(safeURL string)
-	OnAskSideChat   func(selection string)
-	OnPreviewBlock  func(artifact controller.PreviewArtifact)
+	ActiveRepo       func() string
+	OpenRepoFile     func(rel string)
+	OpenRepoFileLine func(rel string, line int)
+	CopyText         func(text string)
+	SetNotice        func(msg string)
+	OpenExternalURL  func(safeURL string)
+	OnAskSideChat    func(selection string)
+	OnPreviewBlock   func(artifact controller.PreviewArtifact)
 }
 
-func makeSafeMarkdownOnLink(activeRepo func() string, openRepoFile func(rel string), openExternal func(safeURL string)) func(dest string) bool {
+func makeSafeMarkdownOnLink(activeRepo func() string, openRepoFile func(rel string), openRepoFileLine func(rel string, line int), openExternal func(safeURL string)) func(dest string) bool {
+	open := func(rel string, line int) {
+		if line > 0 && openRepoFileLine != nil {
+			openRepoFileLine(rel, line)
+			return
+		}
+		if openRepoFile != nil {
+			openRepoFile(rel)
+		}
+	}
 	return func(dest string) bool {
-		if rel, _, ok := controller.DecodeDFSFileLink(dest); ok {
-			if openRepoFile != nil {
-				openRepoFile(rel)
-			}
+		if rel, line, ok := controller.DecodeDFSFileLink(dest); ok {
+			open(rel, line)
 			return true
 		}
 		if activeRepo != nil {
 			if repo := activeRepo(); repo != "" {
-				if rel, _, ok := controller.ResolveRepoFileLink(dest, repo, repo); ok {
-					if openRepoFile != nil {
-						openRepoFile(rel)
-					}
+				if rel, line, ok := controller.ResolveRepoFileLink(dest, repo, repo); ok {
+					open(rel, line)
 					return true
 				}
 			}
@@ -69,13 +75,17 @@ func buildMarkdownOptions(base markdown.Options, hooks ChatMarkdownHooks) markdo
 		}
 		return controller.EncodeDFSFileLink(rel, line), true
 	}
-	opts.OnLink = makeSafeMarkdownOnLink(hooks.ActiveRepo, hooks.OpenRepoFile, hooks.OpenExternalURL)
+	opts.OnLink = makeSafeMarkdownOnLink(hooks.ActiveRepo, hooks.OpenRepoFile, hooks.OpenRepoFileLine, hooks.OpenExternalURL)
 	opts.LinkMenu = func(m *ui.Menu, dest string) {
-		rel, _, ok := controller.DecodeDFSFileLink(dest)
+		rel, line, ok := controller.DecodeDFSFileLink(dest)
 		if !ok {
 			return
 		}
 		m.Item("在右侧打开文件").OnClick(func() {
+			if line > 0 && hooks.OpenRepoFileLine != nil {
+				hooks.OpenRepoFileLine(rel, line)
+				return
+			}
 			if hooks.OpenRepoFile != nil {
 				hooks.OpenRepoFile(rel)
 			}
@@ -149,9 +159,10 @@ func (w *runtimeWiring) initMarkdownOptions() {
 		return
 	}
 	w.st.MDOptions = buildMarkdownOptions(w.st.MDOptions, ChatMarkdownHooks{
-		ActiveRepo:   w.activeRepo,
-		OpenRepoFile: w.openRepoFileFromGraph,
-		CopyText:     w.copyTextFn,
-		SetNotice:    func(msg string) { w.st.StatusNotice.Set(msg) },
+		ActiveRepo:       w.activeRepo,
+		OpenRepoFile:     w.openRepoFileFromGraph,
+		OpenRepoFileLine: w.openRepoFileAtLine,
+		CopyText:         w.copyTextFn,
+		SetNotice:        func(msg string) { w.st.StatusNotice.Set(msg) },
 	})
 }

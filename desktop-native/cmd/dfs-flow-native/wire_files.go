@@ -6,6 +6,7 @@ import (
 
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/views"
 	"github.com/ROM4n2/defensive-flow/internal/app"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 func setLoadingDir(insp *views.InspectorState, dir string, loading bool) {
@@ -102,6 +103,7 @@ func (w *runtimeWiring) openFileAsync(repo, path string) {
 			insp.FileCache.Set(next)
 			if insp.ActiveFileKey.Peek() == key {
 				insp.SyncMarkdownForKey(key)
+				w.applyPendingFileLine(key, f)
 			}
 		})
 	})
@@ -173,4 +175,41 @@ func (w *runtimeWiring) openRepoFileFromGraph(path string) {
 	if _, ok := insp.FileCache.Peek()[key]; !ok {
 		w.openFileAsync(repo, path)
 	}
+}
+
+func (w *runtimeWiring) openRepoFileAtLine(path string, line int) {
+	key := "repo:" + path
+	if line > 0 {
+		w.pendingLineMu.Lock()
+		w.pendingLineKey = key
+		w.pendingLineNum = line
+		w.pendingLineMu.Unlock()
+	}
+	w.openRepoFileFromGraph(path)
+	if f, ok := w.st.Inspector.FileCache.Peek()[key]; ok && line > 0 {
+		w.applyPendingFileLine(key, f)
+	}
+}
+
+func (w *runtimeWiring) applyPendingFileLine(key string, file app.FileContentView) {
+	w.pendingLineMu.Lock()
+	if w.pendingLineKey != key || w.pendingLineNum <= 0 {
+		w.pendingLineMu.Unlock()
+		return
+	}
+	targetLine := w.pendingLineNum
+	w.pendingLineKey = ""
+	w.pendingLineNum = 0
+	w.pendingLineMu.Unlock()
+	if file.Binary || file.Kind == "image" || file.Kind == "markdown" {
+		return
+	}
+	st := w.st.Inspector.CodeEditorFor(key, file)
+	if st == nil || st.Buffer == nil {
+		return
+	}
+	maxLine := max(st.Buffer.LineCount()-1, 0)
+	lineIdx := min(max(targetLine-1, 0), maxLine)
+	st.GoTo(editor.Pos{Line: lineIdx})
+	st.ScrollTo(lineIdx)
 }

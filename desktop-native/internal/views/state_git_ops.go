@@ -9,6 +9,10 @@ import (
 type GitOpsActions struct {
 	OnStageFile      func(path string)
 	OnUnstageFile    func(path string)
+	OnApplyDiffHunk  func(path, patch, mode string)
+	OnRefreshPR      func()
+	OnOpenPRURL      func(url string)
+	OnCopyPRDraft    func()
 	OnStageAll       func()
 	OnUnstageAll     func()
 	OnCommitStaged   func(message string)
@@ -46,6 +50,10 @@ type GitOpsState struct {
 	WorktreeRemoveDialogOpen  *ui.Signal[bool]
 	PendingRemoveWorktree     *ui.Signal[*app.ManagedWorktree]
 	PendingRemoveDeleteBranch *ui.Signal[bool]
+	ViewedDiffHashes          *ui.Signal[map[string]string]
+	PRPopoverOpen             *ui.Signal[bool]
+	PRStatus                  *ui.Signal[*app.RepoPRStatus]
+	PRLoading                 *ui.Signal[bool]
 }
 
 // NewGitOpsState 创建初始化完备的 GitOpsState。
@@ -69,5 +77,9 @@ func NewGitOpsState() *GitOpsState {
 		WorktreeRemoveDialogOpen:  ui.NewSignal(false),
 		PendingRemoveWorktree:     ui.NewSignalFunc[*app.ManagedWorktree](nil, nil),
 		PendingRemoveDeleteBranch: ui.NewSignal(false),
+		ViewedDiffHashes:          ui.NewSignalFunc(map[string]string{}, nil),
+		PRPopoverOpen:             ui.NewSignal(false),
+		PRStatus:                  ui.NewSignalFunc[*app.RepoPRStatus](nil, nil),
+		PRLoading:                 ui.NewSignal(false),
 	}
 }

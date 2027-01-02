@@ -185,11 +185,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var winRef atomic.Pointer[mygo.Window]
 	guard := &closeGuard{}
 	w := newRuntimeWiring(st, guard, nil)
-	w.initSideChatWiring(svc, func(safeURL string) {
+	openExternal := func(safeURL string) {
 		if ctx := ui.Current(); ctx != nil {
 			ctx.OpenURL(safeURL)
 		}
-	})
+	}
+	w.openExternalURLFn = openExternal
+	w.initSideChatWiring(svc, openExternal)
 	w.copyTextFn = mygo.Clipboard.WriteText
 	w.readClipboardImageFn = mygo.Clipboard.ReadImage
 	w.readClipboardFilesFn = mygo.Clipboard.ReadFiles

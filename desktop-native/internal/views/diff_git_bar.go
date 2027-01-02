@@ -56,6 +56,7 @@ func (sh *WorkbenchShell) renderDiffGitBar() {
 					}
 				})
 				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
+					sh.renderPRStatusPopover()
 					sh.renderStashPopover()
 					ui.Button("Worktrees").
 						Label("管理 Worktrees").
