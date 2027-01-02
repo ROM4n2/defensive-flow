@@ -22,6 +22,7 @@ const (
 	QuoteSourceLog      QuoteSource = "log"
 	QuoteSourceVerify   QuoteSource = "verify"
 	QuoteSourceTerminal QuoteSource = "terminal"
+	QuoteSourceSideChat QuoteSource = "side_chat"
 )
 
 // EvidenceQuote 描述一条可附着到草稿输入框的有界引用片段（零 I/O 纯值对象）。
@@ -86,6 +87,8 @@ func FormatEvidenceQuote(q EvidenceQuote) string {
 		meta = append(meta, "测试输出")
 	case QuoteSourceTerminal:
 		meta = append(meta, "终端")
+	case QuoteSourceSideChat:
+		meta = append(meta, "旁聊")
 	default:
 		meta = append(meta, "证据")
 	}

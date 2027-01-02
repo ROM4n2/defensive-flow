@@ -1,19 +1,64 @@
 package main
 
 import (
+	"strings"
+
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 )
 
-// initMarkdownOptions 复用 MyGo v1.0.0-beta.19 内置 markdown.Options（保留 DefaultCodeBlock 语法高亮与复制按钮），
-// 接入行内代码路径与链接跳转右侧检查器「项目文件」。
-func (w *runtimeWiring) initMarkdownOptions() {
-	if w.st == nil {
-		return
+// ChatMarkdownHooks 封装聊天区派生 ChatMDOptions 所需的回调（保留 MDOptions 纯净供右侧预览使用）。
+type ChatMarkdownHooks struct {
+	ActiveRepo      func() string
+	OpenRepoFile    func(rel string)
+	CopyText        func(text string)
+	SetNotice       func(msg string)
+	OpenExternalURL func(safeURL string)
+	OnAskSideChat   func(selection string)
+	OnPreviewBlock  func(artifact controller.PreviewArtifact)
+}
+
+func makeSafeMarkdownOnLink(activeRepo func() string, openRepoFile func(rel string), openExternal func(safeURL string)) func(dest string) bool {
+	return func(dest string) bool {
+		if rel, _, ok := controller.DecodeDFSFileLink(dest); ok {
+			if openRepoFile != nil {
+				openRepoFile(rel)
+			}
+			return true
+		}
+		if activeRepo != nil {
+			if repo := activeRepo(); repo != "" {
+				if rel, _, ok := controller.ResolveRepoFileLink(dest, repo, repo); ok {
+					if openRepoFile != nil {
+						openRepoFile(rel)
+					}
+					return true
+				}
+			}
+		}
+		safeURL, ok := controller.ValidateSafeExternalURL(dest)
+		if !ok {
+			// 严禁回落至 MyGo 默认 ui.SafeToOpen，未通过严格白名单的链接一律拦截。
+			return true
+		}
+		if openExternal != nil {
+			openExternal(safeURL)
+			return true
+		}
+		return false
 	}
-	w.st.MDOptions.PreserveLineBreaks = true
-	w.st.MDOptions.CodeLink = func(code string) (string, bool) {
-		repo := w.activeRepo()
+}
+
+func buildMarkdownOptions(base markdown.Options, hooks ChatMarkdownHooks) markdown.Options {
+	opts := base
+	opts.PreserveLineBreaks = true
+	opts.CodeLink = func(code string) (string, bool) {
+		if hooks.ActiveRepo == nil {
+			return "", false
+		}
+		repo := hooks.ActiveRepo()
 		if repo == "" {
 			return "", false
 		}
@@ -23,36 +68,84 @@ func (w *runtimeWiring) initMarkdownOptions() {
 		}
 		return controller.EncodeDFSFileLink(rel, line), true
 	}
-	w.st.MDOptions.OnLink = func(dest string) bool {
-		if rel, _, ok := controller.DecodeDFSFileLink(dest); ok {
-			w.openRepoFileFromGraph(rel)
-			return true
-		}
-		repo := w.activeRepo()
-		if repo == "" {
-			return false
-		}
-		if rel, _, ok := controller.ResolveRepoFileLink(dest, repo, repo); ok {
-			w.openRepoFileFromGraph(rel)
-			return true
-		}
-		return false
-	}
-	w.st.MDOptions.LinkMenu = func(m *ui.Menu, dest string) {
+	opts.OnLink = makeSafeMarkdownOnLink(hooks.ActiveRepo, hooks.OpenRepoFile, hooks.OpenExternalURL)
+	opts.LinkMenu = func(m *ui.Menu, dest string) {
 		rel, _, ok := controller.DecodeDFSFileLink(dest)
 		if !ok {
 			return
 		}
 		m.Item("在右侧打开文件").OnClick(func() {
-			w.openRepoFileFromGraph(rel)
+			if hooks.OpenRepoFile != nil {
+				hooks.OpenRepoFile(rel)
+			}
 		})
 		m.Item("复制相对路径").OnClick(func() {
-			if w.copyTextFn != nil {
-				w.copyTextFn(rel)
+			if hooks.CopyText != nil {
+				hooks.CopyText(rel)
 			}
-			w.st.StatusNotice.Set("已复制路径：" + rel)
+			if hooks.SetNotice != nil {
+				hooks.SetNotice("已复制路径：" + rel)
+			}
 		})
 		m.Separator()
 		m.EditItems()
 	}
+	return opts
+}
+
+// BuildChatMDOptions 从纯净 MDOptions 派生聊天消息专用选项：挂载划词「在旁聊中追问」与代码块「预览」按钮。
+func BuildChatMDOptions(base markdown.Options, hooks ChatMarkdownHooks) markdown.Options {
+	opts := buildMarkdownOptions(base, hooks)
+	if hooks.OnAskSideChat != nil {
+		opts.Menu = func(m *ui.Menu, selection string) {
+			trimmed := strings.TrimSpace(selection)
+			if trimmed == "" {
+				return
+			}
+			m.Separator()
+			m.Item("在旁聊中追问").OnClick(func() {
+				hooks.OnAskSideChat(trimmed)
+			})
+		}
+	}
+	if hooks.OnPreviewBlock != nil {
+		opts.CodeBlock = func(b *markdown.CodeBlockView) {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+				// CodeBlock 钩子仅执行一次：必须在 ui.Dynamic 内读取 b.Code()/b.Open() 才能跟随流式更新。
+				ui.Dynamic(func() {
+					code := b.Code()
+					open := b.Open()
+					if !controller.ShouldPreviewCodeBlock(b.Info, code, open) {
+						return
+					}
+					ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
+						ui.Button("预览").
+							Label("预览代码块").
+							OnClick(func() {
+								if art, ok := controller.BuildPreviewArtifact("chat", b.Info, b.Code(), b.SourceLine(), b.Open()); ok {
+									hooks.OnPreviewBlock(art)
+								}
+							}).
+							Style(s.Padding(2, 8), s.FontSize(11), s.Radius(5), s.Cursor(s.CursorPointer), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+					})
+				})
+				markdown.DefaultCodeBlock(b)
+			})
+		}
+	}
+	return opts
+}
+
+// initMarkdownOptions 保持 w.st.MDOptions 纯净（供右侧预览与 markdown_editor.go 使用），
+// 仅叠加严格外链白名单门禁与仓内文件跳转。
+func (w *runtimeWiring) initMarkdownOptions() {
+	if w.st == nil {
+		return
+	}
+	w.st.MDOptions = buildMarkdownOptions(w.st.MDOptions, ChatMarkdownHooks{
+		ActiveRepo:   w.activeRepo,
+		OpenRepoFile: w.openRepoFileFromGraph,
+		CopyText:     w.copyTextFn,
+		SetNotice:    func(msg string) { w.st.StatusNotice.Set(msg) },
+	})
 }
