@@ -156,6 +156,11 @@ func (n *LifecycleNormalizer) EmitTerminal(ctx context.Context, err error) {
 	case err == nil:
 		ev.Kind = workflow.LifecycleExited
 		ev.Status = "exited"
+	case (ctx != nil && errors.Is(ctx.Err(), context.DeadlineExceeded)) || errors.Is(err, context.DeadlineExceeded):
+		ev.Kind = workflow.LifecycleFailed
+		ev.Phase = workflow.PhaseFailed
+		ev.Status = "failed"
+		ev.Detail = err.Error()
 	case (ctx != nil && errors.Is(ctx.Err(), context.Canceled)) || errors.Is(err, context.Canceled):
 		ev.Kind = workflow.LifecycleCancelled
 		ev.Phase = workflow.PhaseCancelled

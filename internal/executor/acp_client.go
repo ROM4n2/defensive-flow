@@ -22,7 +22,7 @@ type acpClient struct {
 	redactor  *proc.SecretRedactor
 
 	mu             sync.Mutex
-	text           strings.Builder
+	text           boundedTextBuffer
 	pendingKind    StreamEventKind
 	pendingBuf     strings.Builder
 	pendingSince   time.Time
@@ -36,10 +36,7 @@ type acpClient struct {
 }
 
 func (c *acpClient) beginTurn(req InvokeRequest, writeDiag func([]byte)) {
-	redactor := proc.DefaultEnvRedactor()
-	if req.Guard != nil && req.Guard.Redactor != nil {
-		redactor = req.Guard.Redactor
-	}
+	redactor := resolveRedactor(req)
 	c.mu.Lock()
 	c.req = req
 	if writeDiag != nil {
@@ -307,7 +304,7 @@ func formatToolDetail(rawIn, rawOut []byte, contents []acp.ToolCallContent, path
 	}
 	out := strings.Join(parts, "\n\n")
 	if len(out) > maxToolDetailBytes {
-		return out[:maxToolDetailBytes] + "\n…（已截断）"
+		return truncateHeadTailUTF8(out, maxToolDetailBytes)
 	}
 	return out
 }

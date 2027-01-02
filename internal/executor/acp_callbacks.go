@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	acp "github.com/coder/acp-go-sdk"
 
@@ -200,25 +199,9 @@ func (c *acpClient) ReadTextFile(ctx context.Context, params acp.ReadTextFileReq
 		c.writeDiagSafe([]byte(fmt.Sprintf("[dfs-flow] denied read_text_file %s: %v\n", params.Path, err)))
 		return acp.ReadTextFileResponse{}, fmt.Errorf("read denied: %w", err)
 	}
-	data, err := os.ReadFile(safePath)
+	content, err := readBoundedTextFile(safePath, params.Path, params.Line, params.Limit, maxReadTextFileBytes)
 	if err != nil {
 		return acp.ReadTextFileResponse{}, err
-	}
-	content := string(data)
-	if params.Line != nil || params.Limit != nil {
-		lines := strings.Split(content, "\n")
-		start := 0
-		if params.Line != nil && *params.Line > 1 {
-			start = int(*params.Line - 1)
-		}
-		if start >= len(lines) {
-			return acp.ReadTextFileResponse{Content: ""}, nil
-		}
-		end := len(lines)
-		if params.Limit != nil && *params.Limit >= 0 && start+int(*params.Limit) < end {
-			end = start + int(*params.Limit)
-		}
-		content = strings.Join(lines[start:end], "\n")
 	}
 	return acp.ReadTextFileResponse{Content: content}, nil
 }

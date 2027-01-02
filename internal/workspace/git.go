@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ROM4n2/defensive-flow/internal/evidence"
 	"github.com/ROM4n2/defensive-flow/internal/proc"
@@ -69,36 +70,32 @@ func (m *GitManager) gitBytesWithStdin(ctx context.Context, dir string, stdin []
 		return nil, fmt.Errorf("git %s: %w", args[0], err)
 	}
 	var stdout, stderr bytes.Buffer
-	fullArgs := make([]string, 0, len(args)+3)
 	// --no-optional-locks 防止只读 git status/diff 并发刷新 index.lock 时撞上 foreground git add/commit。
-	fullArgs = append(fullArgs, "--no-replace-objects", "--literal-pathspecs", "--no-optional-locks")
-	fullArgs = append(fullArgs, args...)
-	spec := proc.Spec{
-		Path:   bin,
-		Args:   fullArgs,
-		Dir:    dir,
-		Stdout: &stdout,
-		Stderr: &stderr,
-	}
+	fullArgs := append([]string{"--no-replace-objects", "--literal-pathspecs", "--no-optional-locks"}, args...)
+	spec := proc.Spec{Path: bin, Args: fullArgs, Dir: dir, Stdout: &stdout, Stderr: &stderr}
 	if len(stdin) > 0 {
 		spec.Stdin = bytes.NewReader(stdin)
 	}
 	res, err := m.runner.Run(ctx, spec)
 	detail := strings.TrimSpace(stderr.String())
 	if len(detail) > 240 {
-		detail = detail[:240]
+		h, t := 104, len(detail)-104
+		for h > 0 && !utf8.RuneStart(detail[h]) {
+			h--
+		}
+		for t < len(detail) && !utf8.RuneStart(detail[t]) {
+			t++
+		}
+		detail = fmt.Sprintf("%s\n...[omitted %d bytes]...\n%s", detail[:h], t-h, detail[t:])
+	}
+	if detail != "" {
+		detail = ": " + detail
 	}
 	if err != nil {
-		if detail != "" {
-			return nil, fmt.Errorf("git %s: %w: %s", args[0], err, detail)
-		}
-		return nil, fmt.Errorf("git %s: %w", args[0], err)
+		return nil, fmt.Errorf("git %s: %w%s", args[0], err, detail)
 	}
 	if res.Fault != proc.FaultNone || res.ExitCode != 0 {
-		if detail != "" {
-			return nil, fmt.Errorf("git %s: fault=%q exit %d: %s", args[0], res.Fault, res.ExitCode, detail)
-		}
-		return nil, fmt.Errorf("git %s: fault=%q exit %d", args[0], res.Fault, res.ExitCode)
+		return nil, fmt.Errorf("git %s: fault=%q exit %d%s", args[0], res.Fault, res.ExitCode, detail)
 	}
 	return stdout.Bytes(), nil
 }

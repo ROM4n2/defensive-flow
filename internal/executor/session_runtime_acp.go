@@ -36,6 +36,7 @@ type liveACPSession struct {
 	conn       *acp.ClientSideConnection
 	client     *acpClient
 	stderrDone chan struct{}
+	stderrTail *redactedTailBuffer
 
 	stateMu      sync.Mutex
 	busy         bool
@@ -115,23 +116,29 @@ func (p *SessionPool) promptACP(ctx context.Context, key string, req SessionTurn
 	sess.client.flushPending()
 
 	if promptErr != nil {
-		// 若是用户主动取消本轮，优先发送 ACP Cancel 通知并保留健康长连接。
-		if turnCtx.Err() != nil && !sess.isDead() {
+		// 区分超时与用户取消：超时按失败上报，仅主动取消按 cancelled 分类；会话健康时保留长连接。
+		if turnErr := turnCtx.Err(); turnErr != nil && !sess.isDead() {
 			cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 500*time.Millisecond)
 			cErr := sess.conn.Cancel(cancelCtx, acp.CancelNotification{SessionId: sess.sessionID})
 			cancel()
 			sess.client.flushPending()
 			res := sess.client.result(sess.version, string(sess.sessionID))
+			// 宿主已显式发送 ACP CancelNotification，未关闭的 in_progress 压缩态应按 cancelled 收尾。
 			res.Compaction = sess.client.finalizeCompaction(true)
+			label := "acp prompt cancelled"
+			if errors.Is(turnErr, context.DeadlineExceeded) {
+				label = "acp prompt timed out"
+			}
 			if cErr != nil || sess.isDead() {
 				p.evictACP(key, sess)
+				return res, appendStderrTail(fmt.Errorf("%s: %w", label, turnErr), sess.stderrTailString())
 			}
-			return res, fmt.Errorf("acp prompt cancelled: %w", turnCtx.Err())
+			return res, fmt.Errorf("%s: %w", label, turnErr)
 		}
 		res := sess.client.result(sess.version, string(sess.sessionID))
 		res.Compaction = sess.client.finalizeCompaction(false)
 		p.evictACP(key, sess)
-		return res, fmt.Errorf("acp prompt: %w", promptErr)
+		return res, appendStderrTail(fmt.Errorf("acp prompt: %w", promptErr), sess.stderrTailString())
 	}
 
 	stopErr := acpPromptStopError(promptResp.StopReason)
@@ -277,6 +284,13 @@ func (p *SessionPool) acquireACPSession(
 	closed = true
 	p.mu.Unlock()
 	return created, nil
+}
+
+func (s *liveACPSession) stderrTailString() string {
+	if s == nil {
+		return ""
+	}
+	return s.stderrTail.String()
 }
 
 func (s *liveACPSession) isDead() bool {

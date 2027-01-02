@@ -46,33 +46,6 @@ func (p *SessionPool) openACPSession(
 		return nil, fmt.Errorf("acp start %s: %w", req.Profile.ID, err)
 	}
 
-	sess := &liveACPSession{
-		key:        key,
-		profileID:  req.Profile.ID,
-		workDir:    absWork,
-		role:       req.Role,
-		guardMode:  req.effectiveGuardMode(),
-		permission: perm,
-		mcpSig:     mcpServersSignature(req.MCPServers),
-		proc:       pr,
-		stderrDone: make(chan struct{}),
-		diagWriter: req.DiagnosticLog,
-	}
-	go func() {
-		defer close(sess.stderrDone)
-		buf := make([]byte, 4096)
-		for {
-			n, rerr := pr.Stderr().Read(buf)
-			if n > 0 {
-				pr.TouchActivity()
-				sess.writeDiag(buf[:n])
-			}
-			if rerr != nil {
-				return
-			}
-		}
-	}()
-
 	initInv := InvokeRequest{
 		Role:           req.Role,
 		Profile:        req.Profile,
@@ -84,9 +57,19 @@ func (p *SessionPool) openACPSession(
 		PersistSession: true,
 		Guard:          req.Guard,
 	}
-	redactor := proc.DefaultEnvRedactor()
-	if req.Guard != nil && req.Guard.Redactor != nil {
-		redactor = req.Guard.Redactor
+	redactor := resolveRedactor(initInv)
+	sess := &liveACPSession{
+		key:        key,
+		profileID:  req.Profile.ID,
+		workDir:    absWork,
+		role:       req.Role,
+		guardMode:  req.effectiveGuardMode(),
+		permission: perm,
+		mcpSig:     mcpServersSignature(req.MCPServers),
+		proc:       pr,
+		stderrDone: make(chan struct{}),
+		stderrTail: newRedactedTailBuffer(acpStderrTailBytes, redactor),
+		diagWriter: req.DiagnosticLog,
 	}
 	client := &acpClient{
 		req:       initInv,
@@ -101,6 +84,22 @@ func (p *SessionPool) openACPSession(
 	conn.SetLogger(slog.New(slog.NewTextHandler(diagWriterFunc(sess.writeDiag), &slog.HandlerOptions{Level: slog.LevelInfo})))
 	sess.client = client
 	sess.conn = conn
+	// 须在 sess.client 与 sess.conn 赋值后再启动 stderr 协程，避免 writeDiag 竞态读取未初始化字段。
+	go func() {
+		defer close(sess.stderrDone)
+		buf := make([]byte, 4096)
+		for {
+			n, rerr := pr.Stderr().Read(buf)
+			if n > 0 {
+				pr.TouchActivity()
+				_, _ = sess.stderrTail.Write(buf[:n])
+				sess.writeDiag(buf[:n])
+			}
+			if rerr != nil {
+				return
+			}
+		}
+	}()
 
 	initResp, err := conn.Initialize(ctx, acp.InitializeRequest{
 		ProtocolVersion:    acp.ProtocolVersionNumber,
@@ -112,7 +111,7 @@ func (p *SessionPool) openACPSession(
 	})
 	if err != nil {
 		sess.close(context.WithoutCancel(ctx))
-		return nil, fmt.Errorf("acp initialize: %w", err)
+		return nil, appendStderrTail(fmt.Errorf("acp initialize: %w", err), sess.stderrTailString())
 	}
 	if initResp.AgentInfo != nil {
 		sess.version = strings.TrimSpace(initResp.AgentInfo.Name + " " + initResp.AgentInfo.Version)
@@ -123,7 +122,7 @@ func (p *SessionPool) openACPSession(
 	setup, err := openOrResumeACPSession(ctx, conn, initResp.AgentCapabilities, absWork, req.ResumeID, acpMCPServers)
 	if err != nil {
 		sess.close(context.WithoutCancel(ctx))
-		return nil, fmt.Errorf("acp new_session: %w", err)
+		return nil, appendStderrTail(fmt.Errorf("acp new_session: %w", err), sess.stderrTailString())
 	}
 	if setup.resumeWarning != "" {
 		sess.writeDiag([]byte("[acp-resume-warning] " + setup.resumeWarning + "\n"))

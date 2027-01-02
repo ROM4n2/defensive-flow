@@ -3,12 +3,14 @@ package executor
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/ROM4n2/defensive-flow/internal/proc"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 )
 
@@ -30,13 +32,13 @@ const (
 
 // StreamEvent 描述一次 Agent 执行过程中的单条结构化事件。
 type StreamEvent struct {
-	Seq       int64           `json:"seq"`
-	Kind      StreamEventKind `json:"kind"`
-	Role      workflow.Role   `json:"role,omitempty"`
-	ProfileID string          `json:"profile_id,omitempty"`
-	Title     string          `json:"title,omitempty"`
-	Summary   string          `json:"summary,omitempty"`
-	Detail    string          `json:"detail,omitempty"`
+	Seq       int64                  `json:"seq"`
+	Kind      StreamEventKind        `json:"kind"`
+	Role      workflow.Role          `json:"role,omitempty"`
+	ProfileID string                 `json:"profile_id,omitempty"`
+	Title     string                 `json:"title,omitempty"`
+	Summary   string                 `json:"summary,omitempty"`
+	Detail    string                 `json:"detail,omitempty"`
 	Path      string                 `json:"path,omitempty"`
 	Status    string                 `json:"status,omitempty"`
 	Usage     *workflow.UsageSummary `json:"usage,omitempty"`
@@ -78,17 +80,21 @@ func (e *eventEmitter) emit(ev StreamEvent) {
 	e.onEvent(ev)
 }
 
-// lineStreamWriter 按行解析 JSONL/NDJSON 并同时保留原始诊断输出与非 JSON 纯文本回退。
+// lineStreamWriter 按行解析 JSONL/NDJSON 并同时保留脱敏有界诊断输出、错误状态与非 JSON 纯文本回退。
 type lineStreamWriter struct {
-	mu        sync.Mutex
-	pending   []byte
-	raw       bytes.Buffer
-	extracted strings.Builder
-	sawJSON   bool
-	sessionID string
-	diag      io.Writer
-	parseLine func(line string) (handled bool, text string)
-	onPlain   func(line string)
+	mu             sync.Mutex
+	pending        []byte
+	pendingDropped int
+	raw            boundedTextBuffer
+	extracted      boundedTextBuffer
+	sawJSON        bool
+	sessionID      string
+	lastErr        string
+	diag           io.Writer
+	redactor       *proc.SecretRedactor
+	maxPending     int
+	parseLine      func(line string) (handled bool, text string)
+	onPlain        func(line string)
 }
 
 func (w *lineStreamWriter) SessionID() string {
@@ -97,27 +103,87 @@ func (w *lineStreamWriter) SessionID() string {
 	return w.sessionID
 }
 
+// LastError 返回流中最近一次显式报告的脱敏错误文本。
+func (w *lineStreamWriter) LastError() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.lastErr
+}
+
 func (w *lineStreamWriter) setSessionIDLocked(id string) {
 	if strings.TrimSpace(id) != "" {
 		w.sessionID = strings.TrimSpace(id)
 	}
 }
 
+func (w *lineStreamWriter) redactLocked(s string) string {
+	if s == "" {
+		return s
+	}
+	return w.redactor.Redact(s)
+}
+
+func (w *lineStreamWriter) setLastErrorLocked(msg string) {
+	t := strings.TrimSpace(msg)
+	if t == "" {
+		return
+	}
+	w.lastErr = truncateHeadTailUTF8(w.redactLocked(t), maxStreamErrorBytes)
+}
+
+func (w *lineStreamWriter) appendPendingLocked(p []byte, limit int) {
+	if len(p) == 0 {
+		return
+	}
+	avail := limit - len(w.pending)
+	if avail <= 0 {
+		w.pendingDropped += len(p)
+		return
+	}
+	if len(p) > avail {
+		w.pending = append(w.pending, p[:avail]...)
+		w.pendingDropped += len(p) - avail
+		return
+	}
+	w.pending = append(w.pending, p...)
+}
+
+func (w *lineStreamWriter) flushPendingLocked() {
+	if w.pendingDropped > 0 {
+		end := trimTrailingIncompleteUTF8(w.pending)
+		omitted := w.pendingDropped + (len(w.pending) - end)
+		line := fmt.Sprintf("%s\n...[omitted %d bytes]...\n", w.pending[:end], omitted)
+		w.pending = nil
+		w.pendingDropped = 0
+		w.processLineLocked(line, true)
+		return
+	}
+	line := strings.TrimRight(string(w.pending), "\r")
+	if cap(w.pending) > 64*1024 {
+		w.pending = nil
+	} else {
+		w.pending = w.pending[:0]
+	}
+	w.processLineLocked(line, false)
+}
+
 func (w *lineStreamWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.diag != nil {
-		_, _ = w.diag.Write(p)
+	limit := w.maxPending
+	if limit <= 0 {
+		limit = defaultMaxBufferedTextBytes
 	}
-	w.pending = append(w.pending, p...)
-	for {
-		idx := bytes.IndexByte(w.pending, '\n')
+	remaining := p
+	for len(remaining) > 0 {
+		idx := bytes.IndexByte(remaining, '\n')
 		if idx < 0 {
+			w.appendPendingLocked(remaining, limit)
 			break
 		}
-		line := strings.TrimRight(string(w.pending[:idx]), "\r")
-		w.pending = w.pending[idx+1:]
-		w.processLineLocked(line)
+		w.appendPendingLocked(remaining[:idx], limit)
+		w.flushPendingLocked()
+		remaining = remaining[idx+1:]
 	}
 	return len(p), nil
 }
@@ -125,21 +191,22 @@ func (w *lineStreamWriter) Write(p []byte) (int, error) {
 func (w *lineStreamWriter) Flush() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if len(w.pending) > 0 {
-		line := strings.TrimRight(string(w.pending), "\r")
-		w.pending = nil
-		w.processLineLocked(line)
+	if len(w.pending) > 0 || w.pendingDropped > 0 {
+		w.flushPendingLocked()
 	}
 }
 
-func (w *lineStreamWriter) processLineLocked(line string) {
+func (w *lineStreamWriter) processLineLocked(line string, truncated bool) {
+	if w.diag != nil {
+		_, _ = io.WriteString(w.diag, w.redactLocked(line)+"\n")
+	}
 	w.raw.WriteString(line)
-	w.raw.WriteByte('\n')
+	w.raw.WriteString("\n")
 	trimmed := strings.TrimSpace(line)
 	if trimmed == "" {
 		return
 	}
-	if strings.HasPrefix(trimmed, "{") && json.Valid([]byte(trimmed)) {
+	if !truncated && strings.HasPrefix(trimmed, "{") && json.Valid([]byte(trimmed)) {
 		if handled, text := w.parseLine(trimmed); handled {
 			w.sawJSON = true
 			if text != "" {
@@ -165,7 +232,8 @@ func (w *lineStreamWriter) Text() string {
 func newCodexStreamWriter(req InvokeRequest) *lineStreamWriter {
 	emitter := newEventEmitter(req)
 	w := &lineStreamWriter{
-		diag: req.DiagnosticLog,
+		diag:     req.DiagnosticLog,
+		redactor: resolveRedactor(req),
 		onPlain: func(line string) {
 			emitter.emit(StreamEvent{
 				Kind:    StreamTextDelta,
@@ -215,11 +283,16 @@ func newCodexStreamWriter(req InvokeRequest) *lineStreamWriter {
 			emitter.emit(StreamEvent{Kind: StreamLifecycle, Title: env.Type, Status: "ok", Usage: usage})
 			return true, ""
 		case "turn.failed", "error":
-			msg := env.Message
+			msg := strings.TrimSpace(env.Message)
 			if msg == "" && env.Error != nil {
-				msg = env.Error.Message
+				msg = strings.TrimSpace(env.Error.Message)
 			}
-			emitter.emit(StreamEvent{Kind: StreamError, Title: env.Type, Summary: clipSummary(msg, 220), Detail: msg, Status: "error"})
+			if msg == "" {
+				msg = env.Type
+			}
+			w.setLastErrorLocked(msg)
+			redMsg := w.redactLocked(msg)
+			emitter.emit(StreamEvent{Kind: StreamError, Title: env.Type, Summary: clipSummary(redMsg, 220), Detail: truncateHeadTailUTF8(redMsg, maxToolDetailBytes), Status: "error"})
 			return true, ""
 		case "item.started", "item.completed":
 			if env.Item == nil {
@@ -298,7 +371,8 @@ func newCodexStreamWriter(req InvokeRequest) *lineStreamWriter {
 func newClaudeStreamWriter(req InvokeRequest) *lineStreamWriter {
 	emitter := newEventEmitter(req)
 	w := &lineStreamWriter{
-		diag: req.DiagnosticLog,
+		diag:     req.DiagnosticLog,
+		redactor: resolveRedactor(req),
 		onPlain: func(line string) {
 			emitter.emit(StreamEvent{
 				Kind:    StreamTextDelta,
@@ -318,19 +392,21 @@ func newClaudeStreamWriter(req InvokeRequest) *lineStreamWriter {
 			IsError      bool             `json:"is_error"`
 			Usage        *rawUsagePayload `json:"usage"`
 			TotalCostUSD *float64         `json:"total_cost_usd"`
-			Message      *struct {
-				Content []struct {
-					Type    string          `json:"type"`
-					Text    string          `json:"text"`
-					Name    string          `json:"name"`
-					Input   json.RawMessage `json:"input"`
-					Content json.RawMessage `json:"content"`
-					IsError bool            `json:"is_error"`
-				} `json:"content"`
-			} `json:"message"`
+			Error        json.RawMessage  `json:"error"`
+			Message      json.RawMessage  `json:"message"`
 		}
 		if err := json.Unmarshal([]byte(line), &env); err != nil || env.Type == "" {
 			return false, ""
+		}
+		var msgObj struct {
+			Content []struct {
+				Type    string          `json:"type"`
+				Text    string          `json:"text"`
+				Name    string          `json:"name"`
+				Input   json.RawMessage `json:"input"`
+				Content json.RawMessage `json:"content"`
+				IsError bool            `json:"is_error"`
+			} `json:"content"`
 		}
 		switch env.Type {
 		case "system":
@@ -338,11 +414,11 @@ func newClaudeStreamWriter(req InvokeRequest) *lineStreamWriter {
 			emitter.emit(StreamEvent{Kind: StreamLifecycle, Title: "system:" + env.Subtype, Status: "ok"})
 			return true, ""
 		case "assistant":
-			if env.Message == nil {
+			if len(env.Message) == 0 || json.Unmarshal(env.Message, &msgObj) != nil {
 				return true, ""
 			}
 			var texts []string
-			for _, block := range env.Message.Content {
+			for _, block := range msgObj.Content {
 				switch block.Type {
 				case "text":
 					if block.Text != "" {
@@ -362,8 +438,8 @@ func newClaudeStreamWriter(req InvokeRequest) *lineStreamWriter {
 			}
 			return true, strings.Join(texts, "\n")
 		case "user":
-			if env.Message != nil {
-				for _, block := range env.Message.Content {
+			if len(env.Message) > 0 && json.Unmarshal(env.Message, &msgObj) == nil {
+				for _, block := range msgObj.Content {
 					if block.Type == "tool_result" {
 						status := "ok"
 						if block.IsError {
@@ -378,7 +454,13 @@ func newClaudeStreamWriter(req InvokeRequest) *lineStreamWriter {
 			w.setSessionIDLocked(env.SessionID)
 			usage := buildUsageSummary(env.Usage, env.TotalCostUSD)
 			if env.IsError {
-				emitter.emit(StreamEvent{Kind: StreamError, Title: "执行失败", Summary: clipSummary(env.Result, 220), Detail: env.Result, Status: "error", Usage: usage})
+				errMsg := strings.TrimSpace(env.Result)
+				if errMsg == "" {
+					errMsg = "result is_error=true"
+				}
+				w.setLastErrorLocked(errMsg)
+				redMsg := w.redactLocked(errMsg)
+				emitter.emit(StreamEvent{Kind: StreamError, Title: "执行失败", Summary: clipSummary(redMsg, 220), Detail: truncateHeadTailUTF8(redMsg, maxToolDetailBytes), Status: "error", Usage: usage})
 				return true, ""
 			}
 			emitter.emit(StreamEvent{Kind: StreamLifecycle, Title: "result", Summary: clipSummary(env.Result, 220), Status: "completed", Usage: usage})
@@ -389,7 +471,10 @@ func newClaudeStreamWriter(req InvokeRequest) *lineStreamWriter {
 			}
 			return true, ""
 		case "error":
-			emitter.emit(StreamEvent{Kind: StreamError, Title: "error", Summary: clipSummary(env.Result, 220), Detail: line, Status: "error"})
+			errMsg := extractJSONErrorMessage(env.Result, line, env.Error, env.Message)
+			w.setLastErrorLocked(errMsg)
+			redMsg := w.redactLocked(errMsg)
+			emitter.emit(StreamEvent{Kind: StreamError, Title: "error", Summary: clipSummary(redMsg, 220), Detail: truncateHeadTailUTF8(w.redactLocked(line), maxToolDetailBytes), Status: "error"})
 			return true, ""
 		default:
 			return true, ""
@@ -398,10 +483,35 @@ func newClaudeStreamWriter(req InvokeRequest) *lineStreamWriter {
 	return w
 }
 
+func extractJSONErrorMessage(result, fallback string, rawFields ...json.RawMessage) string {
+	if t := strings.TrimSpace(result); t != "" {
+		return t
+	}
+	for _, raw := range rawFields {
+		if len(raw) == 0 {
+			continue
+		}
+		var s string
+		if json.Unmarshal(raw, &s) == nil && strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
+		}
+		var obj struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(raw, &obj) == nil && strings.TrimSpace(obj.Message) != "" {
+			return strings.TrimSpace(obj.Message)
+		}
+	}
+	if t := strings.TrimSpace(fallback); t != "" {
+		return t
+	}
+	return "error"
+}
+
 func clipSummary(s string, maxBytes int) string {
 	t := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", " "), "\n", " "))
 	if len(t) <= maxBytes {
 		return t
 	}
-	return t[:maxBytes] + "…"
+	return truncateUTF8Bytes(t, maxBytes) + "…"
 }
