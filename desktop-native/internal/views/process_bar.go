@@ -105,8 +105,6 @@ func (sh *WorkbenchShell) renderExecutionProcessBar(
 			s.Width(s.Fill),
 			s.Radius(8),
 			s.Background(Semantic.SubtleBg),
-			s.BorderWidth(1),
-			s.BorderColor(s.Palette.Border),
 		).Children(func() {
 			chevron := iconChevronRight
 			if open {
@@ -166,8 +164,6 @@ func (sh *WorkbenchShell) renderExecutionProcessBar(
 								s.Radius(6),
 								s.Background(Semantic.CardBg),
 								s.TextColor(s.Palette.Text),
-								s.BorderWidth(1),
-								s.BorderColor(s.Palette.Border),
 							)
 							if isErr {
 								pillStyle = s.Of(

@@ -60,6 +60,7 @@ func makeSafeMarkdownOnLink(activeRepo func() string, openRepoFile func(rel stri
 
 func buildMarkdownOptions(base markdown.Options, hooks ChatMarkdownHooks) markdown.Options {
 	opts := base
+	opts.Theme = views.BuildChatMarkdownTheme()
 	opts.PreserveLineBreaks = true
 	opts.CodeLink = func(code string) (string, bool) {
 		if hooks.ActiveRepo == nil {
@@ -142,7 +143,7 @@ func BuildChatMDOptions(base markdown.Options, hooks ChatMarkdownHooks) markdown
 									hooks.OnPreviewBlock(art)
 								}
 							}).
-							Style(s.Padding(2, 8), s.FontSize(11), s.Radius(5), s.Cursor(s.CursorPointer), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+							Style(s.Padding(2, 8), s.FontSize(11), s.Radius(5), s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover)))
 					})
 				})
 				markdown.DefaultCodeBlock(b)

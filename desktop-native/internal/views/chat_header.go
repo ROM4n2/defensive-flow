@@ -23,10 +23,12 @@ func (sh *WorkbenchShell) renderChatHeader(sv *app.SessionView) {
 		title = "新对话"
 	}
 	fullTitle := sv.Session.RepoName + " / " + title
-	ui.Row().Style(
-		stylePanelHeader, s.Width(s.Fill), s.Padding(8, 16), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(12),
+	ui.Row().DragWindow().Style(
+		stylePanelHeader, s.Width(s.Fill),
+		headerTitleBarStyle(5, 14, 14, sh.state.LeftCollapsed.Get, sh.state.Inspector.Collapsed.Get),
+		s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(8),
 	).Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Overflow(s.Clip)).Children(func() {
 			if collapsed {
 				iconButton(iconSidebarExpand, "展开左侧栏", func() {
 					sh.state.LeftCollapsed.Set(false)
@@ -35,7 +37,7 @@ func (sh *WorkbenchShell) renderChatHeader(sv *app.SessionView) {
 			ui.Dynamic(func() {
 				canBack := sh.state.Nav != nil && sh.state.Nav.CanNavBack.Get()
 				canFwd := sh.state.Nav != nil && sh.state.Nav.CanNavForward.Get()
-				ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				ui.Row().Style(s.Gap(1), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 					iconButton(iconArrowLeft, "后退导航", func() {
 						if sh.actions.OnNavBack != nil {
 							sh.actions.OnNavBack()
@@ -48,9 +50,9 @@ func (sh *WorkbenchShell) renderChatHeader(sv *app.SessionView) {
 					}, s.Padding(3), s.TextColor(s.Palette.TextMuted)).Disabled(!canFwd).Tooltip("前进 (Alt+→)")
 				})
 			})
-			ui.Row().Tooltip(fullTitle).Style(s.Gap(6), s.Align(s.Center), s.Shrink(1), s.MinWidth(0)).Children(func() {
-				ui.Text(sv.Session.RepoName+" /").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.MaxLines(1), s.NoShrink(true))
-				ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text), s.MaxLines(1), s.Shrink(1), s.MinWidth(0))
+			ui.Row().Tooltip(fullTitle).Style(s.Gap(4), s.Align(s.Center), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Overflow(s.Clip)).Children(func() {
+				ui.Text(sv.Session.RepoName+" /").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(1), s.Shrink(1), s.MinWidth(0))
+				ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text), s.MaxLines(1), s.Shrink(1), s.MinWidth(0))
 			})
 			if rt.Turns > 0 {
 				ui.Text(fmt.Sprintf("长会话 · 第 %d 轮", rt.Turns)).Style(
@@ -74,7 +76,7 @@ func (sh *WorkbenchShell) renderChatHeader(sv *app.SessionView) {
 				)
 			}
 		})
-		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			sh.renderChatOutlinePopover(sv.Messages)
 			sh.terminalDrawerToggleButton()
 			sh.inspectorToggleButton()

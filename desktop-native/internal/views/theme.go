@@ -7,6 +7,7 @@ import (
 	"github.com/ROM4n2/defensive-flow/internal/app"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 )
 
 // SemanticPalette 定义跨浅色/深色主题自适应的语义色令牌。
@@ -72,6 +73,15 @@ func CrispLightTheme() *ui.Theme {
 	t.AccentText, t.InactiveAccent = s.Hex("#FFFFFF"), s.Hex("#71717A")
 	t.Success, t.Warning, t.Danger = s.Hex("#15803D"), s.Hex("#B45309"), s.Hex("#DC2626")
 	t.Selection, t.Focus = s.RGBA(15, 118, 110, 0.16), s.RGBA(15, 118, 110, 0.42)
+	t.Radius, t.Spacing = 7, 4
+	t.FocusRingWidth, t.FocusRingOffset = 2, 1
+	t.MenuHighlight, t.MenuHighlightText = t.SurfaceHover, t.Text
+	t.ScrollbarStyle = ui.ScrollbarStyle{
+		TrackWidth: 8, ThumbWidth: 5, Radius: 3, MinLength: 28,
+		Thumb:  s.RGBA(24, 24, 27, 0.18),
+		Hover:  s.RGBA(24, 24, 27, 0.34),
+		Active: s.RGBA(24, 24, 27, 0.48),
+	}
 	return t
 }
 
@@ -87,7 +97,42 @@ func SlateDarkTheme() *ui.Theme {
 	t.AccentText, t.InactiveAccent = s.Hex("#042F2E"), s.Hex("#64748B")
 	t.Success, t.Warning, t.Danger = s.Hex("#4ADE80"), s.Hex("#FBBF24"), s.Hex("#F87171")
 	t.Selection, t.Focus = s.RGBA(45, 212, 191, 0.22), s.RGBA(45, 212, 191, 0.50)
+	t.Radius, t.Spacing = 7, 4
+	t.FocusRingWidth, t.FocusRingOffset = 2, 1
+	t.MenuHighlight, t.MenuHighlightText = t.SurfaceHover, t.Text
+	t.ScrollbarStyle = ui.ScrollbarStyle{
+		TrackWidth: 8, ThumbWidth: 5, Radius: 3, MinLength: 28,
+		Thumb:  s.RGBA(244, 244, 245, 0.16),
+		Hover:  s.RGBA(244, 244, 245, 0.30),
+		Active: s.RGBA(244, 244, 245, 0.44),
+	}
 	return t
+}
+
+// BuildChatMarkdownTheme 返回与 Calm Studio 配色匹配的 Markdown 排版主题（跟随浅/深外观切换）。
+func BuildChatMarkdownTheme() *markdown.Theme {
+	return &markdown.Theme{
+		FontSize:            13.5,
+		LineHeight:          1.6,
+		CodeLineHeight:      1.45,
+		StrongWeight:        s.Semibold,
+		Link:                Semantic.Accent,
+		CodeSize:            0.875,
+		InlineCodeSize:      0.88,
+		InlineCodePadding:   0.25,
+		CodeBackground:      Semantic.SubtleBg,
+		BlockSpacing:        0.7,
+		ItemSpacing:         0.25,
+		QuoteBar:            Semantic.AccentBorder,
+		QuoteBarWidth:       3,
+		QuoteText:           s.Palette.TextMuted,
+		CodeBlockBackground: Semantic.SubtleBg,
+		CodeBlockBorder:     s.Palette.Border,
+		CodeBlockRadius:     10,
+		CodeBlockPadding:    0.85,
+		TableBorder:         s.Palette.Border,
+		TableHeader:         Semantic.SubtleBg,
+	}
 }
 
 // IsDarkMode 根据用户主题模式与系统深浅偏好计算当前是否处于深色模式。

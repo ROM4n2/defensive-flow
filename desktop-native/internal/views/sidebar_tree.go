@@ -245,7 +245,7 @@ func (sh *WorkbenchShell) renderSessionRow(sess app.SessionSummary, isActive boo
 			}
 		})
 	}).Children(func() {
-		ui.Box().Style(s.Width(3), s.Height(22), s.Radius(2), s.Background(barColor))
+		ui.Box().Style(s.Width(2), s.Height(16), s.Radius(1), s.Background(barColor))
 		ui.Column().
 			Label(title).
 			Tooltip(title).
@@ -254,27 +254,27 @@ func (sh *WorkbenchShell) renderSessionRow(sess app.SessionSummary, isActive boo
 					sh.actions.OnSelectSession(sess.ID)
 				}
 			}).
-			Style(s.Grow(1), s.Cursor(s.CursorPointer), s.Gap(1)).
+			Style(s.Grow(1), s.MinWidth(0), s.Cursor(s.CursorPointer), s.Gap(1)).
 			Children(func() {
-				ui.Row().Style(s.Gap(5), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.Row().Style(s.Gap(5), s.Align(s.Center), s.Width(s.Fill), s.MinWidth(0)).Children(func() {
 					if sess.Pinned {
-						ui.Badge("置顶").Style(
-							s.Background(Semantic.AccentSoft), s.TextColor(Semantic.Accent),
-							s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder), s.NoShrink(true),
+						ui.Text("置顶").Style(
+							s.FontSize(9), s.FontWeight(s.Semibold), s.TextColor(Semantic.Accent),
+							s.Padding(1, 4), s.Radius(4), s.Background(Semantic.AccentSoft), s.NoShrink(true),
 						)
 					}
-					ui.Text(title).Style(s.FontSize(12), s.FontWeight(titleWeight), s.MaxLines(1), s.TextColor(titleColor), s.Grow(1))
+					ui.Text(title).Style(s.FontSize(12), s.FontWeight(titleWeight), s.MaxLines(1), s.TextColor(titleColor), s.Grow(1), s.Shrink(1), s.MinWidth(0))
 					switch att {
 					case controller.AttentionNeedsInput:
-						ui.Badge("待处理").Style(
-							s.Background(Semantic.WarningSoft), s.TextColor(Semantic.WarningText),
-							s.BorderWidth(1), s.BorderColor(Semantic.WarningBorder), s.NoShrink(true),
-						)
+						ui.Row().Style(s.Gap(3), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+							ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(Semantic.Warning))
+							ui.Text("待处理").Style(s.FontSize(10), s.TextColor(Semantic.WarningText))
+						})
 					case controller.AttentionWorking:
-						ui.Badge("运行中").Style(
-							s.Background(Semantic.AccentSoft), s.TextColor(Semantic.Accent),
-							s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder), s.NoShrink(true),
-						)
+						ui.Row().Style(s.Gap(3), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+							ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(Semantic.Accent))
+							ui.Text("运行中").Style(s.FontSize(10), s.TextColor(Semantic.Accent))
+						})
 					}
 				})
 				ui.Text(meta).Style(s.FontSize(10), s.MaxLines(1), s.TextColor(s.Palette.TextMuted))

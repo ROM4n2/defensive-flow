@@ -41,7 +41,7 @@ func (sh *WorkbenchShell) renderDiffGitBar() {
 			s.Width(s.Fill),
 			s.Padding(6, 10),
 			s.Gap(6),
-			s.Background(Semantic.SubtleBg),
+			s.Background(s.Palette.Surface),
 			s.BorderWidth(0, 0, 1, 0),
 			s.BorderColor(s.Palette.Border),
 		).Children(func() {
@@ -67,29 +67,20 @@ func (sh *WorkbenchShell) renderDiffGitBar() {
 								sh.actions.OnOpenWorktrees()
 							}
 						}).
-						Style(
-							s.Padding(3, 8),
-							s.FontSize(11),
-							s.Radius(6),
-							s.Background(Semantic.CardBg),
-							s.TextColor(s.Palette.Text),
-							s.BorderWidth(1),
-							s.BorderColor(s.Palette.Border),
-							styleRowHover,
-						)
+						Style(styleGhostBtn, s.Padding(2, 7), s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 					if total > 0 && staged < total && sh.actions.OnStageAll != nil {
 						ui.Button("全部暂存").
 							Label("全部暂存").
 							Disabled(busy).
 							OnClick(sh.actions.OnStageAll).
-							Style(s.Padding(2, 8), s.FontSize(11), s.Radius(6))
+							Style(styleGhostBtn, s.Padding(2, 7), s.FontSize(11), s.TextColor(s.Palette.Text))
 					}
 					if total > 0 && staged > 0 && sh.actions.OnUnstageAll != nil {
 						ui.Button("取消全暂存").
 							Label("全部取消暂存").
 							Disabled(busy).
 							OnClick(sh.actions.OnUnstageAll).
-							Style(s.Padding(2, 8), s.FontSize(11), s.Radius(6))
+							Style(styleGhostBtn, s.Padding(2, 7), s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 					}
 				})
 			})

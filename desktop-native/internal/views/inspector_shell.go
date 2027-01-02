@@ -19,10 +19,12 @@ func (sh *WorkbenchShell) renderRightInspector() {
 		s.BorderWidth(0, 0, 0, 1),
 		s.BorderColor(s.Palette.Border),
 	).Children(func() {
-		// 顶部标签与工具栏：使用 ui.SegmentedBase 紧凑样式并允许折行，防止 320px 窄栏重叠。
-		ui.Row().Style(
+		// 顶部标签与工具栏：使用 ui.SegmentedBase 紧凑样式并预留无边框窗口右上三键空间。
+		ui.Row().DragWindow().Style(
 			s.Width(s.Fill),
-			s.Padding(6, 10),
+			headerTitleBarStyle(5, 10, 10, func() bool {
+				return insp.Maximized.Get() && sh.state.LeftCollapsed.Get()
+			}, alwaysTrue),
 			s.Justify(s.SpaceBetween),
 			s.Align(s.Center),
 			s.Gap(6),
@@ -199,34 +201,20 @@ func (sh *WorkbenchShell) inspectorToggleButton() {
 	insp := sh.state.Inspector
 	ui.Dynamic(func() {
 		open := !insp.Collapsed.Get()
-		label := "检查器"
-		attrs := []s.Attr{s.Padding(4, 10), s.FontSize(12), s.Radius(6)}
+		tip := "展开右侧检查器"
+		fg := s.Palette.TextMuted
+		bg := s.Color{}
 		if open {
-			label = "收起检查器"
-			attrs = append(attrs,
-				s.Background(Semantic.AccentSoft),
-				s.TextColor(Semantic.Accent),
-				s.BorderWidth(1),
-				s.BorderColor(Semantic.AccentBorder),
-			)
-		} else {
-			attrs = append(attrs,
-				s.Background(Semantic.SubtleBg),
-				s.TextColor(s.Palette.Text),
-				s.BorderWidth(1),
-				s.BorderColor(s.Palette.Border),
-				styleRowHover,
-			)
+			tip = "收起右侧检查器"
+			fg = Semantic.Accent
+			bg = Semantic.AccentSoft
 		}
-		ui.Button(label).
-			Label("切换右侧检查器").
-			OnClick(func() {
-				next := !insp.Collapsed.Peek()
-				if next {
-					insp.Maximized.Set(false)
-				}
-				insp.Collapsed.Set(next)
-			}).
-			Style(attrs...)
+		iconButton(iconSidebarExpand, "切换右侧检查器", func() {
+			next := !insp.Collapsed.Peek()
+			if next {
+				insp.Maximized.Set(false)
+			}
+			insp.Collapsed.Set(next)
+		}, s.Background(bg), s.TextColor(fg)).Tooltip(tip)
 	})
 }
