@@ -14,11 +14,14 @@ func (sh *WorkbenchShell) renderPermissionCard(sessionID string) {
 			return
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Padding(0, 16, 4, 16), s.Gap(8)).Children(func() {
+			shownHint := false
 			for _, pr := range prompts {
 				p := pr
 				if p.SessionKey != "" && p.SessionKey != sessionID {
 					continue
 				}
+				isFirstCard := !shownHint
+				shownHint = true
 				ui.Column().Style(
 					styleCard,
 					s.Width(s.Fill),
@@ -99,6 +102,9 @@ func (sh *WorkbenchShell) renderPermissionCard(sessionID string) {
 							Children(func() {
 								ui.Text("取消").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 							})
+						if isFirstCard {
+							ui.Text("Ctrl+Shift+Y 允许 · Ctrl+Shift+N 取消").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+						}
 					})
 				})
 			}

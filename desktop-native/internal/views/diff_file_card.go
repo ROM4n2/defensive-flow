@@ -190,6 +190,13 @@ func (sh *WorkbenchShell) renderDiffFileCard(
 							sh.actions.OnQuoteEvidence(buildDiffQuote(ent.Path, candidateSHA, fp, sel, hasSel))
 						}).Style(styleSoftAccentBtn, s.Padding(2, 7), s.FontSize(11))
 				}
+				if ent.Status != "D" && sh.actions.OnOpenRepoFile != nil {
+					ui.Button("打开").
+						Label("打开文件:"+ent.Path).
+						Tooltip("在「项目文件」标签打开完整文件").
+						OnClick(func() { sh.actions.OnOpenRepoFile(ent.Path) }).
+						Style(s.Padding(2, 7), s.FontSize(11), s.Radius(6))
+				}
 				if isWorking && sh.actions.OnStageFile != nil && !ent.Staged {
 					ui.Button("暂存").
 						Label("暂存:"+ent.Path).
@@ -242,7 +249,19 @@ func (sh *WorkbenchShell) renderDiffFileCard(
 				s.Width(s.Fill), s.Padding(6, 10), s.Gap(6), s.Align(s.Center),
 				s.Background(Semantic.AccentSoft), s.BorderWidth(0, 0, 1, 0), s.BorderColor(Semantic.AccentBorder),
 			).Children(func() {
-				ui.TextInput(rq.ComposerText).Placeholder("输入本处审阅批注…").Label("批注内容:"+ent.Path).Style(s.Grow(1))
+				ui.TextInput(rq.ComposerText).
+					Placeholder("输入本处审阅批注…").
+					OnSubmit(submit).
+					OnKey(func(k ui.KeyEvent) bool {
+						if k.Key == ui.KeyEscape {
+							rq.CloseComposer()
+							return true
+						}
+						return false
+					}).
+					Label("批注内容:"+ent.Path).
+					AutoFocus().
+					Style(s.Grow(1))
 				ui.Button("加入队列").Label("提交批注:"+ent.Path).OnClick(submit).Style(stylePrimaryBtn, s.Padding(3, 9), s.FontSize(11))
 				ui.Button("取消").Label("取消批注:"+ent.Path).OnClick(func() { rq.CloseComposer() }).Style(s.Padding(3, 8), s.FontSize(11), s.Radius(6))
 			})

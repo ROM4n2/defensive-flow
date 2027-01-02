@@ -62,6 +62,12 @@ func (sh *WorkbenchShell) renderHistoryMessage(sessionID, laneID string, m app.S
 					s.BorderColor(Semantic.DangerBorder),
 				)
 			}
+			if !m.CreatedAt.IsZero() {
+				localAt := m.CreatedAt.Local()
+				ui.Text(localAt.Format("15:04")).
+					Tooltip(localAt.Format("2006-01-02 15:04:05")).
+					Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+			}
 			sh.renderMessageActionBar(sessionID, laneID, m, isUser, retryPrompt, sh.actions.OnAskSideChat)
 		})
 		ui.Column().Style(

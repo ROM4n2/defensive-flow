@@ -67,6 +67,7 @@ func (sh *WorkbenchShell) renderSessionSearchModal() {
 			ui.TextInput(nav.SessionSearchQuery).
 				Placeholder("搜索全部对话与支流正文、摘要、错误或工具记录…").
 				Label("跨会话搜索框").
+				AutoFocus().
 				OnKey(func(k ui.KeyEvent) bool {
 					curHits := nav.SessionSearchHits.Peek()
 					switch k.Key {

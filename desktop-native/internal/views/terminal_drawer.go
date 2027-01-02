@@ -302,11 +302,20 @@ func (sh *WorkbenchShell) terminalDrawerToggleButton() {
 					sh.actions.OnToggleTerminalDrawer()
 					return
 				}
-				if dock == workflow.TerminalDockRight && !open {
-					term.Collapsed.Set(false)
-					sh.state.Inspector.TabsState().SetTerminalVisible(sh.state.Inspector, true)
-					sh.state.Inspector.SetTabID(InspectorTabTerminal)
-					sh.state.Inspector.Collapsed.Set(false)
+				if dock == workflow.TerminalDockRight {
+					if !open {
+						term.Collapsed.Set(false)
+						sh.state.Inspector.TabsState().SetTerminalVisible(sh.state.Inspector, true)
+						sh.state.Inspector.SetTabID(InspectorTabTerminal)
+						sh.state.Inspector.Collapsed.Set(false)
+						return
+					}
+					term.Collapsed.Set(true)
+					ts := sh.state.Inspector.TabsState()
+					ts.SetTerminalVisible(sh.state.Inspector, false)
+					if sh.state.Inspector.TabID() == InspectorTabTerminal {
+						sh.state.Inspector.SetTabID(ts.FallbackTab())
+					}
 					return
 				}
 				term.Collapsed.Set(!term.Collapsed.Peek())

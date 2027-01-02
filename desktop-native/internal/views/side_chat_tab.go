@@ -155,6 +155,7 @@ func RenderSideChatTab(sessionID string, st *SideChatState, actions SideChatActi
 					return false
 				}).
 				Label("旁聊输入框").
+				AutoFocus().
 				Style(s.Width(s.Fill))
 
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
