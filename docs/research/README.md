@@ -46,6 +46,7 @@
 | `dfs-cli v5.5.0` 跨会话 `strict_env`、CI `v4.2.1` 兼容性与窄 ACL 升级（2026-12-31） | [11-dfs-cli-v55-acl-and-config.md](11-dfs-cli-v55-acl-and-config.md) | `v4.2.1` 忽略未知子表无需改 CI；`strict_env = true` 在 Windows 覆盖全部测试必需键并消除 `agent_harness` 缓存失效；保留多模块 Go 自动影响图；扩展 `DFSImpactInspectSummary` 与只读 `AdvisoryProposal` |
 | 原生上下文压缩后约束连续性与 ACP 协议支持（`#62`，2026-12-31） | [13-compact-constraint-continuity-benchmark.md](13-compact-constraint-continuity-benchmark.md) | **0 新增依赖**：复用 `acp-go-sdk@v0.20.0` 原生 `session.compaction` / `compaction_update`；借鉴 `alma`（`EndCompaction` / 区分 `cancelled` 与 `failed`）、`opencode`（防角色失权与摘要期写暴露）、`codex-acp` / `claude-agent-acp` / `pydantic-ai #16804` 边界收尾 |
 | 跨 Agent 交接与中断续跑任务语义完整性（`#70`，2027-01-02） | [19-handoff-and-recovery-semantic-integrity.md](19-handoff-and-recovery-semantic-integrity.md) | 保持 `schema_version = 1`；修 5 处缺口（保留 `trib.Brief`、双边界透传规约上下文、策略/撤权/暂停即时失效人工审批、拦未核对 `running` 与 `SessionBusy` 重复派发）并附 4 组续跑 vs 重跑实测 |
+| OpenAI 与 Anthropic 官方 Harness 工程实践综合及 Wave 2 落点（2027-01-02） | [20-openai-anthropic-harness-practices.md](20-openai-anthropic-harness-practices.md) | 汇总 2024–2027 一手源并做务实 OSS 复用评估（无零依赖教条）；划清 Wave 2 六条采纳轨道、已覆盖项（含 `gh issue #27` StopReason 已修与 `research/18` 漂移核销）与延后/拒绝矩阵 |
 
 ## 延伸索引（架构决策与规格）
 
