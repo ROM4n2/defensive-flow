@@ -4,10 +4,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/views"
 	"github.com/ROM4n2/defensive-flow/internal/app"
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	"github.com/egoist/mygo/plugins/terminal"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -22,14 +24,34 @@ type terminalPaneConfig struct {
 }
 
 type mygoTerminalPane struct {
-	term *terminal.Terminal
+	term         *terminal.Terminal
+	pendingFocus atomic.Bool
+}
+
+type focusableTerminalPane interface {
+	RequestFocus()
+}
+
+func (p *mygoTerminalPane) RequestFocus() {
+	if p != nil {
+		p.pendingFocus.Store(true)
+	}
+}
+
+func requestTerminalFocus(pane views.TerminalPane) {
+	if fp, ok := pane.(focusableTerminalPane); ok {
+		fp.RequestFocus()
+	}
 }
 
 func (p *mygoTerminalPane) Render() {
 	if p == nil || p.term == nil {
 		return
 	}
-	terminal.View(p.term).Style(s.Width(s.Fill), s.Height(s.Fill)).Focus()
+	el := terminal.View(p.term).Style(s.Width(s.Fill), s.Height(s.Fill))
+	if p.pendingFocus.Swap(false) {
+		el.Focus()
+	}
 }
 
 func (p *mygoTerminalPane) SelectedText() string {
@@ -110,4 +132,50 @@ func sameDirPath(a, b string) bool {
 func resolveTerminalLinkRepoPath(link, termDir, repoRoot string) (string, bool) {
 	rel, _, ok := controller.ResolveRepoFileLink(link, termDir, repoRoot)
 	return rel, ok
+}
+
+func (w *runtimeWiring) revealTerminalPane(focus bool) {
+	term := w.st.Terminal
+	term.Collapsed.Set(false)
+	if workflow.NormalizeTerminalDock(term.DockMode.Peek()) == workflow.TerminalDockRight {
+		insp := w.st.Inspector
+		insp.TabsState().SetTerminalVisible(insp, true)
+		insp.SetTabID(views.InspectorTabTerminal)
+		insp.Collapsed.Set(false)
+	}
+	if focus {
+		w.focusActiveTerminalPane()
+	}
+}
+
+func (w *runtimeWiring) focusActiveTerminalPane() {
+	if tab, ok := w.st.Terminal.ActiveTab(); ok {
+		requestTerminalFocus(tab.Pane)
+	}
+}
+
+func (w *runtimeWiring) setTerminalDock(dock string) {
+	next := workflow.NormalizeTerminalDock(dock)
+	term, insp := w.st.Terminal, w.st.Inspector
+	if next == workflow.NormalizeTerminalDock(term.DockMode.Peek()) {
+		return
+	}
+	wasOpen := !term.Collapsed.Peek()
+	term.DockMode.Set(next)
+	ts := insp.TabsState()
+	if next == workflow.TerminalDockRight {
+		if wasOpen || len(term.Tabs.Peek()) > 0 {
+			ts.SetTerminalVisible(insp, true)
+		}
+		if wasOpen {
+			insp.SetTabID(views.InspectorTabTerminal)
+			insp.Collapsed.Set(false)
+		}
+	} else {
+		ts.SetTerminalVisible(insp, false)
+		if insp.TabID() == views.InspectorTabTerminal {
+			insp.SetTabID(ts.FallbackTab())
+		}
+	}
+	w.persistLayoutAsync()
 }

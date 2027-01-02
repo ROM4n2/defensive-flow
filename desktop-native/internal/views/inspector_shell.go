@@ -9,6 +9,7 @@ import (
 
 func (sh *WorkbenchShell) renderRightInspector() {
 	insp := sh.state.Inspector
+	ts := insp.TabsState()
 
 	ui.Column().Style(
 		s.Width(s.Fill),
@@ -17,7 +18,7 @@ func (sh *WorkbenchShell) renderRightInspector() {
 		s.BorderWidth(0, 0, 0, 1),
 		s.BorderColor(s.Palette.Border),
 	).Children(func() {
-		// 顶部标签与工具栏：统一使用 ui.Segmented 规避 MyGo #4487，并允许换行防止窄栏重叠。
+		// 顶部标签与工具栏：使用 ui.SegmentedBase 紧凑样式并允许折行，防止 320px 窄栏重叠。
 		ui.Row().Style(
 			s.Width(s.Fill),
 			s.Padding(6, 10),
@@ -27,8 +28,56 @@ func (sh *WorkbenchShell) renderRightInspector() {
 			s.Wrap(true),
 			stylePanelHeader,
 		).Children(func() {
-			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-				ui.Segmented(insp.ActiveTab, "Git Graph", "改动 Diff", "项目文件").Label("检查器标签")
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true), s.Shrink(1), s.MinWidth(0)).Children(func() {
+				ui.DynamicOn(func() string {
+					activeID := ts.ResolveActiveTabID(insp)
+					pVis := ts.PreviewVisible.Get() || activeID == InspectorTabPreview
+					tVis := ts.TerminalVisible.Get() || activeID == InspectorTabTerminal
+					return fmt.Sprintf("%v|%v", pVis, tVis)
+				}, func(_ string) {
+					visible := VisibleTabsFor(
+						ts.ResolveActiveTabIDPeek(insp),
+						ts.PreviewVisible.Peek(),
+						ts.TerminalVisible.Peek(),
+					)
+					seg := ui.SegmentedBase(ts.SegIndex)
+					seg.Group.Label("检查器标签").Style(
+						s.Direction(s.Horizontal),
+						s.Gap(2),
+						s.Padding(2),
+						s.Radius(7),
+						s.Background(Semantic.SubtleBg),
+						s.BorderWidth(1),
+						s.BorderColor(s.Palette.Border),
+						s.Wrap(true),
+					).Children(func() {
+						for _, tab := range visible {
+							t := tab
+							seg.Segment().
+								Label(t.Label).
+								Style(
+									s.Padding(3, 7),
+									s.Radius(5),
+									s.Cursor(s.CursorPointer),
+									s.Hover(s.Background(s.Palette.SurfaceHover)),
+									s.Checked(s.Background(Semantic.CardBg)),
+								).
+								Children(func() {
+									ui.Text(t.Label).Style(
+										s.FontSize(11),
+										s.FontWeight(s.Medium),
+										s.TextColor(func() s.Color {
+											if ts.ResolveActiveTabID(insp) == t.ID {
+												return s.Palette.Text
+											}
+											return s.Palette.TextMuted
+										}),
+										s.MaxLines(1),
+									)
+								})
+						}
+					})
+				})
 				ui.Dynamic(func() {
 					if wt := insp.WTDiff.Get(); wt != nil && len(wt.Files) > 0 {
 						ui.Badge(fmt.Sprintf("%d", len(wt.Files))).Style(
@@ -75,29 +124,63 @@ func (sh *WorkbenchShell) renderRightInspector() {
 			})
 		})
 
-		// 主体区按 ActiveTab 重建，内部保持各标签独立状态与滚动位置。
-		ui.DynamicOn(insp.ActiveTab.Get, func(tab int) {
-			switch tab {
-			case 1:
+		// 主体区按稳定字符串 Tab ID 切换，各标签保持独立状态与滚动位置。
+		ui.DynamicOn(func() string {
+			return ts.ResolveActiveTabID(insp)
+		}, func(tabID string) {
+			switch tabID {
+			case InspectorTabDiff:
 				sh.renderDiffTab()
-			case 2:
+			case InspectorTabFiles:
 				sh.renderFilesTab()
+			case InspectorTabSideChat:
+				// [slot] side_chat tab
+				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Padding(20), s.Gap(6)).Children(func() {
+					ui.Text("旁聊").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+					ui.Text("只读旁聊面板将在后续模块接入（不影响主河道上下文）").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				})
+			case InspectorTabPreview:
+				// [slot] preview tab
+				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Padding(20), s.Gap(6)).Children(func() {
+					ui.Text("预览").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+					ui.Text("轻量化产物预览面板将在后续模块接入").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				})
+			case InspectorTabTerminal:
+				sh.renderTerminalDrawer()
 			default:
 				sh.renderGitGraphTab()
 			}
 		})
 	})
 
-	tabWatchInit := false
-	ui.Watch(insp.ActiveTab.Get, func(idx, prev int) {
-		if !tabWatchInit {
-			tabWatchInit = true
+	// 兼容外部直接写 ActiveTab(0/1/2) 的调用方与现有单测。
+	ui.Watch(insp.ActiveTab.Get, func(idx, _ int) {
+		if idx >= 0 && idx <= 2 && idx != ts.LastSyncedLegacy() {
+			ts.SyncFromLegacyTab(insp, idx)
+		}
+	})
+
+	segWatchInit := false
+	ui.Watch(ts.SegIndex.Get, func(idx, prev int) {
+		if !segWatchInit {
+			segWatchInit = true
 			return
 		}
-		if idx == prev || sh.actions.OnChangeInspectorTab == nil {
+		if idx == prev {
 			return
 		}
-		sh.actions.OnChangeInspectorTab(insp.TabID())
+		visible := ts.VisibleTabsPeek()
+		if idx < 0 || idx >= len(visible) {
+			return
+		}
+		nextID := visible[idx].ID
+		if nextID == ts.ActiveTabID.Peek() {
+			return
+		}
+		ts.SetActiveTab(insp, nextID)
+		if sh.actions.OnChangeInspectorTab != nil {
+			sh.actions.OnChangeInspectorTab(nextID)
+		}
 	})
 }
 

@@ -156,6 +156,9 @@ func (w *runtimeWiring) inspectorActions() views.InspectorActions {
 				if _, ok := insp.DirCache.Peek()[""]; !ok {
 					w.loadDirAsync(repo, "")
 				}
+			case views.InspectorTabSideChat, views.InspectorTabPreview, views.InspectorTabTerminal:
+				// 旁聊/预览/终端标签不触发 Git Graph 刷新。
+				return
 			default:
 				if insp.Graph.Peek() == nil {
 					w.loadGraphAsync(repo)

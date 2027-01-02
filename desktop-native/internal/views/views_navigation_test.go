@@ -57,9 +57,20 @@ func TestDeleteSessionCancelAndShortcutsModal(t *testing.T) {
 	if backCalls != 1 {
 		t.Fatalf("expected backCalls=1, got %d", backCalls)
 	}
-	if !tt.HasText("导出 MD") {
-		t.Fatal("expected 导出 MD menu button in chat header")
+	if !tt.HasText("更多 ⋯") {
+		t.Fatal("expected 更多 ⋯ menu button in chat header")
 	}
+	if err := tt.Click("更多操作"); err != nil {
+		t.Fatalf("click more menu failed: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{"导出 MD（精简）…", "在外部终端打开仓库", "终端停靠：底部", "终端停靠：右侧"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected %q in chat header more menu, got %v", want, tt.Texts())
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
 	_ = exportCalls
 
 	// Ctrl+/ 打开快捷键速查表并展示原生 ShortcutText。

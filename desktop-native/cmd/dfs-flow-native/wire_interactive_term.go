@@ -24,8 +24,8 @@ func (w *runtimeWiring) attachInteractiveTerminalTab(termID string) {
 	for _, t := range w.st.Terminal.Tabs.Peek() {
 		if t.ID == tabID {
 			w.st.Terminal.ActiveTabID.Set(tabID)
-			w.st.Terminal.Collapsed.Set(false)
 			w.termMu.Unlock()
+			w.revealTerminalPane(true)
 			return
 		}
 	}
@@ -35,7 +35,7 @@ func (w *runtimeWiring) attachInteractiveTerminalTab(termID string) {
 	if err != nil {
 		w.post(func() {
 			w.st.Terminal.Error.Set("挂载交互终端失败：" + err.Error())
-			w.st.Terminal.Collapsed.Set(false)
+			w.revealTerminalPane(false)
 		})
 		return
 	}
@@ -52,7 +52,7 @@ func (w *runtimeWiring) attachInteractiveTerminalTab(termID string) {
 		}
 		w.post(func() {
 			w.st.Terminal.Error.Set("初始化交互终端视图失败：" + err.Error())
-			w.st.Terminal.Collapsed.Set(false)
+			w.revealTerminalPane(false)
 		})
 		return
 	}
@@ -95,11 +95,12 @@ func (w *runtimeWiring) attachInteractiveTerminalTab(termID string) {
 	} else if subErr == nil && unsub != nil {
 		w.termUnsubs[tabID] = unsub
 	}
+	requestTerminalFocus(pane)
 	w.st.Terminal.Tabs.Set(tabs)
 	w.st.Terminal.ActiveTabID.Set(tabID)
 	w.st.Terminal.Error.Set("")
-	w.st.Terminal.Collapsed.Set(false)
 	w.termMu.Unlock()
+	w.revealTerminalPane(false)
 
 	if stopCh != nil {
 		w.runAsync(func() {
@@ -197,7 +198,7 @@ func (w *runtimeWiring) startInteractiveCommandAsync(dir, rawCmd string) {
 	if err != nil {
 		w.post(func() {
 			w.st.Terminal.Error.Set("受控命令解析失败：" + err.Error())
-			w.st.Terminal.Collapsed.Set(false)
+			w.revealTerminalPane(false)
 		})
 		return
 	}
@@ -208,14 +209,14 @@ func (w *runtimeWiring) startInteractiveCommandAsync(dir, rawCmd string) {
 	if targetDir == "" {
 		w.post(func() {
 			w.st.Terminal.Error.Set("请先打开一个项目仓库后再启动受控终端")
-			w.st.Terminal.Collapsed.Set(false)
+			w.revealTerminalPane(false)
 		})
 		return
 	}
 	w.post(func() {
 		w.st.Terminal.TermRunBusy.Set(true)
 		w.st.Terminal.Error.Set("")
-		w.st.Terminal.Collapsed.Set(false)
+		w.revealTerminalPane(false)
 	})
 	w.runAsync(func() {
 		defer w.post(func() { w.st.Terminal.TermRunBusy.Set(false) })

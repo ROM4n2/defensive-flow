@@ -3,6 +3,7 @@ package views
 import (
 	"fmt"
 
+	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -155,9 +156,22 @@ func (sh *WorkbenchShell) renderTerminalDrawer() {
 							}
 						}).
 						Style(btnStyle)
+					dock := workflow.NormalizeTerminalDock(term.DockMode.Get())
+					dockLabel, nextDock := "停靠右侧", workflow.TerminalDockRight
+					if dock == workflow.TerminalDockRight {
+						dockLabel, nextDock = "停靠底部", workflow.TerminalDockBottom
+					}
+					ui.Button(dockLabel).
+						Label("切换终端停靠位置").
+						Tooltip("在底部抽屉与右侧检查器之间切换（不销毁会话）").
+						OnClick(func() { sh.switchTerminalDock(nextDock) }).
+						Style(btnStyle)
 				})
 				iconButton(iconClose, "收起内置终端", func() {
 					term.Collapsed.Set(true)
+					if workflow.NormalizeTerminalDock(term.DockMode.Peek()) == workflow.TerminalDockRight && sh.state.Inspector.TabID() == InspectorTabTerminal {
+						sh.state.Inspector.SetTabID(sh.state.Inspector.TabsState().FallbackTab())
+					}
 				}, s.TextColor(s.Palette.TextMuted))
 			})
 		})
@@ -235,10 +249,43 @@ func (sh *WorkbenchShell) preferredTerminalTarget() (dir, label string) {
 	return sh.state.SelectedRepo.Peek(), ""
 }
 
+func (sh *WorkbenchShell) switchTerminalDock(dock string) {
+	next := workflow.NormalizeTerminalDock(dock)
+	if sh.actions.OnSetTerminalDock != nil {
+		sh.actions.OnSetTerminalDock(next)
+		return
+	}
+	term := sh.state.Terminal
+	insp := sh.state.Inspector
+	ts := insp.TabsState()
+	wasOpen := !term.Collapsed.Peek()
+	term.DockMode.Set(next)
+	if next == workflow.TerminalDockRight {
+		if wasOpen || len(term.Tabs.Peek()) > 0 {
+			ts.SetTerminalVisible(insp, true)
+		}
+		if wasOpen {
+			insp.SetTabID(InspectorTabTerminal)
+			insp.Collapsed.Set(false)
+		}
+		return
+	}
+	ts.SetTerminalVisible(insp, false)
+	if insp.TabID() == InspectorTabTerminal {
+		insp.SetTabID(ts.FallbackTab())
+	}
+}
+
 func (sh *WorkbenchShell) terminalDrawerToggleButton() {
 	term := sh.state.Terminal
 	ui.Dynamic(func() {
+		dock := workflow.NormalizeTerminalDock(term.DockMode.Get())
 		open := !term.Collapsed.Get()
+		tip := "切换底部内置终端抽屉（Ctrl+`）"
+		if dock == workflow.TerminalDockRight {
+			open = open && !sh.state.Inspector.Collapsed.Get() && sh.state.Inspector.TabsState().ResolveActiveTabID(sh.state.Inspector) == InspectorTabTerminal
+			tip = "切换右侧内置终端（Ctrl+`）"
+		}
 		attrs := []s.Attr{s.Padding(4, 9), s.Gap(5), s.Align(s.Center), s.Radius(6), s.Cursor(s.CursorPointer)}
 		fg := s.Palette.Text
 		if open {
@@ -249,10 +296,17 @@ func (sh *WorkbenchShell) terminalDrawerToggleButton() {
 		}
 		ui.ButtonBase().
 			Label("内置终端").
-			Tooltip("切换底部内置终端抽屉（Ctrl+`）").
+			Tooltip(tip).
 			OnClick(func() {
 				if sh.actions.OnToggleTerminalDrawer != nil {
 					sh.actions.OnToggleTerminalDrawer()
+					return
+				}
+				if dock == workflow.TerminalDockRight && !open {
+					term.Collapsed.Set(false)
+					sh.state.Inspector.TabsState().SetTerminalVisible(sh.state.Inspector, true)
+					sh.state.Inspector.SetTabID(InspectorTabTerminal)
+					sh.state.Inspector.Collapsed.Set(false)
 					return
 				}
 				term.Collapsed.Set(!term.Collapsed.Peek())
