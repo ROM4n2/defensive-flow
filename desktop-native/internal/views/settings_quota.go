@@ -5,7 +5,27 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// renderQuotaSettingsSection 在工作台设置弹窗内渲染本地订阅额度开关分节。
+// renderQuotaGeneralToggle 在常规设置中渲染侧栏订阅额度显示开关。
+func renderQuotaGeneralToggle(qs *QuotaState) {
+	if qs == nil {
+		return
+	}
+	ui.Checkbox(qs.SettingsShowQuotas, "在侧栏底部显示订阅额度").Label("在侧栏底部显示订阅额度")
+}
+
+// renderQuotaLabToggle 在实验室设置中渲染 Antigravity 命令行用量查询开关。
+func renderQuotaLabToggle(qs *QuotaState) {
+	if qs == nil {
+		return
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+		ui.Checkbox(qs.SettingsCLIProbe, "Antigravity 用量命令行查询").Label("启用 Antigravity agy usage 额度探针")
+		ui.Text("默认关闭，开启后执行 agy usage 会写入其自身缓存与日志。").
+			Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+	})
+}
+
+// renderQuotaSettingsSection 保留旧调用入口，委托渲染拆分后的额度开关。
 func (sh *WorkbenchShell) renderQuotaSettingsSection(qs *QuotaState) {
 	renderQuotaSettingsSection(qs)
 }
@@ -14,11 +34,9 @@ func renderQuotaSettingsSection(qs *QuotaState) {
 	if qs == nil {
 		return
 	}
-	ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(10), s.Gap(6)).Children(func() {
-		ui.Text("订阅额度（零凭据只读）").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
-		ui.Checkbox(qs.SettingsShowQuotas, "在侧栏底部显示订阅额度").Label("在侧栏底部显示订阅额度")
-		ui.Checkbox(qs.SettingsCLIProbe, "启用 Antigravity agy usage 额度探针（默认关闭，会写 CLI 缓存/日志）").Label("启用 Antigravity agy usage 额度探针")
-		ui.Text("Codex 仅只读扫描本地会话 JSONL，不读取 auth.json；Claude Code 可在 CLI 执行 /usage。").
-			Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+	ui.Column().Style(styleCard, s.Width(s.Fill), s.Padding(12), s.Gap(6)).Children(func() {
+		ui.Text("订阅额度").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+		renderQuotaGeneralToggle(qs)
+		renderQuotaLabToggle(qs)
 	})
 }
