@@ -241,6 +241,9 @@ func (s *Service) runTributaryReviewWithHandoff(
 	if prompt == "" {
 		prompt = defaultReviewPrompt
 	}
+	if handoffCtx := buildBoundedHandoffPromptForTributary(tribDir, hoEnv, nil, redactor); handoffCtx != "" {
+		prompt += "\n\n" + handoffCtx
+	}
 	invRes, invErr := s.invoker.Invoke(ctx, executor.InvokeRequest{
 		Role:          workflow.RoleReviewer,
 		Profile:       profile,

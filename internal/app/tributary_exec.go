@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ROM4n2/defensive-flow/internal/executor"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
 	"github.com/ROM4n2/defensive-flow/internal/workspace"
 )
@@ -266,7 +267,7 @@ func (s *Service) SendTributaryMessage(ctx context.Context, req SendTributaryMes
 		tribMu.Unlock()
 		return SendTributaryMessageResult{}, tErr
 	}
-	if trib.Status == "running" {
+	if trib.Status == "running" || s.sessions.Status(tributaryRuntimeKey(req.SessionID, req.TributaryID)).State == executor.SessionBusy {
 		tribMu.Unlock()
 		return SendTributaryMessageResult{}, appErr("input", "当前支流正在执行", "", "", true)
 	}

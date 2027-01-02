@@ -124,7 +124,7 @@ func (s *Service) AcceptHandoffEnvelope(ctx context.Context, req AcceptHandoffRe
 		release()
 		return AcceptHandoffResult{AlreadyAccepted: true, Acceptance: *existing, Preview: preview}, nil
 	}
-	if trib.Status == "running" {
+	if trib.Status == "running" || s.sessions.Status(rtKey).State == executor.SessionBusy {
 		release()
 		return AcceptHandoffResult{Preview: preview}, appErr("input", "当前支流正在执行", "", "", true)
 	}
@@ -259,7 +259,7 @@ func (s *Service) runHandoffAttemptTurn(
 		SessionKey: tributaryRuntimeKey(mainRec.ID, trib.ID), TributaryID: trib.ID,
 		AttemptID: cp.AttemptID, Role: env.Target.Role, Profile: prof,
 		WorkDir: wsSess.BuilderDir(), Permission: perm,
-		Prompt:       buildBoundedHandoffPrompt(env, acceptedScope, redactor),
+		Prompt:       buildBoundedHandoffPromptForTributary(tribDir, env, acceptedScope, redactor),
 		AllowedScope: slices.Clone(acceptedScope), Guard: guardCfg, ResumeID: "",
 	})
 	finalAttemptStatus := workflow.AttemptStatusCompleted
@@ -377,7 +377,7 @@ func (s *Service) prepareAndReserveRoleHandoff(
 	default:
 		exp, err := s.ExportHandoffEnvelope(ctx, ExportHandoffRequest{
 			SessionID: mainRec.ID, TributaryID: trib.ID, Kind: workflow.HandoffKindRole,
-			TargetRole: workflow.RoleReviewer, TargetProfile: profile.ID, Goal: trib.Title,
+			TargetRole: workflow.RoleReviewer, TargetProfile: profile.ID, Goal: "",
 		})
 		if err != nil {
 			return env, workflow.HandoffAcceptance{}, false, workflow.HandoffPreview{}, nil, guardRec, err

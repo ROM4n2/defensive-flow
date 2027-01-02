@@ -280,6 +280,9 @@ func (s *Service) checkDispatchAllowed(tribDir string) error {
 		}
 		return checkpointErrToAppErr(err, filepath.Join(tribDir, evidence.CheckpointFileName))
 	}
+	if cp.Status == workflow.AttemptStatusRunning {
+		return appErr("stale_gate", "当前支流存在未核对的运行中检查点，请先核对恢复现场后再派工", cp.AttemptID, tribDir, false)
+	}
 	if cp.Status == workflow.AttemptStatusNeedsConfirmation {
 		return appErr("stale_gate", "当前支流存在待人工确认的恢复现场，请先认领候选或显式放弃旧尝试", cp.AttemptID, tribDir, false)
 	}
@@ -381,10 +384,7 @@ func (s *Service) recordCheckpointApprovalBinding(tribDir string, trib Tributary
 	if attemptID == "" {
 		attemptID = cp.AttemptID
 	}
-	policyVer := cp.PolicyVersion
-	if policyVer == "" {
-		policyVer = workflow.DefaultPolicyVersion
-	}
+	policyVer := liveTributaryPolicyVersion(tribDir, &cp)
 	binding := workflow.ApprovalBinding{
 		TributaryID:   trib.ID,
 		AttemptID:     attemptID,
@@ -414,57 +414,5 @@ func (s *Service) recordCheckpointApprovalBinding(tribDir string, trib Tributary
 }
 
 func applyValidCheckpointApprovals(root, tribDir string, trib TributaryRecord, spec workflow.AcceptanceSpec, table *workflow.AcceptanceEvidenceTable) {
-	cp, err := evidence.LoadAttemptCheckpoint(tribDir)
-	if err != nil || len(cp.ApprovalBindings) == 0 {
-		return
-	}
-	attemptID := trib.CurrentAttemptID
-	if attemptID == "" {
-		attemptID = cp.AttemptID
-	}
-	policyVer := cp.PolicyVersion
-	if policyVer == "" {
-		policyVer = workflow.DefaultPolicyVersion
-	}
-	changed := false
-	for i := range table.Items {
-		item := &table.Items[i]
-		if item.Kind != workflow.CriterionKindManual || item.Status != workflow.CriterionStatusPendingManual {
-			continue
-		}
-		for _, b := range cp.ApprovalBindings {
-			if b.CriterionID != item.CriterionID ||
-				!workflow.IsApprovalBindingValid(b, trib.ID, attemptID, table.CandidateSHA, spec.SpecVersion, spec.SpecSHA256, policyVer) {
-				continue
-			}
-			summaryText := "manual confirmed (restored)"
-			if b.Note != "" {
-				summaryText = b.Note
-			}
-			ref, saveErr := evidence.SaveCriterionEvidence(root, evidence.CriterionEvidenceRecord{
-				Kind:         workflow.CriterionKindManual,
-				CriterionID:  item.CriterionID,
-				CandidateSHA: table.CandidateSHA,
-				SpecVersion:  spec.SpecVersion,
-				SpecSHA256:   spec.SpecSHA256,
-				Status:       workflow.CriterionStatusPassed,
-				Summary:      summaryText,
-				CheckedAt:    b.ConfirmedAt,
-			})
-			if saveErr != nil {
-				break
-			}
-			item.Status = workflow.CriterionStatusPassed
-			item.Summary = summaryText
-			item.CheckedAt = b.ConfirmedAt
-			item.EvidenceRef = ref
-			changed = true
-			break
-		}
-	}
-	if changed {
-		agg := workflow.AggregateAcceptanceStatus(spec, table.Items)
-		table.AllRequiredPassed = agg.AllRequiredPassed
-		table.Counts = agg.Counts
-	}
+	reconcileManualApprovalsAgainstCheckpoint(root, tribDir, trib, spec, table, true)
 }

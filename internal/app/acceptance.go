@@ -19,6 +19,13 @@ func enforceAbsorbAcceptanceGate(tribDir string, trib *TributaryRecord) error {
 	if cpErr := checkCheckpointAbsorbAllowed(tribDir); cpErr != nil {
 		return cpErr
 	}
+	if gRec, gErr := loadGuardState(tribDir); gErr != nil {
+		if !errors.Is(gErr, os.ErrNotExist) {
+			return gErr
+		}
+	} else if gRec.GuardState == workflow.GuardStatePausedFailure {
+		return appErr("guard_paused", "守卫处于 paused_guard_failure 状态，暂不可汇入主线", gRec.PauseReason, guardStatePath(tribDir), false)
+	}
 	view, err := buildAcceptanceView(tribDir, *trib, 0)
 	if err != nil {
 		summary := AcceptanceSummary{

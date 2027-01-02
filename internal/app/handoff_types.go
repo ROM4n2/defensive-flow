@@ -277,6 +277,48 @@ func buildBoundedHandoffPrompt(env workflow.HandoffEnvelope, scope []string, red
 	return b.String()
 }
 
+func formatBoundedAcceptanceCriteria(label string, spec workflow.AcceptanceSpec, redactor *proc.SecretRedactor) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s (v%d, sha256=%s, read-only reference, NOT approval):\n", label, spec.SpecVersion, spec.SpecSHA256)
+	limit := min(len(spec.Criteria), maxHandoffListItems)
+	for _, c := range spec.Criteria[:limit] {
+		var line strings.Builder
+		fmt.Fprintf(&line, "[%s] required=%t kind=%s title=%s", c.ID, c.Required, c.Kind, c.Title)
+		if desc := strings.TrimSpace(c.Description); desc != "" {
+			fmt.Fprintf(&line, "; desc=%s", desc)
+		}
+		if c.ArtifactPath != "" {
+			fmt.Fprintf(&line, "; artifact=%s", c.ArtifactPath)
+		} else if c.ArtifactGlob != "" {
+			fmt.Fprintf(&line, "; artifact=%s", c.ArtifactGlob)
+		}
+		if len(c.Command) > 0 {
+			fmt.Fprintf(&line, "; cmd=%s", strings.Join(c.Command, " "))
+		}
+		fmt.Fprintf(&b, "- %s\n", scrubAndBoundText(line.String(), maxHandoffTextBytes, redactor))
+	}
+	return b.String()
+}
+
+func buildBoundedHandoffPromptForTributary(tribDir string, env workflow.HandoffEnvelope, scope []string, redactor *proc.SecretRedactor) string {
+	base := buildBoundedHandoffPrompt(env, scope, redactor)
+	specs, err := evidence.ListAcceptanceSpecs(acceptanceRoot(tribDir))
+	if err != nil || len(specs) == 0 {
+		return base
+	}
+	latest := specs[len(specs)-1]
+	var b strings.Builder
+	b.WriteString(base)
+	if env.SpecSHA256 != "" && (env.SpecVersion != latest.SpecVersion || env.SpecSHA256 != latest.SpecSHA256) {
+		fmt.Fprintf(&b, "EnvelopeSpecDrift: envelope bound v%d (sha256=%s) differs from current authoritative v%d (sha256=%s)\n",
+			env.SpecVersion, env.SpecSHA256, latest.SpecVersion, latest.SpecSHA256)
+		b.WriteString(formatBoundedAcceptanceCriteria("CurrentAcceptanceCriteria", latest, redactor))
+	} else {
+		b.WriteString(formatBoundedAcceptanceCriteria("ConfirmedAcceptanceCriteria", latest, redactor))
+	}
+	return b.String()
+}
+
 func loadSavedReviewSummary(tribDir, reviewID string) (workflow.ReviewRunSummary, bool) {
 	if strings.TrimSpace(reviewID) == "" || strings.ContainsAny(reviewID, `/\`) {
 		return workflow.ReviewRunSummary{}, false

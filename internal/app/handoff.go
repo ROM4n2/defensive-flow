@@ -79,11 +79,17 @@ func (s *Service) ExportHandoffEnvelope(_ context.Context, req ExportHandoffRequ
 	if candSHA == "" && hasCP {
 		candSHA = cp.CandidateSHA
 	}
-	goal := req.Goal
-	if strings.TrimSpace(goal) == "" {
-		goal = trib.Title
-		if strings.TrimSpace(goal) == "" {
-			goal = trib.Brief
+	goal := strings.TrimSpace(req.Goal)
+	if goal == "" {
+		brief := strings.TrimSpace(trib.Brief)
+		title := strings.TrimSpace(trib.Title)
+		switch {
+		case brief != "" && title != "" && !strings.Contains(brief, title):
+			goal = title + ": " + brief
+		case brief != "":
+			goal = brief
+		default:
+			goal = title
 		}
 	}
 	goal = scrubAndBoundText(goal, maxHandoffGoalBytes, req.Redactor)
