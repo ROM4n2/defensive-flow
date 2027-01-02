@@ -45,6 +45,8 @@ type RunIndex struct {
 	FavoriteModels           []string                     `json:"favorite_models,omitempty"`
 	WindowLayout             workflow.WindowLayoutConfig  `json:"window_layout,omitempty"`
 	SidebarExternalSessions  bool                         `json:"sidebar_external_sessions,omitempty"`
+	HideSubscriptionQuotas   bool                         `json:"hide_subscription_quotas,omitempty"`
+	EnableCLIQuotaProbe      bool                         `json:"enable_cli_quota_probe,omitempty"`
 	Projects                 []ProjectEntry               `json:"projects,omitempty"`
 	ArchivedProjects         []ArchivedProjectEntry       `json:"archived_projects,omitempty"`
 }
@@ -60,6 +62,8 @@ type WorkbenchSettings struct {
 	FavoriteModels           []string                     `json:"favorite_models,omitempty"`
 	WindowLayout             workflow.WindowLayoutConfig  `json:"window_layout,omitempty"`
 	SidebarExternalSessions  bool                         `json:"sidebar_external_sessions,omitempty"`
+	HideSubscriptionQuotas   bool                         `json:"hide_subscription_quotas,omitempty"`
+	EnableCLIQuotaProbe      bool                         `json:"enable_cli_quota_probe,omitempty"`
 	IndexPath                string                       `json:"index_path,omitempty"`
 }
 
@@ -74,6 +78,8 @@ type UpdateSettingsRequest struct {
 	FavoriteModels           *[]string                     `json:"favorite_models,omitempty"`
 	WindowLayout             *workflow.WindowLayoutConfig  `json:"window_layout,omitempty"`
 	SidebarExternalSessions  *bool                         `json:"sidebar_external_sessions,omitempty"`
+	HideSubscriptionQuotas   *bool                         `json:"hide_subscription_quotas,omitempty"`
+	EnableCLIQuotaProbe      *bool                         `json:"enable_cli_quota_probe,omitempty"`
 }
 
 // ProjectGroup 按源仓库路径聚合项目元信息，直接支撑左侧栏 Project -> Session 树状视图。
@@ -180,6 +186,8 @@ func (s *Service) buildSettings(idx RunIndex) WorkbenchSettings {
 		FavoriteModels:           slices.Clone(idx.FavoriteModels),
 		WindowLayout:             workflow.NormalizeWindowLayout(idx.WindowLayout),
 		SidebarExternalSessions:  idx.SidebarExternalSessions,
+		HideSubscriptionQuotas:   idx.HideSubscriptionQuotas,
+		EnableCLIQuotaProbe:      idx.EnableCLIQuotaProbe,
 		IndexPath:                s.indexStore.Path(),
 	}
 }
@@ -242,6 +250,12 @@ func (s *Service) UpdateSettings(req UpdateSettingsRequest) (WorkbenchSettings, 
 	}
 	if req.SidebarExternalSessions != nil {
 		idx.SidebarExternalSessions = *req.SidebarExternalSessions
+	}
+	if req.HideSubscriptionQuotas != nil {
+		idx.HideSubscriptionQuotas = *req.HideSubscriptionQuotas
+	}
+	if req.EnableCLIQuotaProbe != nil {
+		idx.EnableCLIQuotaProbe = *req.EnableCLIQuotaProbe
 	}
 	if err := s.indexStore.Save(idx); err != nil {
 		return WorkbenchSettings{}, err

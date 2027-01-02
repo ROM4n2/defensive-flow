@@ -116,6 +116,52 @@ func TestGetAndUpdateSettings(t *testing.T) {
 	}
 }
 
+func TestSettingsQuotaFlagsDefaultsAndPersistence(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("DFS_FLOW_CONFIG_DIR", cfgDir)
+	indexPath := filepath.Join(cfgDir, "workbench-index.json")
+
+	// 旧配置缺少新字段时零值兼容：默认显示 Codex 纯本地胶囊、关闭 agy CLI 探针。
+	legacy := `{"schema_version": 1, "branch_dispatch_mode": "auto"}`
+	if err := os.WriteFile(indexPath, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService()
+	got, err := svc.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings legacy failed: %v", err)
+	}
+	if got.HideSubscriptionQuotas || got.EnableCLIQuotaProbe {
+		t.Fatalf("expected legacy defaults false/false, got hide=%v cli=%v", got.HideSubscriptionQuotas, got.EnableCLIQuotaProbe)
+	}
+
+	hide := true
+	updated, err := svc.UpdateSettings(UpdateSettingsRequest{HideSubscriptionQuotas: &hide})
+	if err != nil {
+		t.Fatalf("UpdateSettings(hide) failed: %v", err)
+	}
+	if !updated.HideSubscriptionQuotas || updated.EnableCLIQuotaProbe {
+		t.Fatalf("unexpected after hide update: %+v", updated)
+	}
+
+	probe := true
+	updated, err = svc.UpdateSettings(UpdateSettingsRequest{EnableCLIQuotaProbe: &probe})
+	if err != nil {
+		t.Fatalf("UpdateSettings(probe) failed: %v", err)
+	}
+	if !updated.HideSubscriptionQuotas || !updated.EnableCLIQuotaProbe {
+		t.Fatalf("partial update did not preserve HideSubscriptionQuotas: %+v", updated)
+	}
+
+	reloaded, err := svc.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings reloaded failed: %v", err)
+	}
+	if !reloaded.HideSubscriptionQuotas || !reloaded.EnableCLIQuotaProbe {
+		t.Fatalf("expected persisted quota flags true/true, got hide=%v cli=%v", reloaded.HideSubscriptionQuotas, reloaded.EnableCLIQuotaProbe)
+	}
+}
+
 func TestSettingsThemeModePersistenceAndValidation(t *testing.T) {
 	cfgDir := t.TempDir()
 	t.Setenv("DFS_FLOW_CONFIG_DIR", cfgDir)
