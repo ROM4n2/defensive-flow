@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 
+	"github.com/ROM4n2/defensive-flow/desktop-native/internal/controller"
 	"github.com/ROM4n2/defensive-flow/desktop-native/internal/views"
 	"github.com/ROM4n2/defensive-flow/internal/app"
 	"github.com/ROM4n2/defensive-flow/internal/workflow"
@@ -61,6 +62,9 @@ func (w *runtimeWiring) chatFlowActions() views.ChatFlowActions {
 
 func (w *runtimeWiring) sendTributaryAsync(sessionID, tribID, msg string) {
 	laneKey := sessionID + ":" + tribID
+	if snips := w.st.Media.ClearSnippetsForLane(laneKey); len(snips) > 0 {
+		msg = controller.ComposePromptWithSnippets(msg, snips)
+	}
 	atts := w.st.Media.ClearAttachmentsForLane(laneKey)
 	w.sendTributaryWithAttachmentsAsync(sessionID, tribID, msg, atts)
 }
@@ -90,6 +94,14 @@ func (w *runtimeWiring) sendTributaryWithAttachmentsAsync(sessionID, tribID, msg
 		w.post(func() {
 			w.st.SetTribSending(laneKey, false)
 			w.st.SetOptimisticTrib(laneKey, "")
+			if sessionID != w.targetSession() {
+				switch {
+				case !turnOK:
+					w.st.SetBackgroundAttention(sessionID, "支流执行失败")
+				case res.View.Tributary.ConfluenceTier == "L2" || res.View.Tributary.Status == "needs_attention":
+					w.st.SetBackgroundAttention(sessionID, "支流待处理")
+				}
+			}
 			w.notifyTurnFinished(sessionID, tribID, !turnOK, errText)
 			w.drainLaneQueue(sessionID, tribID, turnOK, "")
 		})

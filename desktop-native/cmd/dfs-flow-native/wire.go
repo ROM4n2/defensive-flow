@@ -330,8 +330,9 @@ func (w *runtimeWiring) callbacks(pickDir func(title string) (string, error), pi
 			}
 			w.st.Snapshot.Set(snap)
 		},
-		OnControlsUpdated:    w.applyControlsUpdate,
-		OnPermissionsUpdated: w.applyPermissionsUpdate,
+		OnControlsUpdated:       w.applyControlsUpdate,
+		OnPermissionsUpdated:    w.applyPermissionsUpdate,
+		OnAllPermissionsUpdated: w.applyAllPermissionsUpdate,
 		OnError: func(ae *app.AppError) {
 			w.st.LastError.Set(ae)
 		},

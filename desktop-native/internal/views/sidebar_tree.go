@@ -17,7 +17,8 @@ func (sh *WorkbenchShell) renderProjectTree() {
 		activeSess := sh.state.ActiveSession.Get()
 		selectedRepo := sh.state.SelectedRepo.Get()
 		snap := sh.state.Snapshot.Get()
-		pendingPerms := sh.state.Controls.PendingPermissions.Get()
+		permsBy := sh.state.Controls.PendingPermsBySession.Get()
+		bgReasons := sh.state.ChatFlow.BackgroundAttention.Get()
 		mainSending := sh.state.MainSending.Get()
 		tribSending := sh.state.TribSending.Get()
 		streams := sh.state.Streams.Get()
@@ -39,7 +40,7 @@ func (sh *WorkbenchShell) renderProjectTree() {
 		}
 
 		attentionOf := func(sid string) controller.SessionAttention {
-			return controller.ComputeSessionAttention(sid, activeSess, snap, pendingPerms, mainSending, tribSending, streams)
+			return controller.ComputeSessionAttentionGlobal(sid, activeSess, snap, permsBy, bgReasons, mainSending, tribSending, streams)
 		}
 		filtered := controller.FilterProjectSessions(projects, sessions, query, filterIdx, attentionOf)
 		if len(filtered) == 0 {
@@ -64,6 +65,7 @@ func (sh *WorkbenchShell) renderProjectTree() {
 		}
 	})
 	sh.renderArchivedProjects()
+	sh.renderArchivedSessionsSection()
 }
 
 func (sh *WorkbenchShell) renderProjectGroup(
@@ -210,6 +212,11 @@ func (sh *WorkbenchShell) renderSessionRow(sess app.SessionSummary, isActive boo
 		if sh.actions.OnForkSession != nil {
 			m.Item("分叉对话").OnClick(func() {
 				sh.actions.OnForkSession(sess.ID, "")
+			})
+		}
+		if sh.actions.OnToggleArchiveSession != nil {
+			m.Item("归档对话").OnClick(func() {
+				sh.actions.OnToggleArchiveSession(sess.ID, true)
 			})
 		}
 		if sh.actions.OnCopyText != nil {

@@ -21,6 +21,8 @@ type ChatFlowState struct {
 	MentionFilesRepo      *ui.Signal[string]
 	SidebarQuery          *ui.Signal[string]
 	SidebarFilter         *ui.Signal[int] // 0=全部 1=运行中 2=待处理
+	BackgroundAttention   *ui.Signal[map[string]string]
+	ArchivedSessionsOpen  *ui.Signal[bool]
 	ChatSearchOpen        *ui.Signal[bool]
 	ChatSearchQuery       *ui.Signal[string]
 	ChatSearchMatchIdx    *ui.Signal[int]
@@ -38,6 +40,8 @@ func NewChatFlowState() *ChatFlowState {
 		MentionFilesRepo:      ui.NewSignal(""),
 		SidebarQuery:          ui.NewSignal(""),
 		SidebarFilter:         ui.NewSignal(0),
+		BackgroundAttention:   ui.NewSignalFunc(map[string]string{}, nil),
+		ArchivedSessionsOpen:  ui.NewSignal(false),
 		ChatSearchOpen:        ui.NewSignal(false),
 		ChatSearchQuery:       ui.NewSignal(""),
 		ChatSearchMatchIdx:    ui.NewSignal(0),
@@ -96,4 +100,12 @@ func (u *UIState) ToggleCompactionSummary(messageID string) {
 	next := cloneBoolMap(u.ChatFlow.CompactionSummaryOpen.Peek())
 	next[messageID] = !next[messageID]
 	u.ChatFlow.CompactionSummaryOpen.Set(next)
+}
+
+// SetBackgroundAttention 更新指定会话的后台待处理原因（空字符串表示清除）。
+func (u *UIState) SetBackgroundAttention(sessionID, reason string) {
+	if u == nil || u.ChatFlow == nil || sessionID == "" {
+		return
+	}
+	setStringEntry(u.ChatFlow.BackgroundAttention, sessionID, reason)
 }

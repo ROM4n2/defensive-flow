@@ -266,6 +266,17 @@ func (w *runtimeWiring) applyControlsUpdate(sessionID, laneID string, snap workf
 }
 
 func (w *runtimeWiring) applyPermissionsUpdate(sessionID string, prompts []workflow.PermissionPrompt) {
+	prev := w.st.Controls.PendingPermsBySession.Peek()
+	next := make(map[string][]workflow.PermissionPrompt, len(prev)+1)
+	for k, v := range prev {
+		next[k] = v
+	}
+	if len(prompts) == 0 {
+		delete(next, sessionID)
+	} else {
+		next[sessionID] = workflow.ClonePermissionPrompts(prompts)
+	}
+	w.st.Controls.PendingPermsBySession.Set(next)
 	target := w.targetSession()
 	if target == "" || sessionID != target {
 		w.notifyPermissionUpdates(sessionID, prompts)
@@ -273,4 +284,23 @@ func (w *runtimeWiring) applyPermissionsUpdate(sessionID string, prompts []workf
 	}
 	w.st.Controls.PendingPermissions.Set(prompts)
 	w.notifyPermissionUpdates(sessionID, prompts)
+}
+
+func (w *runtimeWiring) applyAllPermissionsUpdate(bySession map[string][]workflow.PermissionPrompt) {
+	next := make(map[string][]workflow.PermissionPrompt, len(bySession))
+	for sid, list := range bySession {
+		if sid != "" && len(list) > 0 {
+			next[sid] = workflow.ClonePermissionPrompts(list)
+		}
+	}
+	w.st.Controls.PendingPermsBySession.Set(next)
+	target := w.targetSession()
+	if target != "" {
+		w.st.Controls.PendingPermissions.Set(next[target])
+	}
+	for sid, list := range next {
+		if sid != target {
+			w.notifyPermissionUpdates(sid, list)
+		}
+	}
 }
