@@ -39,12 +39,10 @@ func (sh *WorkbenchShell) renderTerminalDrawer() {
 					for _, t := range tabs {
 						tab := t
 						isActive := tab.ID == activeID
-						pillBg := Semantic.SubtleBg
-						pillBorder := s.Palette.Border
+						pillBg := s.Color{}
 						labelColor := s.Palette.TextMuted
 						if isActive {
 							pillBg = Semantic.AccentSoft
-							pillBorder = Semantic.AccentBorder
 							labelColor = Semantic.Accent
 						}
 						lbl := tab.Label
@@ -52,8 +50,8 @@ func (sh *WorkbenchShell) renderTerminalDrawer() {
 							lbl = tab.ID
 						}
 						ui.Row().Style(
-							s.Gap(4), s.Padding(2, 6, 2, 8), s.Radius(6), s.Align(s.Center),
-							s.Background(pillBg), s.BorderWidth(1), s.BorderColor(pillBorder),
+							styleGhostBtn, s.Gap(4), s.Padding(2, 6, 2, 8), s.Align(s.Center),
+							s.Background(pillBg),
 						).Children(func() {
 							ui.ButtonBase().
 								Label("切换终端:" + tab.ID).
@@ -98,13 +96,10 @@ func (sh *WorkbenchShell) renderTerminalDrawer() {
 							sh.actions.OnOpenEmbeddedTerminal(dir, label)
 						}
 					}).
-					Style(
-						styleRowHover, s.Padding(3, 8), s.Gap(4), s.Align(s.Center), s.Radius(6),
-						s.Background(Semantic.CardBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Cursor(s.CursorPointer),
-					).
+					Style(styleGhostBtn, s.Padding(2, 6), s.Gap(3), s.Align(s.Center)).
 					Children(func() {
 						ui.Icon(iconPlus).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted))
-						ui.Text("新建").Style(s.FontSize(11), s.TextColor(s.Palette.Text))
+						ui.Text("新建").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 					})
 
 				if sh.actions.OnStartInteractiveCommand != nil {
@@ -114,20 +109,17 @@ func (sh *WorkbenchShell) renderTerminalDrawer() {
 						OnClick(func() {
 							sh.state.Terminal.TermRunOpen.Set(!sh.state.Terminal.TermRunOpen.Peek())
 						}).
-						Style(
-							styleRowHover, s.Padding(3, 8), s.Gap(4), s.Align(s.Center), s.Radius(6),
-							s.Background(Semantic.CardBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Cursor(s.CursorPointer),
-						).
+						Style(styleGhostBtn, s.Padding(2, 6), s.Gap(3), s.Align(s.Center)).
 						Children(func() {
 							ui.Text("受控运行").Style(s.FontSize(11), s.TextColor(Semantic.Accent))
 						})
 				}
 			})
 
-			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				ui.Dynamic(func() {
 					active, ok := term.ActiveTabRead()
-					btnStyle := s.Of(s.Padding(3, 8), s.FontSize(11), s.Radius(6), s.Background(Semantic.CardBg), s.TextColor(s.Palette.Text), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+					btnStyle := s.Of(styleGhostBtn, s.Padding(2, 6), s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 
 					ui.Button("引用选区").
 						Label("引用终端选区到对话").
@@ -286,13 +278,11 @@ func (sh *WorkbenchShell) terminalDrawerToggleButton() {
 			open = open && !sh.state.Inspector.Collapsed.Get() && sh.state.Inspector.TabsState().ResolveActiveTabID(sh.state.Inspector) == InspectorTabTerminal
 			tip = "切换右侧内置终端（Ctrl+`）"
 		}
-		attrs := []s.Attr{s.Padding(4, 9), s.Gap(5), s.Align(s.Center), s.Radius(6), s.Cursor(s.CursorPointer)}
-		fg := s.Palette.Text
+		attrs := []s.Attr{styleGhostBtn, s.Padding(4, 7), s.Gap(4), s.Align(s.Center)}
+		fg := s.Palette.TextMuted
 		if open {
 			fg = Semantic.Accent
-			attrs = append(attrs, s.Background(Semantic.AccentSoft), s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder))
-		} else {
-			attrs = append(attrs, styleRowHover, s.Background(Semantic.CardBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+			attrs = append(attrs, s.Background(Semantic.AccentSoft))
 		}
 		ui.ButtonBase().
 			Label("内置终端").
@@ -323,7 +313,7 @@ func (sh *WorkbenchShell) terminalDrawerToggleButton() {
 			Style(attrs...).
 			Children(func() {
 				ui.Icon(iconTerminal).Style(s.Width(13), s.Height(13), s.TextColor(fg))
-				ui.Text("内置终端").Style(s.FontSize(12), s.TextColor(fg))
+				ui.Text("内置终端").Style(s.FontSize(11), s.TextColor(fg), s.MaxLines(1))
 			})
 	})
 }

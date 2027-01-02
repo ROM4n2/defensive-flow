@@ -140,9 +140,9 @@ func (sh *WorkbenchShell) renderDiffFileCard(
 		s.Radius(8),
 		s.Overflow(s.Clip),
 	).Children(func() {
-		ui.Row().Style(headerAttrs...).Children(func() {
+		ui.Column().Style(headerAttrs...).Children(func() {
 			ui.Row().Style(
-				s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Grow(1),
+				s.Width(s.Fill), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer), s.MinWidth(0),
 			).OnClick(func() {
 				next := cloneBoolMap(insp.DiffClosedFiles.Peek())
 				next[ent.Path] = !isClosed
@@ -151,30 +151,26 @@ func (sh *WorkbenchShell) renderDiffFileCard(
 				ui.Icon(chevron).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 				ui.Badge(diffStatusBadge(ent.Status, ent.Untracked)).Style(diffStatusBadgeStyle(ent.Status, ent.Untracked))
 				if isWorking && ent.Staged {
-					ui.Badge("已暂存").Style(
-						s.Background(Semantic.SuccessSoft), s.TextColor(Semantic.Success),
-						s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder), s.NoShrink(true),
+					ui.Text("已暂存").Style(
+						s.FontSize(10), s.TextColor(Semantic.Success), s.NoShrink(true),
 					)
 				}
-				ui.Text(ent.Path).Style(s.FontSize(12), s.FontWeight(s.Medium), s.MaxLines(1), s.TextColor(s.Palette.Text))
+				ui.Text(ent.Path).Tooltip(ent.Path).Style(s.FontSize(12), s.FontWeight(s.Medium), s.MaxLines(1), s.TextColor(s.Palette.Text), s.Grow(1), s.Shrink(1), s.MinWidth(0))
 				if ent.Binary || fp.Binary {
-					ui.Badge("二进制").Style(
-						s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted),
-						s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-					)
+					ui.Text("二进制").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 				}
 				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 					ui.Text(fmt.Sprintf("+%d", ent.Additions)).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(Semantic.Success))
 					ui.Text(fmt.Sprintf("-%d", ent.Deletions)).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(Semantic.Danger))
 				})
 			})
-			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				if pHash != "" && sh.state.GitOps != nil {
 					vLbl := "标为已审阅"
-					vStyle := []s.Attr{s.Padding(2, 7), s.FontSize(11), s.Radius(6)}
+					vStyle := []s.Attr{styleGhostBtn, s.Padding(2, 6), s.FontSize(10), s.TextColor(s.Palette.TextMuted)}
 					if isViewed {
 						vLbl = "已审阅"
-						vStyle = append(vStyle, s.Background(Semantic.SuccessSoft), s.TextColor(Semantic.Success), s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder))
+						vStyle = append(vStyle, s.Background(Semantic.SuccessSoft), s.TextColor(Semantic.Success))
 					}
 					ui.Button(vLbl).
 						Label("已审阅:"+ent.Path).
@@ -193,7 +189,7 @@ func (sh *WorkbenchShell) renderDiffFileCard(
 							}
 							q := buildDiffQuote(ent.Path, candidateSHA, fp, sel, hasSel)
 							sh.state.ReviewQueue.OpenComposer(ent.Path, q.StartLine, q.EndLine, candidateSHA, q.Snippet)
-						}).Style(s.Padding(2, 7), s.FontSize(11), s.Radius(6))
+						}).Style(styleGhostBtn, s.Padding(2, 6), s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 					ui.Button("引用到对话").
 						Label("引用:"+ent.Path).
 						OnClick(func() {
@@ -206,21 +202,21 @@ func (sh *WorkbenchShell) renderDiffFileCard(
 								sel, hasSel = ds.SelectedLines()
 							}
 							sh.actions.OnQuoteEvidence(buildDiffQuote(ent.Path, candidateSHA, fp, sel, hasSel))
-						}).Style(styleSoftAccentBtn, s.Padding(2, 7), s.FontSize(11))
+						}).Style(styleGhostBtn, s.Padding(2, 6), s.FontSize(10), s.TextColor(Semantic.Accent))
 				}
 				if ent.Status != "D" && sh.actions.OnOpenRepoFile != nil {
 					ui.Button("打开").
 						Label("打开文件:"+ent.Path).
 						Tooltip("在「项目文件」标签打开完整文件").
 						OnClick(func() { sh.actions.OnOpenRepoFile(ent.Path) }).
-						Style(s.Padding(2, 7), s.FontSize(11), s.Radius(6))
+						Style(styleGhostBtn, s.Padding(2, 6), s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 				}
 				if isWorking && sh.actions.OnStageFile != nil && !ent.Staged {
 					ui.Button("暂存").
 						Label("暂存:"+ent.Path).
 						Disabled(sh.state.GitOps.GitOpBusy.Get()).
 						OnClick(func() { sh.actions.OnStageFile(ent.Path) }).
-						Style(s.Padding(2, 7), s.FontSize(11), s.Radius(6))
+						Style(styleGhostBtn, s.Padding(2, 6), s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 				} else if isWorking && sh.actions.OnUnstageFile != nil && ent.Staged {
 					ui.Button("取消暂存").
 						Label("取消暂存:"+ent.Path).

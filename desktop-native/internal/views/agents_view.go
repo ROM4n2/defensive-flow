@@ -163,7 +163,11 @@ func (sh *WorkbenchShell) renderAgentsView() {
 	sh.bindAgentsPanelEffects(panel)
 
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
-		ui.Row().Style(stylePanelHeader, s.Width(s.Fill), s.Padding(10, 14), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
+		ui.Row().DragWindow().Style(
+			stylePanelHeader, s.Width(s.Fill),
+			headerTitleBarStyle(6, 14, 14, sh.state.LeftCollapsed.Get, sh.state.Inspector.Collapsed.Get),
+			s.Justify(s.SpaceBetween), s.Align(s.Center),
+		).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Dynamic(func() {
 					if sh.state.LeftCollapsed.Get() {

@@ -279,13 +279,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "dfs-flow 工作台",
-			Width:     1320,
-			Height:    860,
-			MinWidth:  980,
-			MinHeight: 680,
-			StateKey:  "main-workbench",
-			Content:   ui.View(rootRender),
+			Title:          "dfs-flow 工作台",
+			Width:          1320,
+			Height:         860,
+			MinWidth:       980,
+			MinHeight:      680,
+			TitleBarStyle:  mygo.TitleBarHidden,
+			TitleBarHeight: 40,
+			StateKey:       "main-workbench",
+			Content:        ui.View(rootRender),
 		})
 		winRef.Store(win)
 		w.notifier = newMyGoDesktopNotifier(win)

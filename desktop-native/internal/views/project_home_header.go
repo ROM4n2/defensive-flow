@@ -12,10 +12,10 @@ func (sh *WorkbenchShell) renderProjectHomeHeader(repo string) {
 		collapsed := sh.state.LeftCollapsed.Get()
 		name := projectDisplayName(repo, info, projects)
 
-		ui.Row().Style(
+		ui.Row().DragWindow().Style(
 			stylePanelHeader,
 			s.Width(s.Fill),
-			s.Padding(8, 14),
+			headerTitleBarStyle(5, 14, 14, sh.state.LeftCollapsed.Get, sh.state.Inspector.Collapsed.Get),
 			s.Justify(s.SpaceBetween),
 			s.Align(s.Center),
 		).Children(func() {
@@ -72,14 +72,18 @@ func (sh *WorkbenchShell) renderProjectHomeHeader(repo string) {
 
 func (sh *WorkbenchShell) renderEmptyWelcome() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
-		ui.Dynamic(func() {
-			if sh.state.LeftCollapsed.Get() {
-				ui.Row().Style(s.Width(s.Fill), s.Padding(8, 14)).Children(func() {
+		ui.Row().DragWindow().Style(
+			s.Width(s.Fill),
+			headerTitleBarStyle(4, 12, 12, sh.state.LeftCollapsed.Get, sh.state.Inspector.Collapsed.Get),
+			s.Align(s.Center),
+		).Children(func() {
+			ui.Dynamic(func() {
+				if sh.state.LeftCollapsed.Get() {
 					iconButton(iconSidebarExpand, "展开左侧栏", func() {
 						sh.state.LeftCollapsed.Set(false)
 					}, s.TextColor(s.Palette.TextMuted))
-				})
-			}
+				}
+			})
 		})
 		ui.Column().Style(
 			s.Grow(1),

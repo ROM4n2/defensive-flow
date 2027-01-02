@@ -47,7 +47,7 @@ func TestSteerStashOutlineDatesAndFontScale(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
-	for _, want := range []string{"昨天", "今天", "纠偏", "大纲 (2)", "暂存 (1)"} {
+	for _, want := range []string{"昨天", "今天", "纠偏", "大纲 2", "暂存 (1)"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected %q rendered, got %v", want, tt.Texts())
 		}

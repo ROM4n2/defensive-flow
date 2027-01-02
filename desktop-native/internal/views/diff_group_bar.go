@@ -26,12 +26,11 @@ func (sh *WorkbenchShell) renderDiffFilterBar(entries []diffEntry, viewedCount i
 	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
 		ui.Row().Style(
 			s.Grow(1), s.Padding(2, 8), s.Gap(5), s.Align(s.Center),
-			s.Radius(6), s.Background(s.Palette.Surface),
-			s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			s.Radius(8), s.Background(Semantic.SubtleBg),
 		).Children(func() {
 			ui.Icon(iconSearch).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 			ui.TextInput(insp.DiffFilterQuery).
-				Placeholder("筛选文件路径（支持模糊匹配）…").
+				Placeholder("筛选文件…").
 				Label("筛选差异文件").
 				Style(s.Grow(1))
 			if insp.DiffFilterQuery.Get() != "" {
@@ -45,25 +44,25 @@ func (sh *WorkbenchShell) renderDiffFilterBar(entries []diffEntry, viewedCount i
 			if viewedCount == len(entries) {
 				badgeBg, badgeFg = Semantic.SuccessSoft, Semantic.Success
 			}
-			ui.Badge(fmt.Sprintf("已审阅 %d / %d", viewedCount, len(entries))).Style(
-				s.Background(badgeBg), s.TextColor(badgeFg),
-				s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.NoShrink(true),
+			ui.Text(fmt.Sprintf("已审阅 %d / %d", viewedCount, len(entries))).Style(
+				s.FontSize(10), s.Padding(2, 6), s.Radius(4),
+				s.Background(badgeBg), s.TextColor(badgeFg), s.NoShrink(true),
 			)
 		}
 		if viewedCount > 0 && sh.state.GitOps != nil {
 			ui.Button("清除已审阅").
 				Label("清除已审阅标记").
 				OnClick(func() { sh.state.GitOps.ViewedDiffHashes.Set(map[string]string{}) }).
-				Style(s.Padding(3, 8), s.FontSize(11), s.Radius(6))
+				Style(styleGhostBtn, s.Padding(2, 6), s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		}
 		ui.Button("全部展开").
 			Label("全部展开差异").
 			OnClick(func() { setAllClosed(false) }).
-			Style(s.Padding(3, 8), s.FontSize(11), s.Radius(6))
+			Style(styleGhostBtn, s.Padding(2, 6), s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		ui.Button("全部折叠").
 			Label("全部折叠差异").
 			OnClick(func() { setAllClosed(true) }).
-			Style(s.Padding(3, 8), s.FontSize(11), s.Radius(6))
+			Style(styleGhostBtn, s.Padding(2, 6), s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 	})
 }
 

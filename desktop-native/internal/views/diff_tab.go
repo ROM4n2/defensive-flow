@@ -38,13 +38,10 @@ func (sh *WorkbenchShell) renderDiffTab() {
 			activeBtnStyle := s.Of(
 				s.Padding(3, 9), s.FontSize(11), s.Radius(6),
 				s.Background(Semantic.AccentSoft), s.TextColor(Semantic.Accent),
-				s.BorderWidth(1), s.BorderColor(Semantic.AccentBorder),
 			)
 			idleBtnStyle := s.Of(
-				s.Padding(3, 9), s.FontSize(11), s.Radius(6),
-				s.Background(Semantic.SubtleBg), s.TextColor(s.Palette.TextMuted),
-				s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-				styleRowHover,
+				styleGhostBtn, s.Padding(3, 9), s.FontSize(11),
+				s.TextColor(s.Palette.TextMuted),
 			)
 			workStyle, cmpStyle := idleBtnStyle, activeBtnStyle
 			if isWorking {
@@ -52,12 +49,14 @@ func (sh *WorkbenchShell) renderDiffTab() {
 			}
 			ui.Row().Style(
 				s.Width(s.Fill),
-				s.Padding(6, 10),
+				s.Padding(4, 10),
 				s.Justify(s.SpaceBetween),
 				s.Align(s.Center),
 				s.Gap(6),
 				s.Wrap(true),
-				stylePanelHeader,
+				s.Background(s.Palette.Surface),
+				s.BorderWidth(0, 0, 1, 0),
+				s.BorderColor(s.Palette.Border),
 			).Children(func() {
 				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 					ui.Button(wtText).OnClick(func() { insp.DiffSourceMode.Set("working") }).

@@ -13,7 +13,7 @@ func (sh *WorkbenchShell) renderTopBanners() {
 		}
 		ui.Row().Style(
 			s.Width(s.Fill),
-			s.Padding(7, 12),
+			headerTitleBarStyle(6, 12, 12, alwaysTrue, alwaysTrue),
 			s.Justify(s.SpaceBetween),
 			s.Align(s.Center),
 			s.Gap(8),

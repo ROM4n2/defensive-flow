@@ -22,12 +22,9 @@ func (sh *WorkbenchShell) renderChatOutlinePopover(messages []app.SessionMessage
 		Label("对话大纲").
 		Tooltip("按提问轮次快速跳转").
 		OnClick(func() { open.Set(!open.Peek()) }).
-		Style(
-			styleRowHover, s.Padding(5, 9), s.Gap(4), s.Align(s.Center),
-			s.Background(Semantic.CardBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Cursor(s.CursorPointer),
-		).
+		Style(styleGhostBtn, s.Padding(4, 7), s.Gap(3), s.Align(s.Center)).
 		Children(func() {
-			ui.Text(fmt.Sprintf("大纲 (%d)", len(entries))).Style(s.FontSize(12), s.TextColor(s.Palette.Text), s.MaxLines(1))
+			ui.Text(fmt.Sprintf("大纲 %d", len(entries))).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
 		})
 	ui.Popover(anchor, open, func(panel ui.Element) {
 		panel.Style(s.Width(320), s.MaxHeight(360), s.Padding(8), s.Gap(6))

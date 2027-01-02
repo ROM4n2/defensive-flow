@@ -38,10 +38,10 @@ func (sh *WorkbenchShell) renderSidebar() {
 				ui.Text("松开以添加 Git 项目文件夹").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(Semantic.Accent))
 			})
 		})
-		// 极简单行顶栏：品牌字标 + 无边框常用操作图标。
-		ui.Row().Style(
+		// 极简单行顶栏：品牌字标 + 无边框常用操作图标（支持拖拽移动无边框窗口）。
+		ui.Row().DragWindow().Style(
 			s.Width(s.Fill),
-			s.Padding(10, 12),
+			headerTitleBarStyle(6, 12, 8, alwaysTrue, alwaysFalse),
 			s.Justify(s.SpaceBetween),
 			s.Align(s.Center),
 		).Children(func() {
