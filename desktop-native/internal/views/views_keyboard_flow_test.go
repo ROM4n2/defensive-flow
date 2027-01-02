@@ -127,7 +127,7 @@ func TestKeyboardCopyLastReplyAndPermissionApproval(t *testing.T) {
 	if !tt.HasText("14:35") {
 		t.Fatalf("expected formatted message timestamp 14:35")
 	}
-	if !tt.HasText("Ctrl+Shift+Y 允许 · Ctrl+Shift+N 取消") {
+	if !tt.HasText("Ctrl+Shift+Y 允许一次 · Ctrl+Shift+N 取消") {
 		t.Fatalf("expected permission shortcut hint on first card")
 	}
 
