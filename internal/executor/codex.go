@@ -177,6 +177,12 @@ func (c *Codex) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, er
 		c.invalidateProbe(bin)
 		return out, fmt.Errorf("codex exec: %w", err)
 	}
+	if sw != nil {
+		if lastErr := sw.LastError(); lastErr != "" {
+			c.invalidateProbe(bin)
+			return out, fmt.Errorf("codex exec: %w: %s", ErrStreamReportedFailure, lastErr)
+		}
+	}
 	if req.effectivePermission() == PermReadOnly {
 		out.Containment = &RuntimeContainmentInfo{
 			Mode:            "read-only",

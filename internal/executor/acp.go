@@ -66,10 +66,8 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 	}
 
 	strictGuard := NewStrictGuard(req.Guard)
-	redactor := proc.DefaultEnvRedactor()
-	if req.Guard != nil && req.Guard.Redactor != nil {
-		redactor = req.Guard.Redactor
-	}
+	redactor := resolveRedactor(req)
+	stderrTail := newRedactedTailBuffer(acpStderrTailBytes, redactor)
 
 	var (
 		diagMu     sync.Mutex
@@ -102,6 +100,7 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 			n, rerr := p.Stderr().Read(buf)
 			if n > 0 {
 				p.TouchActivity()
+				_, _ = stderrTail.Write(buf[:n])
 				writeDiag(buf[:n])
 			}
 			if rerr != nil {
@@ -162,7 +161,7 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 	})
 	if err != nil {
 		waitRes, waitErr := shutdown(false)
-		return client.result(version, string(sessionID)), classifyACPError("acp initialize", err, waitRes, waitErr)
+		return client.result(version, string(sessionID)), classifyACPError("acp initialize", err, waitRes, waitErr, stderrTail.String())
 	}
 	if initResp.AgentInfo != nil {
 		version = strings.TrimSpace(initResp.AgentInfo.Name + " " + initResp.AgentInfo.Version)
@@ -175,7 +174,7 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 	})
 	if err != nil {
 		waitRes, waitErr := shutdown(false)
-		return client.result(version, string(sessionID)), classifyACPError("acp new_session", err, waitRes, waitErr)
+		return client.result(version, string(sessionID)), classifyACPError("acp new_session", err, waitRes, waitErr, stderrTail.String())
 	}
 	sessionID = sessResp.SessionId
 	p.TouchActivity()
@@ -189,7 +188,7 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 		waitRes, waitErr := shutdown(true)
 		out := client.result(version, string(sessionID))
 		out.Compaction = client.finalizeCompaction(ctx.Err() != nil)
-		return out, classifyACPError("acp prompt", promptErr, waitRes, waitErr)
+		return out, classifyACPError("acp prompt", promptErr, waitRes, waitErr, stderrTail.String())
 	}
 
 	// 正常完成：先关 stdin 给 Agent 优雅退出窗口，再检查进程退出码与受控故障。
@@ -231,7 +230,7 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 		out := client.result(version, string(sessionID))
 		out.Compaction = client.finalizeCompaction(false)
 		out.StopReason = string(promptResp.StopReason)
-		return out, classifyACPError("acp exit", waitOutcome.err, waitOutcome.res, waitOutcome.err)
+		return out, classifyACPError("acp exit", waitOutcome.err, waitOutcome.res, waitOutcome.err, stderrTail.String())
 	}
 	if !terminatedByClient && (waitOutcome.res.Fault != proc.FaultNone || waitOutcome.res.ExitCode != 0) {
 		if waitOutcome.err == nil {
@@ -240,7 +239,7 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 		out := client.result(version, string(sessionID))
 		out.Compaction = client.finalizeCompaction(false)
 		out.StopReason = string(promptResp.StopReason)
-		return out, classifyACPError("acp exit", waitOutcome.err, waitOutcome.res, waitOutcome.err)
+		return out, classifyACPError("acp exit", waitOutcome.err, waitOutcome.res, waitOutcome.err, stderrTail.String())
 	}
 	stopErr := acpPromptStopError(promptResp.StopReason)
 	out := client.result(version, string(sessionID))
@@ -249,19 +248,25 @@ func (d *ACPDriver) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult
 	return out, stopErr
 }
 
-func classifyACPError(stage string, rpcErr error, waitRes proc.Result, waitErr error) error {
+func classifyACPError(stage string, rpcErr error, waitRes proc.Result, waitErr error, stderrTail string) error {
+	var err error
 	switch waitRes.Fault {
 	case proc.FaultIdleTimeout:
-		return errors.Join(proc.ErrIdle, waitErr, fmt.Errorf("%s: %w", stage, rpcErr))
+		err = errors.Join(proc.ErrIdle, waitErr, fmt.Errorf("%s: %w", stage, rpcErr))
 	case proc.FaultCeilingTimeout:
-		return errors.Join(proc.ErrCeiling, waitErr, fmt.Errorf("%s: %w", stage, rpcErr))
+		err = errors.Join(proc.ErrCeiling, waitErr, fmt.Errorf("%s: %w", stage, rpcErr))
 	case proc.FaultCancelled:
-		if waitErr != nil {
-			return fmt.Errorf("%s: %w", stage, waitErr)
+		if errors.Is(rpcErr, context.DeadlineExceeded) {
+			err = fmt.Errorf("%s timed out: %w", stage, rpcErr)
+		} else if waitErr != nil {
+			err = fmt.Errorf("%s: %w", stage, waitErr)
+		} else {
+			err = fmt.Errorf("%s: %w", stage, rpcErr)
 		}
-		return fmt.Errorf("%s: %w", stage, rpcErr)
+	default:
+		err = fmt.Errorf("%s: %w", stage, rpcErr)
 	}
-	return fmt.Errorf("%s: %w", stage, rpcErr)
+	return appendStderrTail(err, stderrTail)
 }
 
 type diagWriterFunc func([]byte)

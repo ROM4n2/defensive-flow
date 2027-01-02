@@ -217,6 +217,12 @@ func (c *Claude) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, e
 		c.invalidateProbe(bin)
 		return out, fmt.Errorf("claude invoke: %w", err)
 	}
+	if sw != nil {
+		if lastErr := sw.LastError(); lastErr != "" {
+			c.invalidateProbe(bin)
+			return out, fmt.Errorf("claude invoke: %w: %s", ErrStreamReportedFailure, lastErr)
+		}
+	}
 	if req.effectivePermission() == PermReadOnly {
 		out.Containment = &RuntimeContainmentInfo{
 			Mode:            "read-only",
