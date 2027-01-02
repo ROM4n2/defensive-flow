@@ -78,7 +78,7 @@
 | 1 | **JSONL 假绿修复**（P0） | Claude/Codex CLI 输出 `result.is_error: true` / `turn.failed` 但退出码为 `0` 时，`lineStreamWriter` 仅发错误事件却返回 `err == nil` | `internal/executor/{stream,claude,codex}.go`：记录 `LastError()`，退出码 `0` 但存在末次错误时转结构化非 `nil` 错误 | OpenAI `tool_error_formatter` / 零静默失败 |
 | 2 | **支流守卫前置失败回滚 + 忙锁补齐**（P0） | `beginTributaryTurnGuarded` 失败后仍追加空回复、`TurnCount++`、残留 `running`；`sendTributaryCompactTurn` 漏查 `SessionBusy` | `internal/app/{tributary_turn,tributary_exec,session_compact_turn}.go`：区分前置失败标志并回滚状态，守住 `tributary_exec.go <= 410` 棘轮 | Anthropic S14 / `#70` 恢复一致性 |
 | 3 | **有界输出 + UTF-8 Head+Tail + 4MB 防锁死 + `diag` 脱敏**（P0/P1） | 流/工具切片与 `ReadTextFile` 无界，单行超 `4MB` 永久触发 `bufio.ErrTooLong`；原始字节截断打碎中文；`lineStreamWriter.diag` 未脱敏 | `internal/executor/{output_bounds,stream,acp_client,acp_callbacks}.go`、`internal/workspace/git.go`、`internal/app/{session_store,session_turn,tributary_turn,diaglog,tributary_verify}.go` | OpenAI `truncate.rs` Head+Tail + 省略标记 + Remediation-in-Error |
-| 4 | **超时 vs 取消分类 + ACP stderr 尾缓冲 + 静默吞错诊断**（P1） | `DeadlineExceeded` 被误标为 `cancelled`；MCP 跳过/损坏行/写盘失败被静默丢弃；ACP 启动退出缺 stderr 上下文 | `internal/executor/{session_runtime_acp,acp,session_runtime_open}.go`（32 KiB 脱敏 stderr 环缓冲）、`internal/app/{session_turn,tributary_turn,side_chat,session_store,acp_containment}.go`（补 `RecordDiagEvent`） | 失败可诊断性与诚实错误分类 |
+| 4 | **超时 vs 取消分类 + ACP stderr 尾缓冲 + 静默吞错诊断**（P1） | `DeadlineExceeded` 被误标为 `cancelled`；MCP 跳过/损坏行/写盘失败被静默丢弃；ACP 启动退出缺 stderr 上下文 | `internal/executor/{session_runtime_acp,acp,session_runtime_open,acp_containment}.go`（32 KiB 脱敏 stderr 环缓冲 + MCP 挂载跳过告警）与 `internal/app/{session_turn,tributary_turn,side_chat,session_store,external_mcp}.go`（补 `RecordDiagEvent`） | 失败可诊断性与诚实错误分类 |
 | 5 | **`coordinator_mcp` 工具契约 + `@trib` 信任边界**（P1） | `dispatch_tributary` 报错无示例且缺数量/字节界，`list_tributaries` 无裁剪；`@trib` 注入未脱敏且缺 `VerifyPassed` 与边界标记 | `internal/app/coordinator_mcp.go`（参数界、可操作报错、`concise`/`detailed` 与截断、固定注册序防破前缀缓存）、`internal/app/tributary.go`（脱敏 + `[TRUST_BOUNDARY=tributary_summary]`） | Anthropic S4/S8/S11；OpenAI 前缀缓存稳定性 |
 | 6 | **权限审批防疲劳与 `allow_always` 快捷键提权修复**（P1 · 本分支已实现） | `preferredAllowOptionID` 无 `allow_once` 时静默回退到非 reject 项（可误触 `allow_always`）；卡片硬剪裁 `Paths`/`Detail` 无展开 | `desktop-native/internal/views/{shortcuts_helpers,permission_card,app_shell}.go`、`views_permission_test.go`（`allow_once` 独占快捷键、`allow_always` 警示样式+文案、按请求展开/收起且信号外置于 `WorkbenchShell`） | Anthropic S13 审批疲劳治理（去 LLM 判官，用 UI 清晰度与确定性硬边界防误点） |
 
@@ -86,8 +86,8 @@
 
 | 机制 / 历史线索 | 仓内证据 | 状态说明 |
 | --- | --- | --- |
-| **`gh issue view 27`（2026-12-29）ACP `Prompt` `StopReason` 漏检线索** | `acp.go:183,240-244`、`session_runtime_acp.go:110,137-155`、`acp_audio.go:87,96-98`、`acp_stop_reason.go:22-35` | **不再成立（已修复）**：3 处生产 `conn.Prompt` 均经 `acpPromptStopError` 校验仅放行 `end_turn`，未知终态主动驱逐连接 |
-| **`docs/research/18` 已漂移项（现码已实现）** | `internal/executor/profile.go:172-196`、`session.go:196`、`tributary_exec.go:125`、`tributary_turn.go:241`、`tributary_confluence.go:200`、`tributary_verify.go:69` | ① `ValidateProfile` 已校验 `Protocol`↔`Driver` 一致性并返回中文错因；② `emitHook` 已在 5 个生命周期点真实接入 |
+| **`gh issue view 27`（2026-12-29）ACP `Prompt` `StopReason` 漏检线索** | `acp.go:182,244`、`session_runtime_acp.go:111,144`、`acp_audio.go:87,97`、`acp_stop_reason.go:22-35` | **不再成立（已修复）**：3 处生产 `conn.Prompt` 均经 `acpPromptStopError` 校验仅放行 `end_turn`，未知终态主动驱逐连接 |
+| **`docs/research/18` 已漂移项（现码已实现）** | `internal/executor/profile.go:172-196`、`session.go:196`、`tributary_exec.go:125`、`tributary_turn.go:258`、`tributary_confluence.go:200`、`tributary_verify.go:69` | ① `ValidateProfile` 已校验 `Protocol`↔`Driver` 一致性并返回中文错因；② `emitHook` 已在 5 个生命周期点真实接入 |
 | Repo-as-System-of-Record 与渐进式披露 | `AGENTS.md`、`docs/DECISIONS.md`、`docs/architecture.md` §2.5、`docs/research/README.md` | 对齐 OpenAI Harness Engineering 与 Anthropic S5 |
 | 五层单向 DAG、命名与大文件棘轮门禁 | `internal/arch_test.go`（Rules 1–9）、`internal/arch_hygiene_test.go`（Rules 10–13）、`views_guardrails_test.go` | 报错自带替代指引（Remediation-in-Error） |
 | 双向长连接会话原语（对标 Codex App Server） | `coder/acp-go-sdk` 长驻连接 + 主河道原生能力透传 | 无需自研 App Server 或协议层 |
@@ -109,4 +109,4 @@
 | **`apply_patch` DSL / 私有 `/responses/compact` 依赖** | **拒绝** | 宿主不应侵入替换下游 Agent 文件编辑原语，也不绑定单厂商私有压缩接口 |
 | **`AGENTS.md` 链 32 KiB 体积诊断 / 低频只读 Doc-Gardening 巡检**（OpenAI） | **延后** | 有真实防坑价值（防深层规则被静默丢弃），但属诊断增强而非阻断缺陷；适合后续作为只读 `AdvisoryProposal` 小单排期（严禁自动合并） |
 | **`pass@k` vs `pass^k` 评估口径与多支流并发成本透明**（Anthropic S3/S10） | **延后** | 跨执行器对比时区分探索能力（`pass@k`）与稳定性（`pass^k`）；遥测缺真值时继续诚实标 `unknown`（避免拍脑袋估价） |
-| **独立大文件重构（如 `internal/workspace/git.go` 647 行）** | **延后（分离重构）** | 严格遵循 Bugfix 与重构分离红线，待 Wave 2 合入后再单独按职责拆解 |
+| **独立大文件重构（如 `internal/workspace/git.go` 644 行）** | **延后（分离重构）** | 严格遵循 Bugfix 与重构分离红线，待 Wave 2 合入后再单独按职责拆解 |

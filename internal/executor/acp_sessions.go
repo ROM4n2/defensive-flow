@@ -131,7 +131,10 @@ func (p *SessionPool) ForkACPSession(ctx context.Context, sessionKey string, req
 		}
 		defer sess.turnMu.Unlock()
 
-		mcpServers := buildACPMCPServers(acp.AgentCapabilities{McpCapabilities: sess.mcpCaps}, req.MCPServers)
+		mcpServers, mcpWarnings := buildACPMCPServers(acp.AgentCapabilities{McpCapabilities: sess.mcpCaps}, req.MCPServers)
+		for _, w := range mcpWarnings {
+			sess.writeDiag([]byte("[acp-mcp-warning] " + w + "\n"))
+		}
 		resp, ferr := sess.conn.UnstableForkSession(ctx, acp.UnstableForkSessionRequest{
 			SessionId:  sess.sessionID,
 			Cwd:        absWork,
@@ -155,7 +158,13 @@ func (p *SessionPool) ForkACPSession(ctx context.Context, sessionKey string, req
 		if caps.SessionCapabilities.Fork == nil {
 			return ErrACPForkUnsupported
 		}
-		mcpServers := buildACPMCPServers(caps, req.MCPServers)
+		mcpServers, mcpWarnings := buildACPMCPServers(caps, req.MCPServers)
+		if req.DiagnosticLog != nil && len(mcpWarnings) > 0 {
+			redactor := proc.DefaultEnvRedactor()
+			for _, w := range mcpWarnings {
+				_, _ = req.DiagnosticLog.Write(redactor.RedactBytes([]byte("[acp-mcp-warning] " + w + "\n")))
+			}
+		}
 		resp, ferr := conn.UnstableForkSession(callCtx, acp.UnstableForkSessionRequest{
 			SessionId:  acp.SessionId(resumeID),
 			Cwd:        absWork,
